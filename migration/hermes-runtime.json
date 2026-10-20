@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/NousResearch/hermes-agent",
+  "commit": "4e724ccad491be155fb7cbb8e64eaaee059bf80d",
+  "python": "3.14",
+  "integration": "AIAgent in a fresh process per turn; mcp-john only",
+  "model_provider": "John cascade callback; no provider credentials in worker",
+  "verified": "Python 3.14.8, editable install of pinned upstream; actual AIAgent -> buffered SSE provider callback -> MCP addTodo -> isolated SQLite -> final response",
+  "native_smoke_test": "passed on Windows: two provider callbacks and exactly one verified mutation, with a model double and no WhatsApp connection",
+  "live_container_smoke_test": "pending: local Docker daemon is unavailable",
+  "live_provider_and_whatsapp_parity": "pending: isolated test credentials/account required"
+}

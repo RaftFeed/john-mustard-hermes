@@ -1,3 +1,5 @@
+import { chatEngine, runHermesChat } from "./hermes-chat.js";
+import { createHermesProvider } from "./hermes-provider.js";
 import { startProgress } from "./progress.js";
 import { MUTATION_TOOLS } from "./guards.js";
 const THOUGHT_OPENER_REGEX = /^(?:Analyzing\b|Thinking Process|Chain of Thought|My Initial Approach|Understanding the User|Okay,\s*(?:here'?s|let'?s|let\s*me|i(?:'ll|\s+need|\s+should|\s+will|\s+can|\s+think|\s+see|\s+have|'m)|break\s*down|so\s+\w+\s+has run)|Interpretation|Breakdown|Examining|Investigating|Process(?:ing)?:|Wait\b|Hmm+\b|Let\s*me\b|Let'?s\b|Aha!?\b|Look at\b|Looking at\b|Now I\b|I (?:need|should|will|can|think|see|have)\b|The tool\b|The response\b|So the\b|Alright\b|First,\s|Debugging\b|Troubleshooting\b|Diagnostic\b|User (?:wants|asked|is asking)\b|The user\b|Checking (?:the|vault|database|notes)\b|Here'?s (?:the|a) summary\b|Assuming I'm\b|As an? (?:expert|developer)\b|Expert developer\b)/i;
@@ -550,64 +552,22 @@ ${isBotQuoted
   let turns = 0;
 
   const activeCascade = cascade || selectModelCascade(userText, { media, audio });
+  let hermesSnapshots = null;
+  function resolveForTurn(kind, indexes, scope, options = {}) {
+    const method = kind === "todos" ? "resolveTodoIndexes" : kind === "completed" ? "resolveCompletedTodoIndexes" : "resolveReminderIndexes";
+    const resolver = kind === "reminders" ? "resolveReminderIdFromSnapshot" : "resolveTodoIdFromSnapshot";
+    const snapshot = hermesSnapshots?.[kind];
+    if (!snapshot || !store[resolver]) return store[method](indexes, scope, options);
+    return indexes.map(n => {
+      const quotedId = kind === "todos" && options.quotedText
+        ? store.resolveTodoIdFromQuotedText?.(n, options.quotedText, scope) : null;
+      return quotedId ?? store[resolver](n, snapshot);
+    });
+  }
 
-  while (turns < MAX_STEPS) {
-    const payload = {
-      systemInstruction: { parts: [{ text: finalSystemPrompt }] },
-      contents,
-      tools: TOOLS,
-      ...(toolConfig ? { toolConfig } : {})
-    };
-
-    progressTool = "";
-    let responseData;
-    try {
-      responseData = await generateContent(rotator, payload, activeCascade, { deadline });
-    } catch (err) {
-      // Preserve verified tool results if the final model call is unavailable.
-      if (successfulMutations.length > 0 && lastFormattedList) {
-        currentCandidate = null;
-        break;
-      }
-      throw err;
-    }
-    currentCandidate = responseData.candidates?.[0];
-    if (!currentCandidate?.content) break;
-
-    const fnCallParts = currentCandidate.content.parts?.filter((p) => p.functionCall) || [];
-    if (fnCallParts.length === 0) {
-      // Anti-Hallucination & Mutation Guardrail Check
-      const candidateText = extractCandidateText(currentCandidate.content);
-      if (detectUnexecutedMutationClaim(candidateText, successfulMutations)) {
-        if (isAmbiguousSchedule) {
-          return "Mau diundur ke jam berapa jadwalnya?";
-        }
-        if (isAmbiguousEvent) {
-          return "Mau dibuatkan pengingat baru atau jam acaranya mau diundur?";
-        }
-        if (turns < MAX_STEPS - 1) {
-          turns++;
-          contents.push(currentCandidate.content);
-          contents.push({
-            role: "user",
-            parts: [{
-              text: "SYSTEM INTEGRITY FAULT: Kamu mengklaim telah melakukan tindakan/mutasi data atau berjanji menghubungi pihak luar, tapi BELUM memanggil functionCall ke tool terkait! Jika diminta menghubungi pihak luar yang tidak terdaftar di whitelist (misal: waLondon, orang asing, pihak ketiga), DILARANG KERAS mengumbar janji palsu; WAJIB jelaskan dengan jujur dan tolak secara santun bahwa kamu tidak punya akses menghubungi pihak luar!"
-            }]
-          });
-          toolConfig = { functionCallingConfig: { mode: "ANY" } };
-          continue;
-        } else {
-          return isGroupChat
-            ? "Waduh, aku kan cuma asisten internal keluarga dan cuma bisa kirim pesan ke kontak whitelist yang terdaftar. Aku gak punya akses buat hubungi pihak luar, coba hubungi langsung ya!"
-            : "Woles Lord, gw kan cuma asisten internal dan gak punya akses buat hubungi pihak luar. Coba kontak langsung aja ya!";
-        }
-      }
-      break;
-    }
-
-    turns++;
+  async function executeFunctionCalls(fnCallParts) {
     const userResponseParts = [];
-
+    const outputs = [];
     // Nomor urut visual dipetakan ke id asli SEKALI per batch memakai snapshot awal,
     // supaya beberapa item yang diubah dalam satu turn tidak saling menggeser urutan
     // (contoh: "1-4 done" tidak boleh jadi menandai item 1,3,5,7).
@@ -632,7 +592,7 @@ ${isBotQuoted
         if (uArg && isNumeric(args[uArg])) uncompleteNums.push(Number(args[uArg]));
       });
       if (todoNums.length > 0) {
-        const resolved = store.resolveTodoIndexes(todoNums, queryChatId, { quotedText: quotedRawText });
+        const resolved = resolveForTurn("todos", todoNums, queryChatId, { quotedText: quotedRawText });
         let i = 0;
         execArgsList.forEach((args, idx) => {
           const tArg = TODO_INDEX_ARG_BY_TOOL[fnCallParts[idx].functionCall.name];
@@ -641,7 +601,7 @@ ${isBotQuoted
         preResolvedIndexes = true;
       }
       if (uncompleteNums.length > 0 && typeof store.resolveCompletedTodoIndexes === "function") {
-        const resolved = store.resolveCompletedTodoIndexes(uncompleteNums, queryChatId);
+        const resolved = resolveForTurn("completed", uncompleteNums, queryChatId);
         let i = 0;
         execArgsList.forEach((args, idx) => {
           const uArg = UNCOMPLETE_INDEX_ARG_BY_TOOL[fnCallParts[idx].functionCall.name];
@@ -650,7 +610,7 @@ ${isBotQuoted
         preResolvedIndexes = true;
       }
       if (remNums.length > 0 && typeof store.resolveReminderIndexes === "function") {
-        const resolved = store.resolveReminderIndexes(remNums, queryChatId);
+        const resolved = resolveForTurn("reminders", remNums, queryChatId);
         let i = 0;
         execArgsList.forEach((args, idx) => {
           const rArg = REMINDER_INDEX_ARG_BY_TOOL[fnCallParts[idx].functionCall.name];
@@ -730,10 +690,100 @@ ${isBotQuoted
         }
       }
 
+      outputs.push(resultObj);
       userResponseParts.push({
         functionResponse: { name, response: { result: resultObj.toolResult } }
       });
     }
+
+    return { userResponseParts, outputs };
+  }
+
+  // Media is selected onto the proven legacy path before any Hermes side effect.
+  const useHermes = chatEngine() === "hermes" && !audio && !media;
+  if (useHermes) {
+    const scope = isGroupChat ? chatId : (senderNumber || chatId);
+    const todos = store?.getTodoIndexSnapshot?.(scope);
+    hermesSnapshots = { todos,
+      completed: todos?.some(t => Number(t.done) === 1) ? todos : store?.getTodos?.(scope, true, null, true),
+      reminders: store?.getReminderIndexSnapshot?.(scope) };
+    try {
+      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline,
+        allowTools: toolConfig?.functionCallingConfig?.mode !== "NONE",
+        provider: createHermesProvider(rotator, activeCascade, deadline, MAX_STEPS),
+        execute: async (name, args) => {
+          const { outputs } = await executeFunctionCalls([{ functionCall: { name, args } }]);
+          const output = outputs[0];
+          const updates = [];
+          if (injectMailboxSteering(mailbox, updates)) {
+            output.toolResult = { ...output.toolResult, latest_user_instruction: updates[0].parts[0].text };
+          }
+          return output;
+        }
+      });
+      currentCandidate = { content: { role: "model", parts: [{ text: reply }] } };
+    } catch (error) {
+      if (!successfulMutations.length) throw error;
+      // Never switch engines after a mutation; render verified results instead.
+      currentCandidate = null;
+    }
+  }
+  while (!useHermes && turns < MAX_STEPS) {
+    const payload = {
+      systemInstruction: { parts: [{ text: finalSystemPrompt }] },
+      contents,
+      tools: TOOLS,
+      ...(toolConfig ? { toolConfig } : {})
+    };
+
+    progressTool = "";
+    let responseData;
+    try {
+      responseData = await generateContent(rotator, payload, activeCascade, { deadline });
+    } catch (err) {
+      // Preserve verified tool results if the final model call is unavailable.
+      if (successfulMutations.length > 0 && lastFormattedList) {
+        currentCandidate = null;
+        break;
+      }
+      throw err;
+    }
+    currentCandidate = responseData.candidates?.[0];
+    if (!currentCandidate?.content) break;
+
+    const fnCallParts = currentCandidate.content.parts?.filter((p) => p.functionCall) || [];
+    if (fnCallParts.length === 0) {
+      // Anti-Hallucination & Mutation Guardrail Check
+      const candidateText = extractCandidateText(currentCandidate.content);
+      if (detectUnexecutedMutationClaim(candidateText, successfulMutations)) {
+        if (isAmbiguousSchedule) {
+          return "Mau diundur ke jam berapa jadwalnya?";
+        }
+        if (isAmbiguousEvent) {
+          return "Mau dibuatkan pengingat baru atau jam acaranya mau diundur?";
+        }
+        if (turns < MAX_STEPS - 1) {
+          turns++;
+          contents.push(currentCandidate.content);
+          contents.push({
+            role: "user",
+            parts: [{
+              text: "SYSTEM INTEGRITY FAULT: Kamu mengklaim telah melakukan tindakan/mutasi data atau berjanji menghubungi pihak luar, tapi BELUM memanggil functionCall ke tool terkait! Jika diminta menghubungi pihak luar yang tidak terdaftar di whitelist (misal: waLondon, orang asing, pihak ketiga), DILARANG KERAS mengumbar janji palsu; WAJIB jelaskan dengan jujur dan tolak secara santun bahwa kamu tidak punya akses menghubungi pihak luar!"
+            }]
+          });
+          toolConfig = { functionCallingConfig: { mode: "ANY" } };
+          continue;
+        } else {
+          return isGroupChat
+            ? "Waduh, aku kan cuma asisten internal keluarga dan cuma bisa kirim pesan ke kontak whitelist yang terdaftar. Aku gak punya akses buat hubungi pihak luar, coba hubungi langsung ya!"
+            : "Woles Lord, gw kan cuma asisten internal dan gak punya akses buat hubungi pihak luar. Coba kontak langsung aja ya!";
+        }
+      }
+      break;
+    }
+
+    turns++;
+    const { userResponseParts } = await executeFunctionCalls(fnCallParts);
 
     contents.push(currentCandidate.content);
     contents.push({

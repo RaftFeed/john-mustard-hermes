@@ -1,10 +1,12 @@
+name: john-mustard-hermes
+
 services:
   waha:
     image: devlikeapro/waha:noweb-arm
-    container_name: john-mustard-waha
+    container_name: john-mustard-hermes-waha
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3100:3000"
     environment:
       - WAHA_DASHBOARD_ENABLED=true
       - WAHA_DASHBOARD_USERNAME=${WAHA_DASHBOARD_USERNAME:-admin}
@@ -23,15 +25,14 @@ services:
 
   9router:
     image: decolua/9router:latest
-    container_name: john-mustard-9router
+    container_name: john-mustard-hermes-9router
     restart: unless-stopped
     ports:
-      - "20128:20128"
+      - "127.0.0.1:21128:20128"
     environment:
       - DATA_DIR=/app/data
     volumes:
       - ./9router-data:/app/data
-      - ./9router-data/route.js:/app/.next/server/app/api/v1beta/models/[...path]/route.js:ro
     networks:
       - bot-net
 
@@ -39,26 +40,26 @@ services:
     build: ./tunnel
     container_name: john-mustard-hermes-tunnel
     restart: unless-stopped
-    # Local-dev only: exposes the VPS Hermes gateway on this host's 127.0.0.1:8642.
+    # Local-dev only: exposes the VPS Hermes gateway on this host's 127.0.0.1:8742.
     # On the VPS, Hermes runs on the same host so no tunnel is needed.
     profiles: ["local"]
     environment:
-      - SSH_HOST=${HERMES_SSH_HOST:-168.110.213.231}
+      - SSH_HOST=${HERMES_SSH_HOST:-}
       - SSH_USER=${HERMES_SSH_USER:-ubuntu}
       - SSH_KEY_PATH=/key/ssh-key-2026-08-26.key
-      - LOCAL_PORT=8642
+      - LOCAL_PORT=8742
       - REMOTE_HOST=127.0.0.1
       - REMOTE_PORT=8642
     volumes:
       - ./key-oracle:/key:ro
     ports:
-      - "127.0.0.1:8642:8642"
+      - "127.0.0.1:8742:8742"
     networks:
       - bot-net
 
   bot:
     build: .
-    container_name: john-mustard-bot
+    container_name: john-mustard-hermes-bot
     restart: unless-stopped
     depends_on:
       - waha
@@ -67,7 +68,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "4500:4500"
+      - "127.0.0.1:4600:4500"
     environment:
       - PORT=4500
       - WAHA_URL=http://waha:3000
@@ -75,10 +76,17 @@ services:
       - DB_PATH=/app/data/bot.db
       - TAVILY_API_KEY=${TAVILY_API_KEY}
       - PYTHON_RUNNER_URL=http://runner:8000/run
-      - HERMES_API_URL=${HERMES_API_URL:-http://host.docker.internal:8642/v1}
+      - HERMES_API_URL=${HERMES_API_URL:-}
       - HERMES_API_KEY=${HERMES_API_KEY}
       - HERMES_TIMEOUT_MS=${HERMES_TIMEOUT_MS:-180000}
-      - NINEROUTER_URL=${NINEROUTER_URL:-http://john-mustard-9router:20128}
+      - ENABLE_SELF_UPDATE=${ENABLE_SELF_UPDATE:-false}
+      - SELF_UPDATE_REPO=${SELF_UPDATE_REPO:-/home/ubuntu/john-mustard-hermes}
+      - SELF_UPDATE_BRANCH=${SELF_UPDATE_BRANCH:-codex/hermes-migration}
+      - CHAT_ENGINE=${CHAT_ENGINE:-legacy}
+      - HERMES_CHAT_URL=http://hermes-chat:8780
+      - HERMES_CHAT_KEY=${HERMES_CHAT_KEY:-}
+      - JOHN_CALLBACK_URL=http://bot:4500
+      - NINEROUTER_URL=${NINEROUTER_URL:-http://9router:20128}
       - NINEROUTER_KEY=${NINEROUTER_KEY}
     volumes:
       - ./.env:/app/.env:ro
@@ -92,9 +100,21 @@ services:
     networks:
       - bot-net
 
+  hermes-chat:
+    build:
+      context: .
+      dockerfile: hermes_bridge/Dockerfile
+    profiles: ["hermes"]
+    restart: unless-stopped
+    environment:
+      - HERMES_CHAT_KEY=${HERMES_CHAT_KEY:-}
+      - JOHN_CALLBACK_URL=http://bot:4500
+    networks:
+      - bot-net
+
   runner:
     build: ./runner
-    container_name: john-mustard-runner
+    container_name: john-mustard-hermes-runner
     restart: unless-stopped
     mem_limit: 768m
     cpus: 1.0
@@ -105,7 +125,7 @@ services:
 
   scheduler:
     build: ./scheduler
-    container_name: john-mustard-scheduler
+    container_name: john-mustard-hermes-scheduler
     restart: unless-stopped
     depends_on:
       - bot

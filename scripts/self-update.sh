@@ -17,11 +17,27 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
 
+# Migration checkout: never deploy or push without explicit provisioning.
+if [ "${ENABLE_SELF_UPDATE:-false}" != "true" ]; then
+  echo "ABORT: self-update/deploy disabled during migration (ENABLE_SELF_UPDATE)."
+  exit 7
+fi
+TARGET_BRANCH="${SELF_UPDATE_BRANCH:-codex/hermes-migration}"
+if ! git check-ref-format --branch "$TARGET_BRANCH" >/dev/null 2>&1 ||
+   [ "$(git branch --show-current)" != "$TARGET_BRANCH" ]; then
+  echo "ABORT: checkout must match SELF_UPDATE_BRANCH."
+  exit 7
+fi
+case "$(git remote get-url origin)" in
+  https://github.com/RaftFeed/john-mustard-hermes.git|git@github.com:RaftFeed/john-mustard-hermes.git) ;;
+  *) echo "ABORT: unexpected deployment remote."; exit 7 ;;
+esac
+
 DATA_DIR="$REPO_DIR/data"
 LOG="$DATA_DIR/self-update.log"
 STATUS_FILE="$DATA_DIR/self-update.status"
 LOCK_FILE="$DATA_DIR/.self-update.lock"
-HEALTH_URL="http://127.0.0.1:4500/health"
+HEALTH_URL="${SELF_UPDATE_HEALTH_URL:-http://127.0.0.1:4600/health}"
 TEST_IMAGE="node:24-slim"
 RESTART_DELAY="${SELF_UPDATE_RESTART_DELAY:-20}"
 HEALTH_TIMEOUT="${SELF_UPDATE_HEALTH_TIMEOUT:-60}"
@@ -53,8 +69,8 @@ cmd_notify() {
   owner="$(owner_phone)"
   [ -z "$owner" ] && return 0
   payload="$(MSG="$msg" OWNER="$owner" python3 -c 'import json,os;print(json.dumps({"session":"default","chatId":os.environ["OWNER"]+"@c.us","text":os.environ["MSG"]}))' 2>/dev/null)" || return 0
-  # WAHA is published on the host loopback (compose: 3000:3000)
-  curl -s -m 10 -X POST "http://127.0.0.1:3000/api/sendText" \
+  # Migration WAHA is published on the host loopback at port 3100.
+  curl -s -m 10 -X POST "${SELF_UPDATE_WAHA_URL:-http://127.0.0.1:3100}/api/sendText" \
     -H "Content-Type: application/json" \
     ${key:+-H "x-api-key: $key"} \
     -d "$payload" >/dev/null 2>&1 || true
@@ -64,13 +80,13 @@ cmd_notify() {
 # this just logs a warning and the commit stays local (never blocks a deploy).
 push_origin() {
   local ref="${1:-HEAD}"
-  if GIT_TERMINAL_PROMPT=0 git -c credential.helper= push --quiet origin "${ref}:main" >>"$LOG" 2>&1; then
-    log "pushed ${ref} -> origin/main"
+  if GIT_TERMINAL_PROMPT=0 git -c credential.helper= push --quiet origin "${ref}:${TARGET_BRANCH}" >>"$LOG" 2>&1; then
+    log "pushed ${ref} -> origin/${TARGET_BRANCH}"
   else
     # Try one pull --rebase and retry push if remote moved ahead
-    if git -c credential.helper= pull --rebase origin main >>"$LOG" 2>&1 && \
-       GIT_TERMINAL_PROMPT=0 git -c credential.helper= push --quiet origin "${ref}:main" >>"$LOG" 2>&1; then
-      log "pushed ${ref} -> origin/main after pull --rebase"
+    if git -c credential.helper= pull --rebase origin "$TARGET_BRANCH" >>"$LOG" 2>&1 && \
+       GIT_TERMINAL_PROMPT=0 git -c credential.helper= push --quiet origin "${ref}:${TARGET_BRANCH}" >>"$LOG" 2>&1; then
+      log "pushed ${ref} -> origin/${TARGET_BRANCH} after pull --rebase"
     else
       log "warn: push gagal (credential belum diset atau conflict) - commit ${ref} tetap lokal di VPS"
     fi
@@ -107,11 +123,11 @@ cmd_deploy() {
   prev="$(git rev-parse HEAD)"
   if [ -z "$(git status --porcelain)" ]; then
     if git -c credential.helper= fetch --quiet origin 2>/dev/null; then
-      if ! git -c credential.helper= pull --rebase origin main >>"$LOG" 2>&1; then
+      if ! git -c credential.helper= pull --rebase origin "$TARGET_BRANCH" >>"$LOG" 2>&1; then
         log "CONFLICT: git pull --rebase gagal! Membatalkan rebase..."
         git rebase --abort >/dev/null 2>&1 || true
-        cmd_notify "[ALERT] Self-update rebase conflict dengan origin/main di VPS! Rebase dibatalkan, working tree bersih. Selesaikan konflik manual."
-        echo "ABORT: origin/main conflict saat rebase di VPS. Rebase dibatalkan."
+        cmd_notify "[ALERT] Self-update rebase conflict dengan origin/${TARGET_BRANCH} di VPS! Rebase dibatalkan, working tree bersih. Selesaikan konflik manual."
+        echo "ABORT: origin/${TARGET_BRANCH} conflict saat rebase di VPS. Rebase dibatalkan."
         return 6
       fi
     else

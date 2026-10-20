@@ -1,6 +1,16 @@
 import { OWNER_PHONE } from "../db.js";
 
-const SELF_UPDATE_REPO = "/home/ubuntu/john-mustard";
+export function selfUpdateTarget() {
+  const repo = process.env.SELF_UPDATE_REPO || "/home/ubuntu/john-mustard-hermes";
+  const branch = process.env.SELF_UPDATE_BRANCH || "main";
+  if (!/^\/[a-zA-Z0-9_./-]+$/.test(repo) || repo.split("/").includes("..") ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(branch) || branch.includes("..")) {
+    throw new Error("Target self-update tidak valid.");
+  }
+  if (repo === "/home/ubuntu/john-mustard" || repo.startsWith("/home/ubuntu/john-mustard/")) throw new Error("Repo John asli tidak boleh menjadi target migrasi.");
+  if (!repo.endsWith("/john-mustard-hermes")) throw new Error("Target self-update harus checkout john-mustard-hermes.");
+  return { repo, branch };
+}
 
 export function isTestEnvironment() {
   return process.env.NODE_ENV === "test" ||
@@ -16,6 +26,7 @@ export function isEnabled() {
 }
 
 export function buildSelfUpdatePrompt(instruction) {
+  const { repo: SELF_UPDATE_REPO, branch } = selfUpdateTarget();
   return [
     "Kamu mengerjakan repo John Mustard di VPS ini, path " + SELF_UPDATE_REPO + ".",
     "",
@@ -23,14 +34,14 @@ export function buildSelfUpdatePrompt(instruction) {
     "",
     "ATURAN KERAS:",
     "0. SYNC SEBELUM KERJA: Sebelum membaca/mengedit kode atau membuat commit, WAJIB jalankan:",
-    "   cd " + SELF_UPDATE_REPO + " && git fetch origin && git pull --rebase origin main",
+    "   cd " + SELF_UPDATE_REPO + " && git fetch origin && git pull --rebase origin " + branch,
     "   Jika terjadi conflict saat rebase, WAJIB langsung jalankan `git rebase --abort` untuk menjaga repo tetap bersih, JANGAN dipaksa (no force push), dan laporkan conflict tersebut.",
     "1. Baca dulu kode terkait sebelum mengubah apa pun.",
     "2. Edit HANYA file di dalam: src/, tests/, scripts/, skills/, config/, atau system-prompt.md.",
     "3. DILARANG menyentuh: .env, docker-compose.yml, key-oracle/, 9router-data/, oauth_session_vps.json, dan semua file *.bak-*.",
     "4. Setelah selesai, WAJIB jalankan test gate ini dan tempel hasilnya:",
     "   cd " + SELF_UPDATE_REPO + " && docker run --rm -v $PWD:/app -w /app node:24-slim sh -c 'node --test tests/*.test.js'",
-    "5. JIKA MEMBUAT COMMIT: Pastikan test gate lulus, lalu push ke remote: `git push origin main`.",
+    "5. JIKA MEMBUAT COMMIT: Pastikan test gate lulus, lalu push ke remote: `git push origin " + branch + "`.",
     "6. JANGAN restart container apa pun. Deploy dilakukan terpisah lewat script deploy.",
     "7. Laporan akhir (ringkas, bahasa Indonesia): daftar file yang diubah, ringkasan diff, status push git, dan hasil test (lulus/gagal + jumlah test)."
   ].join("\n");
@@ -66,7 +77,7 @@ export async function queryHermesAgent(instruction, options = {}) {
         messages: [
           {
             role: "system",
-            content: "You are an autonomous server management agent on this VPS. Execute commands carefully. If modifying the repository at /home/ubuntu/john-mustard (or repo path), ALWAYS run 'git fetch origin && git pull --rebase origin main' first before making any changes or commits. If a rebase conflict occurs, abort immediately with 'git rebase --abort'. If making commits, push cleanly with 'git push origin main'. Return concise execution summaries and logs."
+            content: "You are an autonomous server management agent on this VPS. Execute only the explicitly requested task. Repository changes must follow the target repository and branch in the user instruction. Never modify /home/ubuntu/john-mustard for a migration task. Return concise execution summaries and logs."
           },
           {
             role: "user",
@@ -185,6 +196,7 @@ export async function executeFastCommand(cmd, ctx) {
   switch (cmd.type) {
     case "selfupdate": {
       if (!isOwner) return `[!] Fitur #selfupdate khusus owner (+${ownerNum}).`;
+      if (process.env.ENABLE_SELF_UPDATE !== "true") return "Self-update dinonaktifkan selama migrasi.";
       if (!cmd.instruction) {
         return "*[Self-Update]*\nFormat: `#selfupdate <instruksi>` (mis. `#selfupdate tambahin perintah #joke`).\nSetelah review, jalankan `#deploy`.";
       }
@@ -194,6 +206,8 @@ export async function executeFastCommand(cmd, ctx) {
 
     case "deploy": {
       if (!isOwner) return `[!] Fitur #deploy khusus owner (+${ownerNum}).`;
+      if (process.env.ENABLE_SELF_UPDATE !== "true") return "Deploy dinonaktifkan selama migrasi.";
+      const { repo: SELF_UPDATE_REPO } = selfUpdateTarget();
       const scriptPath = `${SELF_UPDATE_REPO}/scripts/self-update.sh`;
       const action = cmd.status ? "status" : "deploy";
       const res = await queryHermesAgent(`Jalankan perintah ini di VPS dan laporkan output-nya apa adanya (tanpa menambah komentar): bash ${scriptPath} ${action}`);

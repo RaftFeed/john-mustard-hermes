@@ -1,14 +1,11 @@
 import http from "node:http";
-import crypto from "node:crypto";
+import { mcpAccess } from "./mcp.js";
 import { parseIncoming } from "./waha.js";
 import { createDebounceQueue } from "./queue.js";
-import { TOOLS, executeTool } from "./llm.js";
-import { OWNER_PHONE } from "./db.js";
 import { tickScheduler } from "./scheduler.js";
 
 const seenMessages = new Map();
 const DEDUP_TTL_MS = 60_000;
-const mcpSessions = new Map();
 
 function isDuplicate(messageId) {
   if (!messageId) return false;
@@ -23,7 +20,7 @@ function isDuplicate(messageId) {
   return false;
 }
 
-export function createServer(handler, { store = null, rotator = null } = {}) {
+export function createServer(handler, { store = null, rotator = null, mcp = mcpAccess } = {}) {
   const debouncedHandler = createDebounceQueue(handler, 1000);
 
   return http.createServer(async (req, res) => {
@@ -81,106 +78,8 @@ export function createServer(handler, { store = null, rotator = null } = {}) {
       }
     }
 
-    // FastMCP SSE Transport Endpoint
-    if (req.method === "GET" && pathname === "/mcp/sse") {
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive"
-      });
-      const sessionId = crypto.randomUUID();
-      mcpSessions.set(sessionId, res);
-      res.write(`event: endpoint\ndata: /mcp/message?sessionId=${sessionId}\n\n`);
-      req.on("close", () => {
-        mcpSessions.delete(sessionId);
-      });
-      return;
-    }
-
-    // FastMCP Message Handler (JSON-RPC 2.0)
-    if (req.method === "POST" && pathname === "/mcp/message") {
-      let data = "";
-      for await (const chunk of req) data += chunk;
-
-      let rpc;
-      try {
-        rpc = JSON.parse(data);
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }));
-      }
-
-      const { method, params, id } = rpc;
-      let responsePayload = null;
-
-      if (method === "initialize") {
-        responsePayload = {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            protocolVersion: "2024-11-05",
-            capabilities: { tools: {} },
-            serverInfo: { name: "john-mustard-fastmcp", version: "1.0.0" }
-          }
-        };
-      } else if (method === "notifications/initialized") {
-        res.writeHead(202);
-        return res.end();
-      } else if (method === "tools/list") {
-        const mcpTools = (TOOLS[0]?.functionDeclarations || []).map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: {
-            type: "object",
-            properties: t.parameters?.properties || {},
-            required: t.parameters?.required || []
-          }
-        }));
-        responsePayload = {
-          jsonrpc: "2.0",
-          id,
-          result: { tools: mcpTools }
-        };
-      } else if (method === "tools/call") {
-        try {
-          const toolResult = await executeTool(params?.name, params?.arguments || {}, {
-            store,
-            chatId: OWNER_PHONE,
-            rotator
-          });
-          const textOut = toolResult.formattedList || JSON.stringify(toolResult.toolResult || toolResult);
-          responsePayload = {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              content: [{ type: "text", text: textOut }]
-            }
-          };
-        } catch (callErr) {
-          responsePayload = {
-            jsonrpc: "2.0",
-            id,
-            error: { code: -32000, message: callErr.message }
-          };
-        }
-      } else if (method === "ping") {
-        responsePayload = { jsonrpc: "2.0", id, result: {} };
-      } else {
-        responsePayload = {
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32601, message: `Method '${method}' not found` }
-        };
-      }
-
-      const sessionId = urlObj.searchParams.get("sessionId");
-      if (sessionId && mcpSessions.has(sessionId)) {
-        const sseStream = mcpSessions.get(sessionId);
-        sseStream.write(`event: message\ndata: ${JSON.stringify(responsePayload)}\n\n`);
-      }
-
-      res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify(responsePayload));
+    if (["/mcp", "/mcp/sse", "/mcp/message", "/hermes/provider/v1/chat/completions"].includes(pathname)) {
+      return mcp.handle(req, res, urlObj);
     }
 
     res.writeHead(404);

@@ -7,6 +7,22 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
 
+# Migration checkout: never deploy or push without explicit provisioning.
+if [ "${ENABLE_SELF_UPDATE:-false}" != "true" ]; then
+  echo "ABORT: self-update/deploy disabled during migration (ENABLE_SELF_UPDATE)."
+  exit 7
+fi
+TARGET_BRANCH="${SELF_UPDATE_BRANCH:-codex/hermes-migration}"
+if ! git check-ref-format --branch "$TARGET_BRANCH" >/dev/null 2>&1 ||
+   [ "$(git branch --show-current)" != "$TARGET_BRANCH" ]; then
+  echo "ABORT: checkout must match SELF_UPDATE_BRANCH."
+  exit 7
+fi
+case "$(git remote get-url origin)" in
+  https://github.com/RaftFeed/john-mustard-hermes.git|git@github.com:RaftFeed/john-mustard-hermes.git) ;;
+  *) echo "ABORT: unexpected deployment remote."; exit 7 ;;
+esac
+
 PREV="${1:?prev commit required}"
 NEW="${2:?new commit required}"
 DELAY="${3:-20}"
@@ -14,7 +30,7 @@ TIMEOUT="${4:-60}"
 
 LOG="$REPO_DIR/data/self-update.log"
 STATUS_FILE="$REPO_DIR/data/self-update.status"
-HEALTH_URL="http://127.0.0.1:4500/health"
+HEALTH_URL="${SELF_UPDATE_HEALTH_URL:-http://127.0.0.1:4600/health}"
 
 if docker compose version >/dev/null 2>&1; then DC="docker compose"; else DC="docker-compose"; fi
 

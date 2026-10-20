@@ -1,0 +1,38 @@
+import { mcpAccess } from "../mcp.js";
+
+export function chatEngine() {
+  const engine = process.env.CHAT_ENGINE || "legacy";
+  if (!["legacy", "hermes"].includes(engine)) throw new Error("CHAT_ENGINE must be legacy or hermes");
+  return engine;
+}
+
+export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline }) {
+  const bridge = process.env.HERMES_CHAT_URL;
+  const apiKey = process.env.HERMES_CHAT_KEY;
+  const callback = process.env.JOHN_CALLBACK_URL;
+  if (!bridge || !apiKey || !callback) throw new Error("Hermes chat bridge is not configured");
+  const lease = mcpAccess.issue(execute, { ttlMs: Math.max(1, deadline - Date.now()), allowTools, provider });
+  try {
+    const messages = contents.map(c => ({ role: c.role === "model" ? "assistant" : "user",
+      content: c.parts.map(p => p.text || "").join("\n") }));
+    const response = await fetch(`${bridge.replace(/\/$/, "")}/turn`, {
+      method: "POST", redirect: "error",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ system_prompt: systemPrompt, messages,
+        callback_url: callback, turn_token: lease.token, timeout_seconds: Math.max(1, Math.floor((deadline - Date.now()) / 1000) - 2) }),
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now()))
+    });
+    if (!response.ok) throw new Error("Hermes bridge rejected the turn");
+    const result = await response.json();
+    if (result.failed || !result.completed || typeof result.final_response !== "string") {
+      throw new Error("Hermes turn did not complete; inspect verified tool results before retrying");
+    }
+    return result.final_response;
+  } catch {
+    const error = new Error("Hermes belum menyelesaikan respons. Status aksi mungkin sudah berubah; periksa sebelum mengulang.");
+    error.code = "HERMES_TURN_UNCERTAIN";
+    throw error;
+  } finally {
+    await lease.revoke();
+  }
+}

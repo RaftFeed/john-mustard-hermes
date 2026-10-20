@@ -203,6 +203,7 @@ export async function generateContent(rotator, payload, baseCascade = null, opti
 }
 
 export function chatFailureMessage(err) {
+  if (err?.code === "HERMES_TURN_UNCERTAIN") return "Hermes belum menyelesaikan respons. Status aksi mungkin sudah berubah; periksa sebelum mengulang.";
   if (err.status === 429) return "[!] Kuota AI lagi dibatasi. Coba lagi beberapa menit ya.";
   if (err.name === "TimeoutError" || /timeout|aborted|waktu/i.test(err.message || "")) return "[!] AI terlalu lama merespons. Coba lagi sebentar ya.";
   if ([401, 403, 503].includes(err.status) || /cooldown|tidak tersedia/i.test(err.message || "")) return "[!] Layanan AI lagi tidak tersedia. Coba lagi nanti ya.";

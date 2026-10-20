@@ -1,4 +1,9 @@
-# John Mustard
+# John Mustard Hermes
+
+This repository preserves John Mustard while migrating text reasoning to Hermes.
+The default engine is still `legacy`. Read [MIGRATION.md](MIGRATION.md) and the
+[isolated pilot guide](hermes_bridge/README.md) before running this checkout;
+deployment details below describe the inherited John architecture.
 
 Autonomous Executive AI Assistant for WhatsApp built on Node.js, WAHA, Google Gemini, and isolated compute sandboxes.
 
