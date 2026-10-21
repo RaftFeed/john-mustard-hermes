@@ -31,3 +31,6 @@ short ripple. Pause, reduced-motion, offscreen and hidden-tab behavior remain.
 Preserve original dashboard functions, owner scopes, authenticated Google Access,
 CSRF, guarded mutations, SQLite, and WhatsApp behavior. No new npm dependencies.
 The public root and /dashboard assets remain compatible with the current tunnel.
+
+## Journal polish
+Smokum (Apache 2.0) supplies western display titles; IM Fell English (OFL) supplies printed journal entries and navigation. DM Sans remains on controls and technical data. Fonts are self hosted. Double rules, an index margin and open entry rows establish the notebook without fake page numbers or fabricated dates.

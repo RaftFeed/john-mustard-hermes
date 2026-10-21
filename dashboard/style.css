@@ -111,3 +111,28 @@ dialog{background:#e6dbc4;color:#282219;border:1px solid #a28e6d;border-radius:4
 .muted,small,.row-sub,.time,.breadcrumb,.search-wrap input::placeholder{color:#665b4b}
 input::placeholder,textarea::placeholder{color:#74634a}
 .portrait-motion:focus-visible,.nav-link:focus-visible{outline-color:#8d2725}
+
+/* Self-hosted western print and journal text. */
+@font-face{font-family:Smokum;src:url('/dashboard/assets/Smokum.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:'IM Fell English';src:url('/dashboard/assets/IMFellEnglish.ttf') format('truetype');font-weight:400;font-display:swap}
+body{background:#c8b89a}.workspace{background:var(--paper);box-shadow:inset 7px 0 12px -12px #514332}
+main{padding:36px clamp(24px,4vw,64px) 44px;max-width:1440px}
+.brand>span,.login-brand>span{font-family:Smokum,serif;font-size:29px;line-height:.95;letter-spacing:.025em}
+.sidebar{background:#d2c1a0;border-right:3px double #aa9573}
+.nav-group{font-family:'IM Fell English',Georgia,serif;font-size:17px;border-top:1px solid #b5a68b;padding-top:16px!important}
+.nav-link{font-family:'IM Fell English',Georgia,serif;font-size:17px}.nav-link[aria-current=page]{background:transparent;color:#8d2725;box-shadow:inset 3px 0 #8d2725}.nav-link:hover{background:#c5b28e}
+.topbar{border-bottom:3px double #b5a68b;background:transparent}
+.overview-title{font:400 clamp(76px,8vw,116px)/.85 Smokum,serif;letter-spacing:.015em;text-transform:uppercase;margin:12px 0 24px}
+.overview-copy>.journal-kicker{font:400 14px/1.5 'DM Sans',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8d2725;margin:0}
+.overview-copy>p:not(.journal-kicker){font:21px/1.5 'IM Fell English',Georgia,serif;color:#514332}
+.overview-intro{border-bottom:3px double #8d2725;padding-bottom:32px;margin-bottom:0;gap:32px}
+.section-title h2,.section-head h2,.page-heading h1{font-family:Smokum,serif;font-weight:400;letter-spacing:.025em}.section-title h2,.section-head h2{font-size:30px}.page-heading h1{font-size:54px}
+.overview-grid{gap:48px;grid-template-columns:minmax(0,1.35fr) minmax(250px,1fr)}.overview-grid>.overview-column+ .overview-column{border-left:1px solid #b5a68b;padding-left:32px}
+.summary-line{border-top:0;border-bottom:3px double #b5a68b;padding:19px 0;margin-bottom:36px;gap:20px 30px}.summary-item strong{font:28px/1 Smokum,serif}
+.schedule-row{padding:21px 0;border-bottom:1px solid #b5a68b;grid-template-columns:65px minmax(0,1fr) auto}.schedule-row h3,.service-row h3{font:20px/1.4 'IM Fell English',Georgia,serif}.schedule-time{font:25px/1.2 'IM Fell English',Georgia,serif}.activity-row p{font:18px/1.5 'IM Fell English',Georgia,serif}.section-spaced{margin-top:38px}
+.empty{background:transparent;border:0;border-block:1px solid #b5a68b;border-radius:0;padding:24px 0}.empty h2{font:24px/1.3 'IM Fell English',Georgia,serif}.empty p,.page-heading p{font:17px/1.6 'IM Fell English',Georgia,serif}
+.table-wrap{border-radius:0;background:transparent;border-inline:0;border-top:3px double #b5a68b}th{background:#ddd0b7;color:#514332}td{border-bottom-color:#b5a68b}td .row-title{font:19px/1.4 'IM Fell English',Georgia,serif}
+.callout{background:transparent;border-left:2px solid #8d2725;color:#66513d;border-radius:0;font:17px/1.6 'IM Fell English',Georgia,serif;padding:8px 16px}.portrait-hint{font:15px/1.5 'IM Fell English',Georgia,serif}
+@media(max-width:900px){.sidebar{border-right:0;border-bottom:3px double #aa9573}.overview-grid{gap:28px}.overview-grid>.overview-column+ .overview-column{padding-left:20px}}
+@media(max-width:720px){main{padding:28px 20px 36px}.brand>span{font-size:30px}.nav-link{font-size:16px}.overview-title{font-size:68px}.overview-intro{gap:12px;padding-bottom:22px}.overview-copy>p:not(.journal-kicker){font-size:18px}.overview-copy>.journal-kicker{font-size:11px;letter-spacing:.1em}.overview-grid{grid-template-columns:1fr}.overview-grid>.overview-column+ .overview-column{border-left:0;border-top:3px double #b5a68b;padding:28px 0 0}.section-title h2{font-size:29px}.page-heading h1{font-size:44px}.summary-line{gap:18px}.schedule-row{grid-template-columns:56px minmax(0,1fr) auto;gap:10px}}
+@media(max-width:380px){.overview-title{font-size:57px}.overview-links{flex-wrap:wrap}.overview-copy>p:not(.journal-kicker){font-size:17px}}
