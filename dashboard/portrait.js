@@ -17,6 +17,7 @@ camera.position.z=5.7;
 const portrait=new THREE.Group();scene.add(portrait);
 let host,ready=false,frame=0,visible=false,paused=false,lost=false,last=0,nodAt=-Infinity;
 let targetX=0,targetY=0,toggle,hint,hintTimer;
+const motion={time:{value:0},ripple:{value:0}};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function canMove(){return host?.isConnected&&ready&&visible&&!document.hidden&&!reduced.matches&&!paused&&!lost;}
 function draw(){if(host?.isConnected&&!document.hidden&&!lost)effect.render(scene,camera);}
@@ -29,23 +30,39 @@ function animate(now){
   const nod=Math.max(0,1-(now-nodAt)/1100);
   portrait.rotation.y+=(targetY+Math.sin(t*.55)*.025-portrait.rotation.y)*blend;
   portrait.rotation.x+=(targetX+(nod>0?Math.sin((now-nodAt)/1100*Math.PI)*nod*.14:0)-portrait.rotation.x)*blend;
-  portrait.position.y=Math.sin(t*.8)*.018;
+  portrait.position.y=Math.sin(t*.8)*.035;
+  motion.time.value=t;motion.ripple.value=nod;
   draw();
  }
  frame=requestAnimationFrame(animate);
 }
 function requestRender(){if(!frame){draw();if(canMove()){last=performance.now();frame=requestAnimationFrame(animate);}}}
 function stop(){cancelAnimationFrame(frame);frame=0;}
-function syncMotion(){stop();if(!canMove()){portrait.rotation.set(0,0,0);portrait.position.y=0;draw();}else requestRender();}
+function syncMotion(){stop();motion.ripple.value=0;if(!canMove()){portrait.rotation.set(0,0,0);portrait.position.y=0;draw();}else requestRender();}
 const visibility=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;syncMotion();});
 const observer=new ResizeObserver(entries=>{
  const {width,height}=entries[0].contentRect;
  if(width&&height){effect.setSize(width,height);camera.aspect=width/height;camera.position.z=5.7*Math.max(1,.8/camera.aspect);camera.updateProjectionMatrix();requestRender();}
 });
-const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-frontier.png').then(texture=>{
+const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-mustard-source.png').then(texture=>{
  texture.colorSpace=THREE.SRGBColorSpace;
  const ratio=texture.image.width/texture.image.height;
- const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.18*ratio,3.18),new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
+ // Invert luminance in the shader: the photo's white background becomes black,
+ // while the hat, face and label become legible white ASCII strokes.
+ const material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.johnTime=motion.time;shader.uniforms.johnRipple=motion.ripple;
+  shader.vertexShader='uniform float johnTime; uniform float johnRipple;\n'+shader.vertexShader;
+  shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   float distanceFromCenter=length(uv-vec2(.5));
+   transformed.z+=sin(uv.y*8.0+johnTime*1.5)*.025+sin(distanceFromCenter*24.0-johnTime*9.0)*johnRipple*.16;
+  `);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   float luminance=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+   diffuseColor.rgb=vec3(pow(clamp(1.0-luminance,0.0,1.0),.85));
+  `);
+ };
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio,3.45,48,48),material);
  portrait.add(mesh);ready=true;if(host?.isConnected)host.dataset.loaded='true';requestRender();
 }).catch(()=>{/* The HTML illustration remains when WebGL cannot load its texture. */});
 function move(event){
@@ -58,7 +75,7 @@ function reset(){targetX=0;targetY=0;}
 function turn(){
  if(!host)return;
  if(canMove())nodAt=performance.now();
- clearTimeout(hintTimer);hint.textContent='Howdy, Lord.';
+ clearTimeout(hintTimer);hint.textContent='John Mustard. Dew dew dew.';
  hintTimer=setTimeout(()=>{if(hint)hint.textContent='Gerakkan pointer. Klik untuk menyapa.';},2200);
 }
 function toggleMotion(){paused=!paused;toggle.textContent=paused?'Lanjutkan gerak':'Jeda gerak';toggle.setAttribute('aria-pressed',String(paused));syncMotion();}
