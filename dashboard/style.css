@@ -92,3 +92,9 @@ button.portrait:hover::before,button.portrait:focus-visible::before{opacity:1}
 @keyframes editor-open{from{opacity:.65;clip-path:inset(0 0 10% 0)}to{opacity:1;clip-path:inset(0)}}
 @media(hover:none){button.portrait::before{display:none}}
 @media(prefers-reduced-motion:reduce){.nav-link .icon,.overview-links>a:not(.primary-link),.schedule-row,.service-row,.activity-row,.runtime-row,button.portrait::before{transition:none}.nav-link:hover .icon,.nav-link:focus-visible .icon{transform:none}#content[aria-busy=true]::after{animation:none;opacity:.5}.editor{animation:none}}
+
+/* The ASCII print becomes a restrained, pointer-tilted card. */
+button.portrait{border:1px solid #252525;border-radius:10px;background:#050505;transform:perspective(850px) rotateX(var(--tilt-x,0deg)) rotateY(var(--tilt-y,0deg));transition:transform 240ms var(--motion-out),border-color 180ms ease,box-shadow 240ms ease}
+button.portrait[data-tilt=true]{border-color:#5b5b5b;box-shadow:0 18px 30px -18px #ffffff30;transition-duration:100ms,180ms,240ms}
+button.portrait::before{z-index:2;background:radial-gradient(ellipse 150px 190px at var(--pointer-x) var(--pointer-y),#ffffff0c,transparent)}
+@media(hover:none),(prefers-reduced-motion:reduce){button.portrait,button.portrait:active:not(:disabled){transform:none;box-shadow:none}}

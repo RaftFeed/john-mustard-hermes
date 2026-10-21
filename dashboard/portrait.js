@@ -38,7 +38,7 @@ function animate(now){
 }
 function requestRender(){if(!frame){draw();if(canMove()){last=performance.now();frame=requestAnimationFrame(animate);}}}
 function stop(){cancelAnimationFrame(frame);frame=0;}
-function syncMotion(){stop();motion.ripple.value=0;if(!canMove()){portrait.rotation.set(0,0,0);portrait.position.y=0;draw();}else requestRender();}
+function syncMotion(){stop();if(!canMove())reset();motion.ripple.value=0;if(!canMove()){portrait.rotation.set(0,0,0);portrait.position.y=0;draw();}else requestRender();}
 const visibility=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;syncMotion();});
 const observer=new ResizeObserver(entries=>{
  const {width,height}=entries[0].contentRect;
@@ -58,7 +58,7 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    float luminance=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-   diffuseColor.rgb=vec3(pow(clamp(luminance*1.4-.025,0.0,1.0),.48));
+   diffuseColor.rgb=vec3(pow(clamp(luminance*1.5-.09,0.0,1.0),.48));
   `);
  };
  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio,3.45,48,48),material);
@@ -67,12 +67,15 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.
 function move(event){
  if(!canMove())return;
  const rect=host.getBoundingClientRect();
+ host.style.setProperty('--tilt-y',(((event.clientX-rect.left)/rect.width-.5)*14)+'deg');
+ host.style.setProperty('--tilt-x',(-((event.clientY-rect.top)/rect.height-.5)*12)+'deg');
+ host.dataset.tilt='true';
  host.style.setProperty('--pointer-x',((event.clientX-rect.left)/rect.width*100)+'%');
  host.style.setProperty('--pointer-y',((event.clientY-rect.top)/rect.height*100)+'%');
  targetY=(event.clientX-rect.left-rect.width/2)/rect.width*.25;
  targetX=(event.clientY-rect.top-rect.height/2)/rect.height*.10;
 }
-function reset(){targetX=0;targetY=0;}
+function reset(){targetX=0;targetY=0;if(host){host.style.removeProperty("--tilt-x");host.style.removeProperty("--tilt-y");delete host.dataset.tilt;}}
 function turn(){
  if(!host)return;
  if(canMove())nodAt=performance.now();
