@@ -45,3 +45,12 @@ Black-white palette, management functions, state labels, and API contracts remai
 At the user's actual 699 px viewport the title and cowboy sit side by side; there
 is no document overflow. Narrower layouts use the same two-column identity panel
 with a camera that fits the image horizontally. No claim of exact font matching.
+
+## Interactive ASCII portrait
+
+The cowboy illustration now supplies the texture for Three.js AsciiEffect r180.
+Pointer movement tilts the plane; clicking or pressing Enter/Space changes its
+angle. Reduced motion keeps the portrait still. Rendering occurs on input, resize,
+load, and visibility changes, with no idle loop. WebGL failure retains the source
+illustration. ASCII stays outside assistive reading; its enclosing native button
+has an action label. No npm package added.

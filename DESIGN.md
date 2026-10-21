@@ -92,14 +92,14 @@ components:
 
 **Creative North Star: "Monochrome frontier catalog"**
 
-John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one scratchboard cowboy portrait. Light narrow headings and a western wordmark give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.
+John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one interactive ASCII cowboy portrait. Light narrow headings and a western wordmark give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.
 
-The portrait supplies the expressive character with shallow input-driven perspective. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.
+The portrait supplies the expressive character as white ASCII marks with shallow input-driven perspective. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.
 
 **Key Characteristics:**
 - Black and white with neutral gray hierarchy.
 - Locally hosted John Narrow headings, Rye wordmark, and DM Sans controls.
-- One scratchboard cowboy portrait alongside flat operational rows.
+- One interactive ASCII cowboy portrait alongside flat operational rows.
 - Explicit state text and distinct border treatments.
 
 ## Colors
@@ -142,13 +142,13 @@ Desktop uses a persistent sidebar (208px), a topbar (66px), and a centered main 
 
 At widths up to (1150px), the sidebar narrows to (182px), content gutters become (25px), and prompt history stacks. Editors stack beneath their table through (1549px). From (1550px), an open editor shares a grid with a table column of at least (680px) and an editor column of (360px), separated by (24px). Tables retain a minimum width of (680px) and scroll within their own wrapper.
 
-At widths up to (720px), navigation becomes a horizontally scrollable row, the topbar becomes (58px), content uses at least (18px) side gutters, agenda and activity columns stack, and paired fields become one column. The title and cowboy retain a two-column identity panel with a (12px) gap and column ratio (1:0.9). Portrait height is (300px), reducing to (260px) up to (440px), compared with (330px) on desktop. The camera adjusts to fit the illustration horizontally. Navigation remains reachable and actions remain visible. At the user's (699px) viewport, the side-by-side identity panel was visually verified with no document overflow. The updated desktop composition at (1265px) has not been recaptured, and (390px) has not been visually verified.
+At widths up to (720px), navigation becomes a horizontally scrollable row, the topbar becomes (58px), content uses at least (18px) side gutters, agenda and activity columns stack, and paired fields become one column. The title and cowboy retain a two-column identity panel with a (12px) gap and column ratio (1:0.9). Portrait height is (300px), reducing to (260px) up to (440px), compared with (330px) on desktop. The camera adjusts to fit the illustration horizontally. Navigation remains reachable and actions remain visible. At the user's (699px) viewport, the side-by-side identity panel was visually verified with no document overflow. The ASCII refinement was visually verified at (1265px), with document width matching the viewport and Enter changing the output. The earlier (699px) check predates ASCII; the ASCII version at (699px) and (390px) has not been visually verified.
 
 ## Elevation & Depth
 
 Most surfaces are flat: tonal fills and thin rules establish hierarchy. Editors, tables, dialogs, and connection panels do not carry decorative shadows. A toast alone uses a floating shadow (`0 8px 35px #0006`); the dialog backdrop uses `#000b`.
 
-The portrait is a transparent scratchboard PNG on a shallow Three.js textured plane, using an unlit transparent material. It is a print in 3D space, not a reconstructed character mesh. It renders on input, resize, and relevant lifecycle events rather than continuously. Pointer movement gently changes its angle; reduced motion suppresses pointer rotation. CSS transitions are also disabled under reduced motion.
+The portrait uses a transparent scratchboard PNG on a shallow Three.js textured plane, converted into white ASCII marks by the official r180 AsciiEffect. Its character ramp is ` .,:;ox%#@`, resolution (.25), with inversion enabled and an opaque black renderer clear. It is a print in 3D space, not a reconstructed character mesh. It renders on input, resize, load, and visibility changes rather than continuously. Pointer movement tilts the plane; click or native Enter/Space activation changes its angle. Reduced motion keeps the portrait static. CSS transitions are also disabled under reduced motion.
 
 ## Shapes
 
@@ -176,9 +176,9 @@ Compact labels use a small radius and explicit state text. The filled variant in
 
 Tables use a near-black container, charcoal header, neutral rules, and a subdued hover fill. Editors use the surface charcoal fill and a border (`#383838`). Connection panels use `#0b0b0b`. Empty states use dashed borders. Prefer rows for operational information and preserve readable titles, scope labels, and visible row actions.
 
-### Portrait
+### Interactive ASCII portrait
 
-The locally served transparent scratchboard cowboy illustration was generated with imagegen on 2026-10-21, inspired by John Marston; it is not official Rockstar artwork. Three.js r180 renders the illustration with subtle pointer tilt; there is no GLB character or GLTF loader. The same PNG is an actual HTML image fallback when WebGL is unavailable. The canvas is hidden from assistive technology. Three.js, all three font faces, and the PNG are served locally without an npm dependency. See `dashboard/ASSETS.md` for sources, licenses, and the original generation path; the PNG metadata retains the generation prompt.
+The locally served transparent scratchboard cowboy illustration was generated with imagegen on 2026-10-21, inspired by John Marston; it is not official Rockstar artwork. Three.js r180 and its locally vendored AsciiEffect render the illustration as interactive white ASCII on black; there is no GLB character or GLTF loader. The same PNG is an actual HTML image fallback when WebGL is unavailable. The generated ASCII output is hidden from assistive technology. Its enclosing native button has the accessible action label “Putar potret ASCII John Mustard”, a visible keyboard focus outline, and a short interaction hint. The hint hides under reduced motion. Three.js, AsciiEffect, all three font faces, and the PNG are served locally without an npm dependency. See `dashboard/ASSETS.md` for sources, licenses, and the original generation path; the PNG metadata retains the generation prompt.
 
 ## Do's and Don'ts
 

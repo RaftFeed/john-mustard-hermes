@@ -33,3 +33,12 @@ table{min-width:680px}
 
 @media(max-width:720px){.overview-intro{grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:12px;min-height:300px}.overview-links{flex-wrap:wrap;gap:12px}.portrait{height:300px;margin:0}.overview-title{font-size:76px}.overview-copy>p{font-size:13px}}
 @media(max-width:440px){.overview-title{font-size:64px}.portrait{height:260px}.overview-links{gap:10px}.primary-link{padding:10px 12px}}
+/* AsciiEffect's private layout must not inherit collection-table dimensions. */
+button.portrait{display:block;width:100%;padding:0;border:0;border-radius:0;background:#000;color:#fff;overflow:hidden;cursor:crosshair}
+.portrait .ascii-effect{position:absolute;inset:0;pointer-events:none;text-align:left}
+.portrait .ascii-effect table{min-width:0;width:auto;border:0;background:transparent;border-collapse:collapse}
+.portrait .ascii-effect td{padding:0;border:0;background:transparent;font:inherit;white-space:pre}
+.portrait .ascii-effect tr:hover{background:transparent}
+.portrait-hint{display:block;font-size:12px;color:#a6a6a6;margin-top:8px;text-align:center}
+@media(prefers-reduced-motion:reduce){.portrait-hint{display:none}button.portrait{cursor:default}}
+.portrait:not([data-loaded=true]) .ascii-effect{visibility:hidden}

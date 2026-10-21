@@ -8,7 +8,7 @@ const assets = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..
 const files = { "": ["index.html","text/html"], "/": ["index.html","text/html"],
   "/app.js": ["app.js","text/javascript"], "/style.css": ["style.css","text/css"], "/mark.svg": ["mark.svg","image/svg+xml"],
   "/portrait.js": ["portrait.js","text/javascript"],
-  ...Object.fromEntries(["three.module.js","three.core.min.js"].map(name=>["/vendor/"+name,["vendor/"+name,"text/javascript"]])),
+  ...Object.fromEntries(["three.module.js","three.core.min.js","AsciiEffect.js"].map(name=>["/vendor/"+name,["vendor/"+name,"text/javascript"]])),
   ...Object.fromEntries(["JohnNarrow.ttf","Rye.ttf","DMSans.ttf"].map(name=>["/assets/"+name,["assets/"+name,"font/ttf"]])),
   "/assets/john-frontier.png": ["assets/john-frontier.png","image/png"] };
 

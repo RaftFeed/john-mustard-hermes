@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-21T07:19:26.065Z",
+  "generatedAt": "2026-10-21T07:49:28.919Z",
   "title": "Design System: John Mustard",
   "extensions": {
     "colorMeta": {
@@ -193,7 +193,7 @@
       {
         "name": "portrait-input",
         "value": "requestAnimationFrame on demand",
-        "purpose": "Subtle textured-plane pointer tilt and resize; no idle animation. Tilt suppressed under reduced motion."
+        "purpose": "ASCII textured-plane pointer tilt and click/Enter/Space angle changes; render on input and lifecycle events, with no idle loop. Reduced motion keeps it static."
       }
     ],
     "breakpoints": [
@@ -279,15 +279,22 @@
       "description": "John Narrow headings paired with a Rye brand wordmark; controls retain DM Sans.",
       "html": "<section class=\"ds-identity\"><div class=\"ds-wordmark\">John Mustard</div><h1>John.</h1><p>Ruang kendali pribadi.</p></section>",
       "css": "@font-face{font-family:\"John Narrow\";src:url(\"/dashboard/assets/JohnNarrow.ttf\") format(\"truetype\");font-weight:300;font-display:swap}@font-face{font-family:Rye;src:url(\"/dashboard/assets/Rye.ttf\") format(\"truetype\");font-weight:400;font-display:swap}@font-face{font-family:\"DM Sans\";src:url(\"/dashboard/assets/DMSans.ttf\") format(\"truetype\");font-weight:100 1000;font-display:swap}.ds-identity{background:var(--paper,#000);color:var(--ink,#fff);padding:24px}.ds-wordmark{font:400 19px/1.15 Rye,serif;letter-spacing:-.02em}.ds-identity h1{font:300 clamp(76px,8.2vw,104px)/.94 \"John Narrow\",sans-serif;letter-spacing:-.025em;margin:18px 0}.ds-identity p{font:14px/1.65 \"DM Sans\",sans-serif;color:var(--muted,#a6a6a6)}"
+    },
+    {
+      "name": "ASCII portrait stage",
+      "kind": "custom",
+      "description": "Static preview of the native portrait button. The application generates the actual cowboy ASCII with Three.js AsciiEffect; this snippet does not recreate that rendering engine.",
+      "html": "<button class=\"ds-ascii-stage\" type=\"button\" aria-label=\"Putar potret ASCII John Mustard\"><pre aria-hidden=\"true\">      .,:;ox%#@\n    .,:;ox%#@@@\n      :;ox%#@\n       ;ox%#\n      .,:;ox%</pre></button><span class=\"ds-ascii-hint\">Gerakkan pointer atau tekan untuk memutar.</span>",
+      "css": ".ds-ascii-stage{display:block;width:100%;min-height:200px;padding:0;border:0;border-radius:0;background:#000;color:#fff;overflow:hidden;cursor:crosshair}.ds-ascii-stage pre{font:12px/1 monospace;white-space:pre;text-align:center;color:#fff;margin:0}.ds-ascii-stage:focus-visible{outline:2px solid #fff;outline-offset:4px}.ds-ascii-hint{display:block;font:12px/1.5 \"DM Sans\",sans-serif;color:#a6a6a6;margin-top:8px;text-align:center}@media(prefers-reduced-motion:reduce){.ds-ascii-hint{display:none}.ds-ascii-stage{cursor:default}}"
     }
   ],
   "narrative": {
     "northStar": "Monochrome frontier catalog",
-    "overview": "John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one scratchboard cowboy portrait. Light narrow headings and a western wordmark give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.\n\nThe portrait supplies the expressive character with shallow input-driven perspective. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.",
+    "overview": "John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one interactive ASCII cowboy portrait. Light narrow headings and a western wordmark give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.\n\nThe portrait supplies the expressive character as white ASCII marks with shallow input-driven perspective. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.",
     "keyCharacteristics": [
       "Black and white with neutral gray hierarchy.",
       "Locally hosted John Narrow headings, Rye wordmark, and DM Sans controls.",
-      "One scratchboard cowboy portrait alongside flat operational rows.",
+      "One interactive ASCII cowboy portrait alongside flat operational rows.",
       "Explicit state text and distinct border treatments."
     ],
     "rules": [

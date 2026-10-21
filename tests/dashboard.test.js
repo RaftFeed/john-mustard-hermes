@@ -45,6 +45,8 @@ test('Dashboard auth: all data requires owner session, origin and CSRF protect w
   assert.deepEqual([...Buffer.from(await model.arrayBuffer()).subarray(0,8)],[137,80,78,71,13,10,26,10]);
   const module=await fetch(x.origin+'/dashboard/vendor/three.module.js');
   assert.equal(module.status,200);assert.match(await module.text(),/three\.core\.min\.js/);
+  const ascii=await fetch(x.origin+'/dashboard/vendor/AsciiEffect.js');
+  assert.equal(ascii.status,200);assert.match(await ascii.text(),/export \{ AsciiEffect \}/);
   assert.equal((await fetch(x.origin+'/dashboard/vendor/unlisted.js')).status,404);
   assert.equal((await fetch(x.origin+'/dashboard/../../.env')).status,404);
 });

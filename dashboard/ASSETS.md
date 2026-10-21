@@ -28,3 +28,10 @@ Hermes was copied. John Narrow is an explicit alternative, not an exact match.
 https://hermes-agent.nousresearch.com/
 https://blazetype.eu/typefaces/rules-gothic/
 John retains its own mark and name. All shipping assets are served locally.
+
+ASCII rendering uses the official Three.js r180 AsciiEffect addon (MIT), vendored
+as vendor/AsciiEffect.js. Source:
+https://github.com/mrdoob/three.js/blob/r180/examples/jsm/effects/AsciiEffect.js
+One modification sets generated cell dimensions through DOM style properties
+instead of inline HTML style attributes, preserving the dashboard CSP. Rendering
+uses an opaque black buffer and inverted ASCII for white characters on black.

@@ -126,3 +126,7 @@ John Narrow adalah alternatif Roboto Flex yang dipersempit, bukan font Hermes as
 Ilustrasi cowboy mengacu pada John Marston/RDR2 dan dihasilkan khusus untuk UI.
 Browser pada lebar pengguna 699 px diperiksa: judul dan figur berdampingan, tabel
 bergulir di dalam region, dan halaman tidak melebar.
+
+Potret John sekarang dirender sebagai ASCII memakai AsciiEffect resmi Three.js.
+Gerakkan pointer, klik, atau tekan Enter/Space untuk mengubah sudutnya. Reduced
+motion mempertahankan versi diam. Jika WebGL tidak tersedia, ilustrasi asli tampil.
