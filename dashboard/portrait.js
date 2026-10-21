@@ -8,7 +8,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
 renderer.setClearColor(0x000000,1);
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.domElement.setAttribute('aria-hidden','true');
-const effect=new AsciiEffect(renderer,'  .:;ox%#@',{resolution:.4,invert:true});
+const effect=new AsciiEffect(renderer,'  .:;ox%#@',{resolution:.4/1.15,invert:true});
 effect.domElement.className='ascii-effect';
 effect.domElement.setAttribute('aria-hidden','true');
 const scene=new THREE.Scene();
@@ -63,7 +63,7 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.
    diffuseColor.rgb=vec3(pow(clamp(luminance*1.65,0.0,1.0),.45)*subject);
   `);
  };
- const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio,3.45,48,48),material);
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio*1.12,3.45,48,48),material);
  portrait.add(mesh);ready=true;if(host?.isConnected)host.dataset.loaded='true';requestRender();
 }).catch(()=>{/* The HTML illustration remains when WebGL cannot load its texture. */});
 function move(event){
