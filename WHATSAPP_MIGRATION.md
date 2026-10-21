@@ -131,3 +131,9 @@ acceptance remain pending. The old deployment is still running unchanged.
 The native AIAgent smoke also still passes: two provider callbacks with a model
 test double and one verified task mutation. This checks the reasoning bridge,
 not an actual WhatsApp account.
+
+Production cutover completed on 21 October 2026. Native WhatsApp reconnect, bot and
+worker health, database integrity, media-cache write access, and an actual provider
+request passed. The original bot/WAHA/scheduler are stopped and preserved for
+rollback. Real user message/media/reminder acceptance remains pending. See
+VPS_VALIDATION.md for the deployed overlay, backup location, and rollback procedure.

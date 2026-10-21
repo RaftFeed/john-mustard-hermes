@@ -1,56 +1,71 @@
-# VPS validation — 21 October 2026
+# VPS cutover — 21 October 2026
 
-Checkout: /home/ubuntu/john-mustard-hermes, branch codex/hermes-migration.
-The original /home/ubuntu/john-mustard checkout and running services were not
-changed or stopped. The migration checkout was cloned from a Git bundle and its
-origin points to the private john-mustard-hermes repository.
+Hermes is active on `/home/ubuntu/john-mustard-hermes`, branch
+`codex/hermes-migration`. The original checkout remains available for rollback.
 
-## Completed
+## Verified
 
-Three Linux ARM64 images built successfully from runtime commit 0d6dbf1:
+- Native WhatsApp pairing persisted and reconnected without a QR, including a
+  restart of the production bridge after cutover.
+- Original bot, WAHA, and scheduler are stopped. The new bot, WhatsApp bridge,
+  Hermes worker, runner, and scheduler are running with restart policies.
+- A consistent backup was captured after stopping the old writers:
+  `/home/ubuntu/john-migration-backups/20261021T125710Z/john-original.tar.gz`.
+  This private archive contains configuration/secrets; do not publish it.
+- Database, vault, skills, configuration, and personality prompt were copied.
+  SQLite integrity passed; pre-migration row counts were recorded beside the
+  backup. The saved dashboard engine is explicitly `hermes`.
+- Bot and Hermes HTTP health checks passed. WhatsApp reports connected and exposes
+  its authenticated identity. A real provider request through John's unchanged
+  model/key cascade returned a valid response.
+- Media-cache write permissions were checked and corrected, including existing
+  child directories. The bridge runs as UID 1000; the host ubuntu user is UID 1001.
+- The new runner mounts the migrated vault. Only the existing 9router is shared;
+  the original runner is left available for rollback.
+- Local full `npm test` passed again before cutover: 175 Node tests, module and
+  runner self-tests, and four Python bridge tests.
 
-- john-mustard-hermes-bot:0d6dbf1
-- john-mustard-hermes-whatsapp:0d6dbf1
-- john-mustard-hermes-chat:0d6dbf1
+## Deployment
 
-Builds used a dedicated BuildKit builder capped at 1200 MB memory and 0.5 CPU.
-The builder was stopped after completion. Two idle SSH build connections reset,
-but image inspection and complete build logs confirmed successful exports.
+Three ARM64 runtime images were built from commit `0d6dbf1`. The host-only
+`compose.vps-runtime.yml` selects these images plus the installed runner and
+scheduler images, and sets the runner URL back to the new private runner.
+It also mounts this checkout's scheduler crontab. Keep this overlay when
+operating the deployment; do not run a plain `compose up` that starts duplicate
+provider services.
 
-All 175 Node tests passed inside the ARM64 bot image. The first test invocation
-used a read-only workspace and no network; file-fixture and DNS checks correctly
-failed. A writable disposable copy with DNS enabled passed without test changes.
-No production configuration or database was mounted into those test containers.
+```sh
+cd /home/ubuntu/john-mustard-hermes
+docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml \
+  -f compose.vps-shared.yml -f compose.vps-runtime.yml --profile hermes \
+  up -d --no-deps --no-build runner hermes-chat whatsapp bot scheduler
+```
 
-Official pinned native bridge helper/allowlist/reconnect tests passed in the ARM64
-WhatsApp image. An additional offline image smoke started the actual bridge and
-verified patched identity, authenticated proxy, and media-path rejection. That
-container had neither external networking nor an account session.
+Dashboard listens only on VPS loopback port 4600. Use an SSH tunnel for access.
+Dashboard credentials are in the private migration `.env`.
 
-The actual Hermes worker image also passed a cross-container smoke: two provider
-callbacks with a model double and exactly one verified task mutation. Its network
-namespace had no external network. All four Python bridge unit tests passed in
-that image. Temporary test containers were removed afterward.
+## Acceptance still needed
 
-A private migration .env was prepared from the existing provider configuration,
-with new distinct chat-bridge, WhatsApp-bridge, and dashboard credentials. Secrets
-were never printed. Native sessions/cache directories are private. No account is
-paired and no migration bot/scheduler is running.
+Real user DM/group mention/group reply, voice note/photo/PDF, quoted attachments,
+file output, and reminder delivery have not yet been certified after cutover.
+Send `#ping` and a regular chat from an allowed account first. Offline integration
+and actual-provider checks do not replace account-level acceptance.
+The first bridge startup briefly returned HTTP 502 while connecting; it recovered.
+An initial historical video download failed on cache directory ownership; write
+access is now verified, but that individual historical item was not replayed.
 
-## Remaining before cutover
+## Rollback
 
-1. User scans the native Hermes pairing QR from WhatsApp Linked devices.
-2. Capture a consistent final database/vault/skills/config backup and migration
-   copy before switching writers. No live production state has been copied yet.
-3. Use compose.vps-shared.yml when retaining the existing 9router and runner.
-   This preserves provider OAuth state in its existing service; do not start a
-   second 9router on a copied live OAuth data directory.
-4. Stop the old bot, scheduler, and WAHA consumer before starting the new consumer
-   on the same number. Keep the original files and paired session for rollback.
-5. Run actual provider, DM/group/media/reply/reminder and restart acceptance checks.
-   Offline smoke tests do not certify account-level delivery or production parity.
+Stop the new consumers and scheduler before starting the old deployment:
 
-The optional VPS overlay joins the existing john-mustard_bot-net network. Start
-only the new bot/chat/WhatsApp services with --no-deps; start the new scheduler
-only after the old scheduler is stopped. Review the resolved Compose model first.
-The overlay does not start or modify the shared services by itself.
+```sh
+cd /home/ubuntu/john-mustard-hermes
+docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml \
+  -f compose.vps-shared.yml -f compose.vps-runtime.yml --profile hermes \
+  stop scheduler bot whatsapp hermes-chat runner
+docker start john-mustard-waha john-mustard-bot john-mustard-scheduler
+```
+
+The old database is the pre-cutover state. Reconcile post-cutover tasks/reminders
+and completed deliveries before rollback to avoid loss or duplicate reminders.
+Never run both stacks' consumers/schedulers together.
