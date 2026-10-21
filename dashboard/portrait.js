@@ -82,7 +82,8 @@ function turn(){
  if(!host||!hint)return;
  if(canMove())nodAt=performance.now();
  clearTimeout(hintTimer);
- const text='John Mustard. Dew dew dew.';
+ const text='🤠 MY NAME IS JOHN MUSTARDDD DEW DEW DEW 🥀';
+ const characters=Array.from(text);
  const panel=hint.closest('.john-dialogue');
  panel.dataset.speaking='true';
  panel.querySelector('.dialogue-live').textContent=text;
@@ -90,8 +91,8 @@ function turn(){
  let index=0;
  function write(){
   if(!hint)return;
-  hint.textContent=text.slice(0,++index);
-  if(index<text.length)hintTimer=setTimeout(write,32);
+  hint.textContent=characters.slice(0,++index).join('');
+  if(index<characters.length)hintTimer=setTimeout(write,32);
   else delete panel.dataset.speaking;
  }
  if(reduced.matches){hint.textContent=text;delete panel.dataset.speaking;}else write();
