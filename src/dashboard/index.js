@@ -11,6 +11,7 @@ const files = { "": ["index.html","text/html"], "/": ["index.html","text/html"],
   "/portrait.js": ["portrait.js","text/javascript"],
   ...Object.fromEntries(["three.module.js","three.core.min.js","AsciiEffect.js"].map(name=>["/vendor/"+name,["vendor/"+name,"text/javascript"]])),
   ...Object.fromEntries(["JohnNarrow.ttf","Rye.ttf","DMSans.ttf"].map(name=>["/assets/"+name,["assets/"+name,"font/ttf"]])),
+  "/assets/john-marston.jpg": ["assets/john-marston.jpg","image/jpeg"],
   "/assets/john-mustard-source.png": ["assets/john-mustard-source.png","image/png"],
   "/assets/john-frontier.png": ["assets/john-frontier.png","image/png"] };
 
