@@ -8,7 +8,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
 renderer.setClearColor(0x000000,1);
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.domElement.setAttribute('aria-hidden','true');
-const effect=new AsciiEffect(renderer,' .,:;ox%#@',{resolution:.25,invert:true});
+const effect=new AsciiEffect(renderer,'  .:;ox%#@',{resolution:.4,invert:true});
 effect.domElement.className='ascii-effect';
 effect.domElement.setAttribute('aria-hidden','true');
 const scene=new THREE.Scene();
@@ -58,7 +58,9 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    float luminance=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-   diffuseColor.rgb=vec3(pow(clamp(luminance*1.5-.09,0.0,1.0),.48));
+   // Reject the nearly-black backdrop before lifting facial shadows.
+   float subject=smoothstep(.008,.025,luminance);
+   diffuseColor.rgb=vec3(pow(clamp(luminance*1.65,0.0,1.0),.45)*subject);
   `);
  };
  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio,3.45,48,48),material);
