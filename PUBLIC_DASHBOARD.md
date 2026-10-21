@@ -56,3 +56,11 @@ When DNS works, verify an anonymous browser reaches Google Access, only the allo
 account passes policy, password login sets Secure/HttpOnly/SameSite cookies,
 requests with a foreign Origin or missing CSRF fail, and /mcp, /api/scheduler/tick,
 /webhook, /health and encoded path variants cannot reach bot endpoints publicly.
+
+## Root URL enabled
+
+Dashboard HTML is also served directly for GET /, keeping the root URL in the
+address bar. API/assets retain /dashboard internally and the existing cookie scope.
+The tunnel route is now `^/(?:dashboard(?:/.*)?)?$`; other bot endpoints still
+match the 404 catch-all. DNS delegation recovered after the owner verified their
+registrant email; HTTPS and authenticated dashboard access were verified in-browser.
