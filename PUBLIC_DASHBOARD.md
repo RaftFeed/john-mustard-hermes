@@ -1,0 +1,58 @@
+# Public dashboard deployment
+
+Target: https://john.raftfeed.web.id/dashboard
+
+Configured on 21 October 2026:
+
+- Dedicated Google Cloud project John Mustard Access, with basic OpenID/email/profile
+  login only. OAuth remains Testing with the owner's account as its sole test user.
+- Cloudflare Access application John Mustard Dashboard, Google as its only identity
+  provider, and a single Allow policy for the owner email. No bypass policy.
+- Access cookies use HttpOnly and binding-cookie protection. The existing John
+  dashboard password, CSRF checks and login throttling remain required.
+- A dedicated Cloudflare Tunnel forwards only `^/dashboard(?:/.*)?$` to
+  `http://127.0.0.1:4600`; every other path gets HTTP 404 from the catch-all.
+  The tunnel requires a valid Access JWT for this application's audience. It opens
+  no inbound host port. Existing Traefik configuration was not changed.
+- The bot uses DASHBOARD_ORIGIN=https://john.raftfeed.web.id and
+  DASHBOARD_SECURE_COOKIE=true. HTTP SSH-tunnel login will therefore no longer
+  match the configured origin or support its Secure cookie.
+- The connector runs as an unprivileged user with read-only filesystem, dropped
+  capabilities, no-new-privileges, and resource limits. Its credential is mounted
+  from `.cloudflare-tunnel.token` (mode 600), excluded from Git and Docker builds.
+
+## Verified and blocked
+
+Google identity-provider test completed successfully and returned the owner's
+expected identity. The connector is Healthy and its logs confirm the precise
+path rule, mandatory JWT validation, and HTTP-404 catch-all. Bot health remains
+healthy after its environment update.
+
+Public end-to-end dashboard verification is blocked: Cloudflare DNS and Google
+DNS resolvers return NXDOMAIN for the domain, and the authoritative web.id server
+b.dns.id also returns NXDOMAIN for raftfeed.web.id. The parent registry currently
+has no delegation for the domain. The Cloudflare zone and proxied CNAME exist,
+but do not establish registration/delegation at the registry. Check the registrar
+for activation, expiration, hold status, and nameserver delegation. Do not claim
+that the public dashboard is live until DNS, TLS, Access, and dashboard login are
+verified together. The root URL currently has no redirect; use /dashboard.
+
+## Operate
+
+The initial connector was started with equivalent Docker options. To adopt the
+saved Compose model, stop/remove that connector (preserving the credential), then:
+
+```sh
+cd /home/ubuntu/john-mustard-hermes
+docker compose -f compose.dashboard-public.yml up -d
+```
+
+Do not alter Google's client secret or rotate the tunnel token unless replacing
+it in the corresponding service too. Keep secrets out of documentation and logs.
+Disable the public connector with `docker stop john-hermes-dashboard-tunnel`.
+This does not stop John or modify the pre-migration rollback stack.
+
+When DNS works, verify an anonymous browser reaches Google Access, only the allowed
+account passes policy, password login sets Secure/HttpOnly/SameSite cookies,
+requests with a foreign Origin or missing CSRF fail, and /mcp, /api/scheduler/tick,
+/webhook, /health and encoded path variants cannot reach bot endpoints publicly.

@@ -40,3 +40,6 @@ oauth_session_vps.json
 
 # Native Hermes WhatsApp credentials
 hermes_whatsapp_session/
+
+# Private Cloudflare connector credential
+.cloudflare-tunnel.token
