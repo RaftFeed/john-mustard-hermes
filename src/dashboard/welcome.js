@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const publicFiles = new Map([
   ['/', ['welcome.html', 'text/html; charset=utf-8']],
   ['/welcome/style.css', ['welcome.css', 'text/css; charset=utf-8']],
-  ['/welcome/JohnNarrow.ttf', ['assets/JohnNarrow.ttf', 'font/ttf']],
+  ['/welcome/JohnNarrow.ttf', ['assets/ChineseRocks.ttf', 'font/ttf']],
   ['/welcome/DMSans.ttf', ['assets/DMSans.ttf', 'font/ttf']],
   ['/welcome/icon.png', ['assets/john-mustard-source.png', 'image/png']],
 ]);
