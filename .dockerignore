@@ -6,3 +6,12 @@ data
 vault
 waha_sessions
 bot.db
+
+# Local runtimes, review captures, credentials and transient database files
+.runtime
+.impeccable/review
+hermes_whatsapp_session
+key-oracle
+*.bundle
+*.db-wal
+*.db-shm

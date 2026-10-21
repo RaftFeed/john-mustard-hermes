@@ -121,10 +121,12 @@ reminder status before resuming. Never operate both schedulers on the same accou
 - Both source patches applied to a temporary copy and passed Node syntax checking.
 - Base and native-override Compose configurations validate.
 
-Docker Desktop startup was attempted and failed: its sailor-ingest.sock listener
-could not access/rename the socket. No reset was performed. No image build, real WhatsApp pairing, live
-provider round trip, account send, or VPS deployment was performed. Those remain
-required acceptance steps; this document does not certify production readiness.
+Local Docker Desktop could not start because of its internal socket. Validation
+continued on the VPS instead: all three ARM64 images built; 175 Node tests, four
+Python bridge tests, native bridge startup/auth tests, and a cross-container Hermes
+mutation smoke passed. See VPS_VALIDATION.md for scope and remaining cutover work.
+Real WhatsApp pairing, live provider requests, data cutover, and production
+acceptance remain pending. The old deployment is still running unchanged.
 
 The native AIAgent smoke also still passes: two provider callbacks with a model
 test double and one verified task mutation. This checks the reasoning bridge,
