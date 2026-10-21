@@ -105,3 +105,9 @@ dialog{background:#e6dbc4;color:#282219;border:1px solid #a28e6d;border-radius:4
 @media(max-width:900px){.app{grid-template-columns:1fr}.sidebar{height:auto;padding:20px 18px;border-right:0;border-bottom:1px solid #b5a68b}.brand>span{font-size:20px}.overview-intro{gap:18px}}
 @media(max-width:720px){.overview-title{font-size:44px}.page-heading h1{font-size:32px}.overview-intro{grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:310px;gap:14px}.portrait,button.portrait{height:310px}.overview-copy>p{font-size:15px}.overview-links{gap:10px}}
 @media(max-width:440px){.overview-title{font-size:36px}.portrait,button.portrait{height:270px}.overview-intro{gap:8px}.overview-links .primary-link{font-size:12px;padding:9px 10px}}
+
+.quiet,.secondary,.danger,.tabs button,.tab{color:#514332}
+.quiet:hover,.secondary:hover{background:#d1c0a0;color:#282219}
+.muted,small,.row-sub,.time,.breadcrumb,.search-wrap input::placeholder{color:#665b4b}
+input::placeholder,textarea::placeholder{color:#74634a}
+.portrait-motion:focus-visible,.nav-link:focus-visible{outline-color:#8d2725}

@@ -58,7 +58,7 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    float luminance=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-   diffuseColor.rgb=vec3(pow(clamp(luminance*1.28-.025,0.0,1.0),.8));
+   diffuseColor.rgb=vec3(pow(clamp(luminance*1.4,0.0,1.0),.48));
   `);
  };
  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio,3.45,48,48),material);
