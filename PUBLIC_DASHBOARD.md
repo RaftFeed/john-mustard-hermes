@@ -64,3 +64,20 @@ address bar. API/assets retain /dashboard internally and the existing cookie sco
 The tunnel route is now `^/(?:dashboard(?:/.*)?)?$`; other bot endpoints still
 match the 404 catch-all. DNS delegation recovered after the owner verified their
 registrant email; HTTPS and authenticated dashboard access were verified in-browser.
+
+## Google-only authentication
+
+Production now sets DASHBOARD_AUTH=cloudflare plus DASHBOARD_ACCESS_TEAM,
+DASHBOARD_ACCESS_AUD and DASHBOARD_ACCESS_EMAIL. The bot verifies Access RS256
+signatures using the fixed team's public JWKS (five-minute cache), exact issuer,
+application audience/type, expiry/not-before/issued-at and the owner email.
+No password session is accepted in this mode. CSRF tokens are HMAC-bound to the
+validated Access token and process secret; origin checks still protect mutations.
+Logout directs the browser to Cloudflare Access logout. Existing password mode is
+retained for standalone/demo deployments only. Google-only mode does not depend
+on the old john_dashboard cookie. A valid Access session opens the dashboard
+automatically; missing authentication offers Google login, never the owner password.
+
+Verified: full npm test (including signed-token rejection tests), public browser
+loads authenticated data without entering a password, direct origin /api/session
+returns 401 without an Access assertion, and the bot health remains healthy.

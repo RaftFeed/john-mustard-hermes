@@ -40,11 +40,12 @@ function notice(message,error=false){$('#notice').innerHTML=message?`<div class=
 async function api(resource,{method='GET',body}={}){
   const response=await fetch('/dashboard/api/'+resource,{method,credentials:'same-origin',headers:{...(method!=='GET'?{'Content-Type':'application/json','X-CSRF-Token':state.csrf}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
   const result=await response.json();
+  if(result.auth==='cloudflare'){ $('#login-form').hidden=true; if(!$('#google-login'))$('#login-form').insertAdjacentHTML('afterend','<a id="google-login" class="primary-link" href="/cdn-cgi/access/login">Masuk dengan Google</a>'); }
   if(response.status===401 && resource!=='login'){showLogin();throw new Error(result.error);}
   if(!response.ok)throw new Error(result.error || 'Permintaan gagal.');
   return result;
 }
-function showLogin(){$('#login').hidden=false;$('#app').hidden=true;state.csrf='';$('#password').focus();}
+function showLogin(){$('#login').hidden=false;$('#app').hidden=true;state.csrf='';if(!$('#login-form').hidden)$('#password').focus();}
 function nav(){ $('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','knowledge','activity'].map(link).join('')+`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#search-icon').innerHTML=icon('search'); }
 function link(page){return `<a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a>`;}
 async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent=(overview.engine==='hermes'?'Hermes':'Legacy')+' aktif';$('#demo-banner').hidden=!overview.demo;renderScopes();await navigate();}catch{showLogin();}}
@@ -170,7 +171,7 @@ document.addEventListener('submit',async event=>{const form=event.target;if(form
     else if(form.id==='runtime-form'){if(await confirmAction('Ganti engine percakapan?','Turn baru akan memakai engine yang dipilih. Tidak ada aksi yang diulang.')){await save('runtime','PUT',values);$('#engine-badge').textContent=(values.engine==='hermes'?'Hermes':'Legacy')+' aktif';}}
   }catch(error){if(errorBox)errorBox.textContent=error.message;else notice(error.message,true);}finally{state.busy=false;if(submit)submit.disabled=false;}});
 $('#login-form').addEventListener('submit',async event=>{event.preventDefault();const button=$('#login-form button');button.disabled=true;$('#login-error').textContent='';try{const result=await api('login',{method:'POST',body:{password:$('#password').value}});state.csrf=result.csrf;$('#password').value='';await boot();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}});
-$('#logout').addEventListener('click',async()=>{try{await api('logout',{method:'POST',body:{}});showLogin();}catch(error){notice(error.message,true);}});
+$('#logout').addEventListener('click',async()=>{try{const result=await api('logout',{method:'POST',body:{}});if(result.redirect){location.assign(result.redirect);return;}showLogin();}catch(error){notice(error.message,true);}});
 $('#refresh').addEventListener('click',async()=>{if(state.dirty&&!(await confirmAction('Muat ulang data?','Perubahan yang belum disimpan akan ditinggalkan.')))return;state.dirty=false;state.edit=null;load();});$('#scope').addEventListener('change',async()=>{if(state.dirty&&!(await confirmAction('Ganti pemilik?','Perubahan yang belum disimpan akan ditinggalkan.'))){$('#scope').value=state.scope;return;}state.dirty=false;state.scope=$('#scope').value;state.edit=null;load();});
 $('#search').addEventListener('input',()=>{state.query=$('#search').value;if(!state.edit)render();});window.addEventListener('hashchange',navigate);
 window.addEventListener('beforeunload',event=>{if(state.dirty){event.preventDefault();event.returnValue='';}});

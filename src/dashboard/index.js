@@ -1,3 +1,4 @@
+import { createAccessAuth } from './access-auth.js';
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,9 +15,10 @@ const files = { "": ["index.html","text/html"], "/": ["index.html","text/html"],
 
 export function createDashboard(store, options = {}) {
   const password = options.password ?? process.env.DASHBOARD_PASSWORD;
-  if (!password || process.env.DASHBOARD_ENABLED === "false") return null;
+  const access = process.env.DASHBOARD_AUTH === "cloudflare";
+  if ((!password && !access) || process.env.DASHBOARD_ENABLED === "false") return null;
   if (!store?.db) throw new Error("Dashboard membutuhkan Storage.");
-  const auth = createDashboardAuth(password, { secure: process.env.DASHBOARD_SECURE_COOKIE === "true", origin: process.env.DASHBOARD_ORIGIN || "", ...options.auth });
+  const auth = access ? createAccessAuth({team:process.env.DASHBOARD_ACCESS_TEAM,audience:process.env.DASHBOARD_ACCESS_AUD,email:process.env.DASHBOARD_ACCESS_EMAIL,origin:process.env.DASHBOARD_ORIGIN}) : createDashboardAuth(password, { secure: process.env.DASHBOARD_SECURE_COOKIE === "true", origin: process.env.DASHBOARD_ORIGIN || "", ...options.auth });
   const service = createDashboardService(store, options);
   return async function handle(req,res,url) {
     res.setHeader("Cache-Control","no-store");
@@ -34,8 +36,8 @@ export function createDashboard(store, options = {}) {
       if(!["GET","POST","PUT","DELETE"].includes(req.method))return send(405,{error:"Metode tidak didukung."});
       const parts=route.slice(5).split("/").map(decodeURIComponent), [resource,id]=parts;
       if(parts.length>2)return send(404,{error:"Endpoint tidak ditemukan."});
-      const entry=auth.session(req);
-      if(req.method==="GET" && resource==="session")return entry ? send(200,{owner:true,csrf:entry.csrf,expires:entry.expires}) : send(401,{error:"Silakan masuk."});
+      const entry=await auth.session(req);
+      if(req.method==="GET" && resource==="session")return entry ? send(200,{owner:true,csrf:entry.csrf,expires:entry.expires}) : send(401,{error:"Silakan masuk.",auth:access?"cloudflare":"password"});
       const login=resource==="login" && req.method==="POST";
       if(!login && !entry)return send(401,{error:"Sesi berakhir. Silakan masuk lagi."});
       if(req.method!=="GET") {
@@ -51,7 +53,7 @@ export function createDashboard(store, options = {}) {
         try{body=JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");if(!body||typeof body!=="object"||Array.isArray(body))throw new Error();}catch{return send(400,{error:"JSON tidak valid."});}
       }
       if(login){const result=auth.login(req,body.password);if(result.cookie)res.setHeader("Set-Cookie",result.cookie);return send(result.status,result.error?{error:result.error}:{owner:true,csrf:result.csrf});}
-      if(resource==="logout" && req.method==="POST"){res.setHeader("Set-Cookie",auth.logout(req));return send(200,{ok:true});}
+      if(resource==="logout" && req.method==="POST"){res.setHeader("Set-Cookie",auth.logout(req));return send(200,{ok:true,...(access?{redirect:"/cdn-cgi/access/logout"}:{})});}
       if(resource==="download" && req.method==="GET") {
         const file=service.download(id);res.setHeader("Content-Security-Policy","sandbox; default-src 'none'");
         res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Disposition":`attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`});
