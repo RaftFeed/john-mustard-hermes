@@ -1,16 +1,18 @@
+import { externalMcpForTurn } from "../dashboard/config.js";
 import { mcpAccess } from "../mcp.js";
 
-export function chatEngine() {
-  const engine = process.env.CHAT_ENGINE || "legacy";
+export function chatEngine(store) {
+  const engine = store?.getSetting?.("dashboard.engine", "") || process.env.CHAT_ENGINE || "legacy";
   if (!["legacy", "hermes"].includes(engine)) throw new Error("CHAT_ENGINE must be legacy or hermes");
   return engine;
 }
 
-export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline }) {
+export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline, store, onExternalTool }) {
   const bridge = process.env.HERMES_CHAT_URL;
   const apiKey = process.env.HERMES_CHAT_KEY;
   const callback = process.env.JOHN_CALLBACK_URL;
   if (!bridge || !apiKey || !callback) throw new Error("Hermes chat bridge is not configured");
+  const externalServers = allowTools ? await externalMcpForTurn(store) : [];
   const lease = mcpAccess.issue(execute, { ttlMs: Math.max(1, deadline - Date.now()), allowTools, provider });
   try {
     const messages = contents.map(c => ({ role: c.role === "model" ? "assistant" : "user",
@@ -19,11 +21,16 @@ export async function runHermesChat({ systemPrompt, contents, execute, provider,
       method: "POST", redirect: "error",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ system_prompt: systemPrompt, messages,
-        callback_url: callback, turn_token: lease.token, timeout_seconds: Math.max(1, Math.floor((deadline - Date.now()) / 1000) - 2) }),
+        external_servers: externalServers, callback_url: callback, turn_token: lease.token, timeout_seconds: Math.max(1, Math.floor((deadline - Date.now()) / 1000) - 2) }),
       signal: AbortSignal.timeout(Math.max(1, deadline - Date.now()))
     });
     if (!response.ok) throw new Error("Hermes bridge rejected the turn");
     const result = await response.json();
+    for(const tool of (result.external_tools || []).slice(0,100)) {
+      if(externalServers.some(s=>String(tool.name).startsWith(`mcp__${s.name}__`))) {
+        onExternalTool?.({name:String(tool.name).slice(0,100),success:tool.success===true,durationMs:Math.max(0,Number(tool.durationMs)||0)});
+      }
+    }
     if (result.failed || !result.completed || typeof result.final_response !== "string") {
       throw new Error("Hermes turn did not complete; inspect verified tool results before retrying");
     }

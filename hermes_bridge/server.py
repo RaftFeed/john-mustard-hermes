@@ -26,6 +26,13 @@ def run_worker(payload):
             "url": payload["callback_url"].rstrip("/") + "/mcp",
             "headers": {"Authorization": "Bearer " + payload["turn_token"]},
         }}}
+        for server in payload.get("external_servers", []):
+            name = server["name"]
+            if name == "john" or not name.replace("_", "").isalnum():
+                raise ValueError("Reserved or invalid MCP name")
+            config["mcp_servers"][name] = {"url": server["url"], "headers": server.get("headers", {})}
+            if server.get("allowedTools") is not None:
+                config["mcp_servers"][name]["tools"] = {"include": server["allowedTools"]}
         # JSON is valid YAML; avoid an additional bridge dependency.
         Path(home, "config.yaml").write_text(json.dumps(config), encoding="utf-8")
         result_path = Path(home, "result.json")

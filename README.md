@@ -1,7 +1,7 @@
 # John Mustard Hermes
 
 This repository preserves John Mustard while migrating text reasoning to Hermes.
-The default engine is still `legacy`. Read [MIGRATION.md](MIGRATION.md) and the
+The default engine is still `legacy`. The [owner dashboard](DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read [MIGRATION.md](MIGRATION.md) and the
 [isolated pilot guide](hermes_bridge/README.md) before running this checkout;
 deployment details below describe the inherited John architecture.
 

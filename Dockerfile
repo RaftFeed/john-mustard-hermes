@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY package*.json ./
 COPY src/ ./src/
+COPY dashboard/ ./dashboard/
 COPY scripts/ ./scripts/
 COPY config/ ./config/
 COPY skills/ ./skills/

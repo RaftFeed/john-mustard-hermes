@@ -7,7 +7,7 @@ the existing tool guardrails, formats the reply, and keeps its database and sche
 
 The worker receives only a short-lived turn bearer. It calls John's private MCP
 and provider callbacks; real provider keys and model failover stay in John's
-`KeyRotator` and cascade. No Hermes built-in shell, browser, cron, or memory toolset
+`KeyRotator` and cascade. External MCP servers explicitly configured by the owner are also passed to the worker, with their tool allowlist and temporary config. No Hermes built-in shell, browser, cron, or memory toolset
 is enabled. New capabilities should be explicitly added after parity testing.
 
 Personality comes from the existing prompt loader and its active-speaker, custom
@@ -30,7 +30,7 @@ and receives John's composed prompt for each turn.
 4. Set `CHAT_ENGINE=hermes`, recreate the bot, and test text conversations. Audio,
    stickers/images, and documents deliberately select the existing legacy engine
    before any request starts. They are not yet migrated.
-5. To roll back text reasoning, set `CHAT_ENGINE=legacy` and recreate only the bot.
+5. To roll back text reasoning, select Legacy in the dashboard; if no dashboard override has been set, set `CHAT_ENGINE=legacy` and recreate only the bot.
    Do not replay a turn whose mutation status is uncertain.
 
 MCP supports stateless JSON responses at `/mcp` and the existing SSE endpoints.

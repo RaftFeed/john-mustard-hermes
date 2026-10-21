@@ -1,3 +1,4 @@
+import { createDashboard } from "./dashboard/index.js";
 import http from "node:http";
 import { mcpAccess } from "./mcp.js";
 import { parseIncoming } from "./waha.js";
@@ -20,12 +21,18 @@ function isDuplicate(messageId) {
   return false;
 }
 
-export function createServer(handler, { store = null, rotator = null, mcp = mcpAccess } = {}) {
+export function createServer(handler, { store = null, rotator = null, mcp = mcpAccess, dashboardOptions = {} } = {}) {
   const debouncedHandler = createDebounceQueue(handler, 1000);
+  const dashboard = createDashboard(store, dashboardOptions);
 
   return http.createServer(async (req, res) => {
     const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     const pathname = urlObj.pathname;
+
+    if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) {
+      if (dashboard) return dashboard(req, res, urlObj);
+      res.writeHead(404); return res.end();
+    }
 
     // WAHA Webhook
     if (req.method === "POST" && pathname === "/webhook") {

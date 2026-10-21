@@ -1,3 +1,5 @@
+import { activePrompt } from "../dashboard/config.js";
+import { beginRun } from "../monitor.js";
 import { chatEngine, runHermesChat } from "./hermes-chat.js";
 import { createHermesProvider } from "./hermes-provider.js";
 import { startProgress } from "./progress.js";
@@ -155,7 +157,19 @@ export function injectMailboxSteering(mailbox, contents) {
   return true;
 }
 
-export async function processChat(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null } = {}) {
+export async function processChat(rotator, userText, options = {}) {
+  const engine = chatEngine(options.store);
+  const run = beginRun(options.store, userText, options, options.audio || options.media ? "legacy" : engine);
+  let error = null;
+  try {
+    return await processChatTurn(rotator, userText, { ...options, onToolCall(name) {
+      run.tool(name); options.onToolCall?.(name);
+    }, onToolResult(result) { run.result(result); options.onToolResult?.(result); } });
+  } catch (failure) { error = failure; throw failure; }
+  finally { run.finish(error); }
+}
+
+async function processChatTurn(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onToolResult = null, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null } = {}) {
   const deadline = Date.now() + 90000;
   const isGroupChat = String(chatId).endsWith("@g.us");
 
@@ -169,19 +183,7 @@ export async function processChat(rotator, userText, { store, chatId, senderNumb
   }
 
   const now = new Date();
-  let basePrompt = "";
-  const promptPaths = [path.resolve("config/system-prompt.md"), path.resolve("system-prompt.md")];
-  for (const p of promptPaths) {
-    if (fs.existsSync(p)) {
-      try {
-        basePrompt = fs.readFileSync(p, "utf-8");
-        if (basePrompt) break;
-      } catch {}
-    }
-  }
-  if (!basePrompt) {
-    basePrompt = `Kamu adalah John Mustard, asisten pribadi eksekutif berbasis WhatsApp.\nWaktu sekarang: {{CURRENT_TIME}}.`;
-  }
+  const basePrompt = activePrompt(store).content;
   const timeStr = `${now.toISOString()} (${now.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB)`;
   const systemPrompt = basePrompt.replace("{{CURRENT_TIME}}", timeStr);
 
@@ -673,6 +675,7 @@ ${isBotQuoted
 
       console.log(`[Tool] ${name} durationMs=${Date.now() - toolStartedAt} outcome=${resultObj.toolResult?.error || resultObj.toolResult?.success === false ? "error" : "ok"}${Array.isArray(resultObj.toolResult?.results) ? ` results=${resultObj.toolResult.results.length}` : ""}`);
 
+      onToolResult?.({ name, durationMs: Date.now() - toolStartedAt, success: !resultObj.toolResult?.error && resultObj.toolResult?.success !== false });
       executedTrajectory.push({
         name,
         args,
@@ -700,7 +703,7 @@ ${isBotQuoted
   }
 
   // Media is selected onto the proven legacy path before any Hermes side effect.
-  const useHermes = chatEngine() === "hermes" && !audio && !media;
+  const useHermes = chatEngine(store) === "hermes" && !audio && !media;
   if (useHermes) {
     const scope = isGroupChat ? chatId : (senderNumber || chatId);
     const todos = store?.getTodoIndexSnapshot?.(scope);
@@ -708,7 +711,8 @@ ${isBotQuoted
       completed: todos?.some(t => Number(t.done) === 1) ? todos : store?.getTodos?.(scope, true, null, true),
       reminders: store?.getReminderIndexSnapshot?.(scope) };
     try {
-      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline,
+      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline, store,
+        onExternalTool(detail) { toolsCalled.push(detail.name); onToolCall?.(detail.name); onToolResult?.(detail); executedTrajectory.push({name:detail.name,args:{},result:{success:detail.success,external:true}}); },
         allowTools: toolConfig?.functionCallingConfig?.mode !== "NONE",
         provider: createHermesProvider(rotator, activeCascade, deadline, MAX_STEPS),
         execute: async (name, args) => {

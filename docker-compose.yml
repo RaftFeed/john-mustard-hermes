@@ -83,6 +83,9 @@ services:
       - SELF_UPDATE_REPO=${SELF_UPDATE_REPO:-/home/ubuntu/john-mustard-hermes}
       - SELF_UPDATE_BRANCH=${SELF_UPDATE_BRANCH:-codex/hermes-migration}
       - CHAT_ENGINE=${CHAT_ENGINE:-legacy}
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
+      - DASHBOARD_ORIGIN=${DASHBOARD_ORIGIN:-}
+      - DASHBOARD_SECURE_COOKIE=${DASHBOARD_SECURE_COOKIE:-false}
       - HERMES_CHAT_URL=http://hermes-chat:8780
       - HERMES_CHAT_KEY=${HERMES_CHAT_KEY:-}
       - JOHN_CALLBACK_URL=http://bot:4500
@@ -91,6 +94,7 @@ services:
     volumes:
       - ./.env:/app/.env:ro
       - ./src:/app/src
+      - ./dashboard:/app/dashboard:ro
       - ./config:/app/config:ro
       - ./system-prompt.md:/app/system-prompt.md:ro
       - ./data:/app/data
