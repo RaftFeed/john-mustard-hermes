@@ -98,3 +98,12 @@ button.portrait{border:0;border-radius:0;background:transparent;transform:perspe
 button.portrait[data-tilt=true]{box-shadow:none;transition-duration:100ms}
 button.portrait::before{display:none}
 @media(hover:none),(prefers-reduced-motion:reduce){button.portrait,button.portrait:active:not(:disabled){transform:none;box-shadow:none}}
+
+/* Character dialogue stays readable after the greeting completes. */
+.john-dialogue{position:relative;margin:18px 0 0;padding:19px 30px 16px 16px;background:#0b0b0b;min-height:92px;border-block:1px solid #424242;text-align:left}
+.dialogue-name{display:block;font-size:10px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:#aaa;margin-bottom:8px}
+.john-dialogue .portrait-hint{display:block!important;text-align:left;font-size:14px;line-height:1.6;color:#f0f0f0;margin:0;min-height:2.6em}
+.dialogue-key{position:absolute;bottom:12px;right:12px;color:#777;font-size:14px}
+.john-dialogue[data-speaking=true] .dialogue-key{opacity:0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(max-width:440px){.john-dialogue{padding:14px 20px 12px 12px}.john-dialogue .portrait-hint{font-size:12px}.dialogue-name{font-size:9px}}
