@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import { AsciiEffect } from './vendor/AsciiEffect.js';
 
 // A shallow print in 3D space, not a reconstructed character mesh.
-// Reuse the renderer across polling; render only on resize or pointer input.
+// Reuse one renderer. Bound ASCII redraws and suspend when hidden or offscreen.
 const renderer = new THREE.WebGLRenderer({ alpha:true, antialias:true, powerPreference:'low-power' });
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
 renderer.setClearColor(0x000000,1);
@@ -15,9 +15,29 @@ const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(33,1,.1,30);
 camera.position.z=5.7;
 const portrait=new THREE.Group();scene.add(portrait);
-let host,ready=false,frame=0;
+let host,ready=false,frame=0,visible=false,paused=false,lost=false,last=0,nodAt=-Infinity;
+let targetX=0,targetY=0,toggle,hint,hintTimer;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-function requestRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(host?.isConnected&&!document.hidden)effect.render(scene,camera);});}
+function canMove(){return host?.isConnected&&ready&&visible&&!document.hidden&&!reduced.matches&&!paused&&!lost;}
+function draw(){if(host?.isConnected&&!document.hidden&&!lost)effect.render(scene,camera);}
+function animate(now){
+ frame=0;if(!canMove())return;
+ const step=matchMedia('(pointer:coarse)').matches?80:50;
+ if(now-last>=step){
+  const dt=Math.min((now-last)/1000,.1);last=now;
+  const blend=1-Math.exp(-dt*7), t=now/1000;
+  const nod=Math.max(0,1-(now-nodAt)/1100);
+  portrait.rotation.y+=(targetY+Math.sin(t*.55)*.025-portrait.rotation.y)*blend;
+  portrait.rotation.x+=(targetX+(nod>0?Math.sin((now-nodAt)/1100*Math.PI)*nod*.14:0)-portrait.rotation.x)*blend;
+  portrait.position.y=Math.sin(t*.8)*.018;
+  draw();
+ }
+ frame=requestAnimationFrame(animate);
+}
+function requestRender(){if(!frame){draw();if(canMove()){last=performance.now();frame=requestAnimationFrame(animate);}}}
+function stop(){cancelAnimationFrame(frame);frame=0;}
+function syncMotion(){stop();if(!canMove()){portrait.rotation.set(0,0,0);portrait.position.y=0;draw();}else requestRender();}
+const visibility=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;syncMotion();});
 const observer=new ResizeObserver(entries=>{
  const {width,height}=entries[0].contentRect;
  if(width&&height){effect.setSize(width,height);camera.aspect=width/height;camera.position.z=5.7*Math.max(1,.8/camera.aspect);camera.updateProjectionMatrix();requestRender();}
@@ -29,19 +49,29 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-frontier
  portrait.add(mesh);ready=true;if(host?.isConnected)host.dataset.loaded='true';requestRender();
 }).catch(()=>{/* The HTML illustration remains when WebGL cannot load its texture. */});
 function move(event){
- if(reduced.matches)return;
+ if(!canMove())return;
  const rect=host.getBoundingClientRect();
- portrait.rotation.y=(event.clientX-rect.left-rect.width/2)/rect.width*.16;
- portrait.rotation.x=(event.clientY-rect.top-rect.height/2)/rect.height*.08;
- requestRender();
+ targetY=(event.clientX-rect.left-rect.width/2)/rect.width*.25;
+ targetX=(event.clientY-rect.top-rect.height/2)/rect.height*.10;
 }
-function reset(){portrait.rotation.set(0,0,0);requestRender();}
-function turn(){if(reduced.matches)return;portrait.rotation.y=portrait.rotation.y>.1?-.16:.16;requestRender();}
+function reset(){targetX=0;targetY=0;}
+function turn(){
+ if(!host)return;
+ if(canMove())nodAt=performance.now();
+ clearTimeout(hintTimer);hint.textContent='Howdy, Lord.';
+ hintTimer=setTimeout(()=>{if(hint)hint.textContent='Gerakkan pointer. Klik untuk menyapa.';},2200);
+}
+function toggleMotion(){paused=!paused;toggle.textContent=paused?'Lanjutkan gerak':'Jeda gerak';toggle.setAttribute('aria-pressed',String(paused));syncMotion();}
 export function mountPortrait(target){
  unmountPortrait();host=target;host.append(effect.domElement);if(ready)host.dataset.loaded='true';
- observer.observe(host);host.addEventListener('pointermove',move);host.addEventListener('pointerleave',reset);host.addEventListener('click',turn);image.then(requestRender);
+ hint=host.parentElement.querySelector('.portrait-hint');
+ toggle=document.createElement('button');toggle.type='button';toggle.className='portrait-motion';toggle.textContent=paused?'Lanjutkan gerak':'Jeda gerak';toggle.setAttribute('aria-pressed',String(paused));toggle.setAttribute('aria-label','Jeda gerak potret John');toggle.addEventListener('click',toggleMotion);host.parentElement.append(toggle);
+ observer.observe(host);visibility.observe(host);host.addEventListener('pointermove',move);host.addEventListener('pointerleave',reset);host.addEventListener('click',turn);image.then(requestRender);
 }
-export function unmountPortrait(){if(!host)return;observer.unobserve(host);host.removeEventListener('pointermove',move);host.removeEventListener('pointerleave',reset);host.removeEventListener('click',turn);effect.domElement.remove();host=null;}
-reduced.addEventListener('change',reset);document.addEventListener('visibilitychange',requestRender);
-renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();if(host)delete host.dataset.loaded;});
-renderer.domElement.addEventListener('webglcontextrestored',()=>{if(host&&ready)host.dataset.loaded='true';requestRender();});
+export function unmountPortrait(){
+ stop();clearTimeout(hintTimer);reset();if(!host)return;
+ observer.unobserve(host);visibility.unobserve(host);host.removeEventListener('pointermove',move);host.removeEventListener('pointerleave',reset);host.removeEventListener('click',turn);effect.domElement.remove();toggle?.remove();toggle=null;hint=null;host=null;visible=false;
+}
+reduced.addEventListener('change',syncMotion);document.addEventListener('visibilitychange',syncMotion);
+renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();lost=true;stop();if(host)delete host.dataset.loaded;});
+renderer.domElement.addEventListener('webglcontextrestored',()=>{lost=false;if(host&&ready)host.dataset.loaded='true';syncMotion();});

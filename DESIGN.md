@@ -194,5 +194,10 @@ The locally served transparent scratchboard cowboy illustration was generated wi
 
 - **Don't** restore mustard accents or warm white content surfaces.
 - **Don't** replace state words with color-only indicators.
-- **Don't** add idle portrait animation or ignore reduced motion.
+- **Don't** add movement outside the portrait or ignore reduced motion. Owner-approved idle motion must remain subtle, pausable, and suspend when offscreen or hidden.
 - **Don't** describe integrations as healthy without actual configured or probed state.
+
+
+### Calm portrait motion (21 October 2026)
+
+The owner selected calm motion: the ASCII cowboy breathes and gently turns, eases toward pointer input, and nods once when greeted by click/keyboard. A dedicated pause toggle remains available. ASCII redraws are capped at 20 fps (12.5 fps on coarse pointers); hidden/offscreen and reduced-motion states suspend the loop. Navigation uses a brief opacity transition, buttons acknowledge presses, and notices reveal on action. No additional motion library or npm dependency.

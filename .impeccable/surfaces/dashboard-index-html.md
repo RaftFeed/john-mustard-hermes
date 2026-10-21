@@ -30,7 +30,7 @@ left and an cowboy illustration on a shallow Three.js plane on right; compact wo
 and activity rows. The primary navigation action opens to-do. Narrow layouts keep the
 title and portrait side by side and keep all navigation reachable.
 FORM: Digital sculpture catalog, fifth grounded direction, seed 8e2122a1. Pointer
-movement gently changes the printed plane angle; no idle animation or fake health signal.
+movement gently changes the printed plane angle; owner-approved calm idle motion is pausable; no fake health signal.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
 Tokens: black #000000, surface #121212, rule #303030, secondary #a6a6a6,
@@ -61,3 +61,8 @@ angle. Reduced motion keeps the portrait still. Rendering occurs on input, resiz
 load, and visibility changes, with no idle loop. WebGL failure retains the source
 illustration. ASCII stays outside assistive reading; its enclosing native button
 has an action label. No npm package added.
+
+
+## Calm motion refinement
+
+Owner selected a living but quiet ASCII portrait: subtle idle sway, pointer easing, one greeting nod, pause/resume, and suspension when hidden/offscreen or reduced motion is enabled. Controls use short press feedback; navigation/content and notifications retain fast, restrained transitions. Existing colors, typography, management behavior, and authentication remain.
