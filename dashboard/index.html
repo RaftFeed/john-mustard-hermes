@@ -2,22 +2,24 @@
 <html lang="id">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light"><title>John — Ruang kendali</title>
+  <meta name="color-scheme" content="dark"><meta name="theme-color" content="#000000"><title>John — Ruang kendali</title>
+  <link rel="preload" href="/dashboard/assets/DMSans.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/dashboard/assets/BarlowCondensed-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="/dashboard/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/dashboard/style.css"><script type="module" src="/dashboard/app.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Lewati navigasi</a>
   <section id="login" class="login-screen" hidden>
-    <div class="login-brand"><img src="/dashboard/mark.svg" alt="" width="42" height="42"><span>john<span class="brand-period">.</span></span></div>
-    <div class="login-box"><h1>Satu tempat<br>untuk mengelola John.</h1><p>Masuk sebagai owner untuk memantau aktivitas dan mengatur asistenmu.</p>
+    <div class="login-brand"><img src="/dashboard/mark.svg" alt="" width="42" height="42"><span>John Mustard</span></div>
+    <div class="login-box"><h1>Kelola John.</h1><p>Masuk untuk mengatur asisten dan melihat pekerjaannya.</p>
       <form id="login-form"><label for="password">Password owner</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="512" autofocus>
-        <p id="login-error" class="error" role="alert"></p><button class="primary" type="submit">Masuk ke dashboard <span aria-hidden="true">→</span></button></form>
+        <p id="login-error" class="error" role="alert"></p><button class="primary" type="submit">Masuk ke dashboard</button></form>
       <small>Sesi pribadi. Akses hanya untuk owner.</small>
     </div><footer>John Mustard · Hermes edition</footer>
   </section>
   <div id="app" class="app" hidden>
-    <aside class="sidebar"><a class="brand" href="#overview"><img src="/dashboard/mark.svg" width="34" height="34" alt=""><span>john<span class="brand-period">.</span><small>Ruang kendali</small></span></a>
+    <aside class="sidebar"><a class="brand" href="#overview"><img src="/dashboard/mark.svg" width="30" height="38" alt=""><span>John<br>Mustard</span></a>
       <nav id="navigation" aria-label="Navigasi utama"></nav>
       <div class="sidebar-foot"><span class="status-dot"></span><span>Ruang kerja privat<small>John Mustard · Hermes</small></span></div>
     </aside>
@@ -26,9 +28,9 @@
       <main id="main" tabindex="-1"><div class="page-heading"><div><h1 id="page-title">Ringkasan</h1><p id="page-description">Status, pekerjaan, dan hal yang perlu diperhatikan.</p></div><div id="page-actions"></div></div>
         <div class="filterbar"><label class="search-wrap" for="search"><span id="search-icon" aria-hidden="true"></span><input id="search" type="search" aria-label="Cari di halaman ini" placeholder="Cari di halaman ini…" autocomplete="off"></label><label class="scope-filter">Pemilik<select id="scope" aria-label="Filter pemilik"><option value="">Semua pemilik</option></select></label><button id="refresh" class="secondary">Perbarui</button><span id="last-update" class="muted"></span></div>
         <div id="notice" role="status" aria-live="polite"></div><div id="content" aria-busy="true"><div class="loading">Menyiapkan ruang kerja…</div></div>
-      </main><footer class="workspace-foot"><span>Perubahan tersimpan di John yang sama.</span><span>Waktu ditampilkan dalam WIB</span></footer>
+      </main><footer class="workspace-foot"><span>John Mustard / Hermes</span><span>Waktu dalam WIB</span></footer>
     </div>
   </div>
   <div id="toast" role="status" aria-live="polite" hidden></div>
-  <dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title">Hapus item?</h2><p id="confirm-description"></p><div class="button-row"><button value="cancel" class="secondary">Batal</button><button value="confirm" class="danger">Ya, lanjutkan</button></div></form></dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description"><form method="dialog"><h2 id="confirm-title">Hapus item?</h2><p id="confirm-description"></p><div class="button-row"><button value="cancel" class="secondary">Batal</button><button value="confirm" class="danger">Ya, lanjutkan</button></div></form></dialog>
 </body></html>

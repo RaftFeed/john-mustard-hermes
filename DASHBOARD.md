@@ -105,3 +105,18 @@ Build container dan pengujian WhatsApp produksi tidak dilakukan oleh demo.
   CSS responsif tersedia; viewport ponsel belum diverifikasi secara visual karena
   kontrol ukuran viewport tidak tersedia pada browser pengujian ini.
 - Koneksi MCP eksternal dengan secret nyata dan WhatsApp produksi belum diuji.
+
+## Redesign monokrom
+
+Dashboard memakai tipografi Barlow Condensed dan DM Sans, palet hitam-putih,
+serta model 3D dari contoh resmi Three.js r180. Aset disimpan lokal; tidak ada
+npm dependency baru, CDN runtime, atau perubahan ke engine/personality John.
+Sumber dan lisensi tercatat di `dashboard/ASSETS.md`.
+Model dirender saat ukuran panel atau pointer berubah. Reduced motion mematikan
+respons geraknya; tanpa WebGL dashboard tetap bekerja dengan tampilan pengganti.
+
+Verifikasi redesign: `npm test` lulus (170 Node, self-test modul/runner, 4 Python),
+model GLB tampil di browser desktop, dan pemeriksaan desain mekanis tanpa temuan.
+Review terpisah menilai tiga perbaikan selesai: lebar tabel saat editor terbuka,
+nama dialog untuk pembaca layar, dan pemulihan status loading. Viewport ponsel
+belum diverifikasi secara visual.

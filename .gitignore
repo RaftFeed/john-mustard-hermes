@@ -34,3 +34,6 @@ oauth_session_vps.json
 9router-data/
 *.bak-*
 .env.broken-*
+
+# Local design review captures
+.impeccable/review/
