@@ -2,6 +2,7 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { whatsappTransport, bridgeRequest, toBridgeJid, sendBridgeFile, readBridgeMedia } from "./hermes-whatsapp.js";
 
 let currentBotNumber = (process.env.BOT_PHONE || "").replace(/\D/g, "") || null;
 let currentBotLid = null;
@@ -71,6 +72,15 @@ export function setBotNumber(num) {
 }
 
 export async function fetchBotNumber() {
+  if (whatsappTransport() === "hermes") {
+    const health = await bridgeRequest('/health');
+    const me = health.me || {};
+    const number = String(me.id || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+    if(number)currentBotNumber=number;
+    if(me.lid)currentBotLid=String(me.lid).split('@')[0].split(':')[0].replace(/\D/g,'');
+    if(currentBotLid&&currentBotNumber)registerLidMapping(currentBotLid,currentBotNumber);
+    return currentBotNumber;
+  }
   if (currentBotNumber && currentBotLid) return currentBotNumber;
   try {
     const wahaUrl = process.env.WAHA_URL || "http://localhost:3000";
@@ -460,6 +470,7 @@ export function formatOutboundMentions(text, store = null, chatId = null) {
 
 export async function startTyping(chatId) {
   try {
+    if(whatsappTransport()==='hermes')return await bridgeRequest('/typing',{chatId:toBridgeJid(chatId),active:true});
     const wahaUrl = process.env.WAHA_URL || "http://localhost:3000";
     const apiKey = process.env.WAHA_API_KEY || "";
     await fetch(`${wahaUrl}/api/startTyping`, {
@@ -475,6 +486,7 @@ export async function startTyping(chatId) {
 
 export async function stopTyping(chatId) {
   try {
+    if(whatsappTransport()==='hermes')return await bridgeRequest('/typing',{chatId:toBridgeJid(chatId),active:false});
     const wahaUrl = process.env.WAHA_URL || "http://localhost:3000";
     const apiKey = process.env.WAHA_API_KEY || "";
     await fetch(`${wahaUrl}/api/stopTyping`, {
@@ -489,6 +501,12 @@ export async function stopTyping(chatId) {
 }
 
 export async function sendSingleText(chatId, text, replyTo = null) {
+  if(whatsappTransport()==='hermes') {
+    const formatted=formatOutboundMentions(text,activeWahaStore,chatId);
+    const data=await bridgeRequest('/send',{chatId:toBridgeJid(chatId),message:formatted.text,mentions:formatted.mentions.map(toBridgeJid),...(replyTo?{replyTo}:{})});
+    for(const id of data.messageIds || [data.messageId])if(id)recordBotSentMessage(id);
+    recordBotActivity(chatId);return {...data,id:data.messageId};
+  }
   const wahaUrl = process.env.WAHA_URL || "http://localhost:3000";
   const { text: formattedText, mentions } = formatOutboundMentions(text, activeWahaStore, chatId);
   const payload = {
@@ -535,6 +553,12 @@ export async function sendText(chatId, text, replyTo = null) {
 }
 
 export async function sendFile(chatId, filepath, filename, caption = "", asDocument = false) {
+  if(whatsappTransport()==='hermes') {
+    const formatted=formatOutboundMentions(caption,activeWahaStore,chatId);
+    const data=await sendBridgeFile(chatId,filepath,filename,formatted.text,asDocument,formatted.mentions);
+    if(data.messageId)recordBotSentMessage(data.messageId);
+    recordBotActivity(chatId);return {...data,id:data.messageId};
+  }
   const wahaUrl = process.env.WAHA_URL || "http://localhost:3000";
   const buffer = fs.readFileSync(filepath);
   const base64Data = buffer.toString("base64");
@@ -734,6 +758,7 @@ export async function searchAndSendWebImage(chatId, query, caption = "") {
 }
 
 export async function downloadMedia(mediaUrl) {
+  if(whatsappTransport()==='hermes')return readBridgeMedia(mediaUrl);
   const apiKey = process.env.WAHA_API_KEY || "";
   const wahaUrl = process.env.WAHA_URL || "http://localhost:3000";
 
@@ -758,6 +783,8 @@ export async function downloadMedia(mediaUrl) {
 }
 
 export async function fetchQuotedMediaUrl(chatId, messageId) {
+  // Native events already include the bridge's scoped quoted-media cache path.
+  if(whatsappTransport()==='hermes')return null;
   if (!chatId || !messageId) return null;
   try {
     const headers = {};
@@ -970,7 +997,9 @@ export function parseIncoming(body, allowedPhone, store = null) {
     msg._data?.pn ||
     "";
   const altNumber = altJid ? String(altJid).split("@")[0].split(":")[0].replace(/\D/g, "") : null;
-  let resolvedPhone = resolveLidToPhone(senderNumber, store);
+  let resolvedPhone = body.transport === 'hermes'
+    ? (rawSender.endsWith('@lid') ? store?.getLidMapping?.(senderNumber)?.phone || null : null)
+    : resolveLidToPhone(senderNumber, store);
 
   // Jika altNumber tersedia dan senderNumber adalah LID, daftarkan mapping
   if (altNumber && altNumber.length >= 9 && altNumber.length <= 15) {
@@ -982,7 +1011,7 @@ export function parseIncoming(body, allowedPhone, store = null) {
 
   // Jika pushName cocok dengan kontak terdaftar / alias (misal Mami, Papi, Razita)
   let resolvedSenderName = pushName;
-  if (!resolvedPhone && pushName) {
+  if (!resolvedPhone && pushName && body.transport !== 'hermes') {
     const contactFromPush = resolveWhitelistRecipient(pushName, store);
     if (contactFromPush?.targetPhone) {
       resolvedPhone = contactFromPush.targetPhone;
@@ -995,7 +1024,8 @@ export function parseIncoming(body, allowedPhone, store = null) {
 
   const quoted = extractQuotedInfo(msg);
   const botNumber = currentBotNumber || (process.env.BOT_PHONE || "").replace(/\D/g, "") || botTo;
-  if (!currentBotLid && botNumber) {
+  if (body.transport === 'hermes' && rawSender.endsWith('@lid') && !resolvedPhone && !altNumber) return null;
+  if (!currentBotLid && botNumber && body.transport !== 'hermes') {
     const diskLid = resolvePhoneToLid(botNumber);
     if (diskLid) currentBotLid = diskLid;
   }

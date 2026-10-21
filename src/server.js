@@ -1,7 +1,8 @@
 import { createDashboard } from "./dashboard/index.js";
 import http from "node:http";
 import { mcpAccess } from "./mcp.js";
-import { parseIncoming } from "./waha.js";
+import { whatsappTransport, bridgeConfig, requireNativeAllowlist, startBridgePolling } from "./hermes-whatsapp.js";
+import { parseIncoming, fetchBotNumber } from "./waha.js";
 import { createDebounceQueue } from "./queue.js";
 import { tickScheduler } from "./scheduler.js";
 
@@ -25,7 +26,21 @@ export function createServer(handler, { store = null, rotator = null, mcp = mcpA
   const debouncedHandler = createDebounceQueue(handler, 1000);
   const dashboard = createDashboard(store, dashboardOptions);
 
-  return http.createServer(async (req, res) => {
+  const transport = whatsappTransport();
+  if(transport==='hermes') {
+    bridgeConfig();
+    requireNativeAllowlist();
+  }
+  const accept = body => {
+    if(body.event!=='message')return 'ignored';
+    const incoming=parseIncoming(body,process.env.WHITELIST_PHONE || process.env.ALLOWED_PHONE,store);
+    if(!incoming)return 'ignored';
+    const id=body.payload?.id;
+    const duplicate=store?.isMessageDuplicate ? store.isMessageDuplicate(id) : isDuplicate(id);
+    if(id&&duplicate)return 'duplicate';
+    debouncedHandler(incoming);return 'ok';
+  };
+  const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     const pathname = urlObj.pathname;
 
@@ -36,30 +51,15 @@ export function createServer(handler, { store = null, rotator = null, mcp = mcpA
 
     // WAHA Webhook
     if (req.method === "POST" && pathname === "/webhook") {
+      if(transport!=="waha"){res.writeHead(404);return res.end();}
       let data = "";
       for await (const chunk of req) data += chunk;
 
       try {
         const body = JSON.parse(data);
-        if (body.event !== "message") {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          return res.end(JSON.stringify({ status: "ignored" }));
-        }
-
-        const msgId = body.payload?.id;
-        const dup = store && typeof store.isMessageDuplicate === "function"
-          ? store.isMessageDuplicate(msgId)
-          : isDuplicate(msgId);
-        if (msgId && dup) {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          return res.end(JSON.stringify({ status: "duplicate" }));
-        }
-
-        console.log(">> Webhook Event:", body.event, "from:", body.payload?.from, "body:", body.payload?.body);
-        const incoming = parseIncoming(body, process.env.WHITELIST_PHONE || process.env.ALLOWED_PHONE, store);
-        if (incoming) {
-          debouncedHandler(incoming);
-        }
+        const status=accept(body);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({status}));
       } catch (err) {
         console.error("Webhook parse error:", err.message);
       }
@@ -92,6 +92,12 @@ export function createServer(handler, { store = null, rotator = null, mcp = mcpA
     res.writeHead(404);
     res.end();
   });
+  if(transport==='hermes') {
+    let stop;
+    server.once('listening',()=>{stop=startBridgePolling(accept,{beforePoll:fetchBotNumber,onError:error=>console.warn('[Hermes WhatsApp]',error.message)});});
+    server.once('close',()=>stop?.());
+  }
+  return server;
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/server.js")) {

@@ -1,0 +1,32 @@
+# Include after docker-compose.yml to run without WAHA:
+# docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml --profile hermes up -d
+services:
+  waha:
+    profiles: ["legacy-whatsapp"]
+  bot:
+    depends_on:
+      whatsapp:
+        condition: service_started
+    environment:
+      - WHATSAPP_TRANSPORT=hermes
+      - HERMES_WHATSAPP_URL=http://whatsapp:3001
+      - HERMES_WHATSAPP_KEY=${HERMES_WHATSAPP_KEY:-}
+      - HERMES_WHATSAPP_INBOUND=/app/whatsapp/inbound
+      - HERMES_WHATSAPP_OUTBOX=/app/whatsapp/outbox
+    volumes:
+      - ./data/whatsapp/inbound:/app/whatsapp/inbound:ro
+      - ./data/whatsapp/outbox:/app/whatsapp/outbox
+  whatsapp:
+    build:
+      context: .
+      dockerfile: whatsapp_bridge/Dockerfile
+    restart: unless-stopped
+    environment:
+      - HERMES_WHATSAPP_KEY=${HERMES_WHATSAPP_KEY:-}
+      - WHATSAPP_ALLOWED_USERS=${WHITELIST_PHONE:-${ALLOWED_PHONE:-}}
+    volumes:
+      - ./hermes_whatsapp_session:/session
+      - ./data/whatsapp/inbound:/app/whatsapp/inbound
+      - ./data/whatsapp/outbox:/app/whatsapp/outbox:ro
+    networks:
+      - bot-net

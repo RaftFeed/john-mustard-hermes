@@ -37,3 +37,6 @@ oauth_session_vps.json
 
 # Local design review captures
 .impeccable/review/
+
+# Native Hermes WhatsApp credentials
+hermes_whatsapp_session/

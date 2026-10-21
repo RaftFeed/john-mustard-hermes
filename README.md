@@ -1,3 +1,5 @@
+Native Hermes/Baileys transport: [setup, acceptance, and rollback](WHATSAPP_MIGRATION.md).
+
 # John Mustard Hermes
 
 This repository preserves John Mustard while migrating text reasoning to Hermes.

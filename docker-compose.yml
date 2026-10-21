@@ -62,7 +62,6 @@ services:
     container_name: john-mustard-hermes-bot
     restart: unless-stopped
     depends_on:
-      - waha
       - runner
       - 9router
     extra_hosts:

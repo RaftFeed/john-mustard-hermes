@@ -637,9 +637,9 @@ app.listen(PORT, () => {
     fetchBotNumber().then((num) => {
       const lid = getBotLid();
       if (num && lid) {
-        console.log(`[WAHA] Bot identity nomor WA terdeteksi: +${num} (LID: ${lid})`);
+        console.log(`[${process.env.WHATSAPP_TRANSPORT === "hermes" ? "Hermes WhatsApp" : "WAHA"}] Bot identity nomor WA terdeteksi: +${num} (LID: ${lid})`);
       } else if (num && !lid) {
-        console.log(`[WAHA] Bot identity nomor WA terdeteksi: +${num}, menunggu sync LID...`);
+        console.log(`[${process.env.WHATSAPP_TRANSPORT === "hermes" ? "Hermes WhatsApp" : "WAHA"}] Bot identity nomor WA terdeteksi: +${num}, menunggu sync LID...`);
         setTimeout(pollBotNumber, 5000);
       } else {
         setTimeout(pollBotNumber, 5000);
