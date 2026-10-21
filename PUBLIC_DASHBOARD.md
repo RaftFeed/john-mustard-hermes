@@ -81,3 +81,14 @@ automatically; missing authentication offers Google login, never the owner passw
 Verified: full npm test (including signed-token rejection tests), public browser
 loads authenticated data without entering a password, direct origin /api/session
 returns 401 without an Access assertion, and the bot health remains healthy.
+
+## Public sign-in landing page
+
+The root URL now serves a static John welcome page in Cloudflare auth mode. Its
+Google button opens /dashboard, which remains protected by the owner-only Google
+Access application and origin JWT verification. Only exact / and /welcome asset
+routes are public; the landing handler has no API, session or user-data access.
+The tunnel must place a public ^/(?:welcome/(?:style\.css|JohnNarrow\.ttf|DMSans\.ttf|icon\.png))?$
+route before a protected ^/dashboard(?:/.*)?$ route with mandatory Access JWT
+validation. All other origin paths retain the HTTP-404 catch-all. The Access
+application destination is john.raftfeed.web.id/dashboard (including its subpaths).

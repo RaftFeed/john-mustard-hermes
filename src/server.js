@@ -1,3 +1,4 @@
+import { serveWelcome } from "./dashboard/welcome.js";
 import { createDashboard } from "./dashboard/index.js";
 import http from "node:http";
 import { mcpAccess } from "./mcp.js";
@@ -42,6 +43,7 @@ export function createServer(handler, { store = null, rotator = null, mcp = mcpA
   };
   const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    if (dashboard && process.env.DASHBOARD_AUTH === "cloudflare" && serveWelcome(req, res, urlObj)) return;
     if (req.method === "GET" && urlObj.pathname === "/") urlObj.pathname = "/dashboard";
     const pathname = urlObj.pathname;
 
