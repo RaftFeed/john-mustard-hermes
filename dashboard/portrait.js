@@ -67,6 +67,8 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.
 function move(event){
  if(!canMove())return;
  const rect=host.getBoundingClientRect();
+ host.style.setProperty('--pointer-x',((event.clientX-rect.left)/rect.width*100)+'%');
+ host.style.setProperty('--pointer-y',((event.clientY-rect.top)/rect.height*100)+'%');
  targetY=(event.clientX-rect.left-rect.width/2)/rect.width*.25;
  targetX=(event.clientY-rect.top-rect.height/2)/rect.height*.10;
 }
