@@ -112,3 +112,5 @@ button.portrait::before{display:none}
 .overview-title{font:400 clamp(58px,6.5vw,92px)/.96 'Chinese Rocks',Impact,sans-serif;letter-spacing:0;text-transform:uppercase}
 .page-heading h1,.login-box h1{font-family:'Chinese Rocks',Impact,sans-serif;font-weight:400;letter-spacing:.015em}
 @media(max-width:720px){.overview-title{font-size:clamp(36px,8vw,58px)}}
+
+.brand>span,.login-brand>span{font-family:'Chinese Rocks',Impact,sans-serif;font-weight:400;letter-spacing:.02em;text-transform:uppercase;line-height:1.05}
