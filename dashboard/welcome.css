@@ -14,3 +14,21 @@ body.frontier-paused .frontier-mist{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.frontier-mist{animation:none;opacity:.7}.frontier-ridge{transform:none;transition:none}}
 
 .google-login{transition:background-color 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1);min-height:54px}main{animation:welcome-in 320ms cubic-bezier(.16,1,.3,1)}@keyframes welcome-in{from{opacity:.55;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){main{animation:none}}
+
+/* Layered 2D scene: independent plane motion, drifting cloud bands and two mist passes. */
+.frontier-ridge{width:114%;left:-7%;bottom:-18px}
+.frontier-ridge path{transform-box:fill-box;transform-origin:center}
+.frontier-ridge path:nth-child(1){animation:mesa-far 48s ease-in-out infinite alternate}
+.frontier-ridge path:nth-child(2){animation:mesa-mid 36s ease-in-out infinite alternate}
+.frontier-ridge path:nth-child(3){animation:mesa-near 28s ease-in-out infinite alternate}
+.frontier-scene::before{content:"";position:absolute;inset:24% -20% 12%;background:radial-gradient(ellipse 38% 5% at 25% 40%,#ffffff09,transparent),radial-gradient(ellipse 45% 6% at 74% 55%,#ffffff07,transparent);animation:cloud-travel 42s ease-in-out infinite alternate}
+.frontier-mist{inset:34% -25% -8%;background:radial-gradient(ellipse 40% 11% at 23% 70%,#ffffff10,transparent 100%),radial-gradient(ellipse 40% 15% at 75% 85%,#ffffff0c,transparent 100%);animation-duration:24s}
+.frontier-mist::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 42% 10% at 65% 66%,#ffffff0d,transparent);animation:mist-counter 31s ease-in-out infinite alternate}
+@keyframes mesa-far{from{transform:translateX(-5px)}to{transform:translateX(7px)}}
+@keyframes mesa-mid{from{transform:translate(-10px,2px)}to{transform:translate(12px,-2px)}}
+@keyframes mesa-near{from{transform:translateX(-17px)}to{transform:translateX(19px)}}
+@keyframes cloud-travel{from{transform:translateX(-7%);opacity:.5}to{transform:translateX(8%);opacity:1}}
+@keyframes mist-counter{from{transform:translate(8%,2%);opacity:.35}to{transform:translate(-9%,-2%);opacity:1}}
+.frontier-paused .frontier-ridge path,.frontier-paused .frontier-scene::before,.frontier-paused .frontier-mist::after{animation-play-state:paused}
+@media(max-width:720px){.frontier-ridge{width:190%;left:-45%}.frontier-scene::before{opacity:.6}.frontier-mist::after{display:none}}
+@media(prefers-reduced-motion:reduce){.frontier-ridge path,.frontier-scene::before,.frontier-mist::after{animation:none;transform:none}}

@@ -164,3 +164,34 @@ dialog{border:1px solid #555;border-radius:6px;box-shadow:0 24px 80px #000a}dial
 @media(hover:hover){.row-actions button{opacity:.72}.row-actions button:hover,.row-actions button:focus-visible,tr:hover .row-actions button{opacity:1}}
 @media(max-width:720px){.topbar{padding-inline:18px}.nav-link{min-height:44px}.section-title{gap:12px}.section-title h2{font-size:18px}.filterbar{row-gap:12px}.editor,.connection{padding:18px}.row-actions button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){#notice:not(:empty){animation:none}button,.primary-link,.nav-link,.tabs button,input,select,textarea,tbody tr,.section-title>a{transition:none}}
+
+/* Layered 2D scene: independent plane motion, drifting cloud bands and two mist passes. */
+.frontier-ridge{width:114%;left:-7%;bottom:-18px}
+.frontier-ridge path{transform-box:fill-box;transform-origin:center}
+.frontier-ridge path:nth-child(1){animation:mesa-far 48s ease-in-out infinite alternate}
+.frontier-ridge path:nth-child(2){animation:mesa-mid 36s ease-in-out infinite alternate}
+.frontier-ridge path:nth-child(3){animation:mesa-near 28s ease-in-out infinite alternate}
+.frontier-scene::before{content:"";position:absolute;inset:24% -20% 12%;background:radial-gradient(ellipse 38% 5% at 25% 40%,#ffffff09,transparent),radial-gradient(ellipse 45% 6% at 74% 55%,#ffffff07,transparent);animation:cloud-travel 42s ease-in-out infinite alternate}
+.frontier-mist{inset:34% -25% -8%;background:radial-gradient(ellipse 40% 11% at 23% 70%,#ffffff10,transparent 100%),radial-gradient(ellipse 40% 15% at 75% 85%,#ffffff0c,transparent 100%);animation-duration:24s}
+.frontier-mist::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 42% 10% at 65% 66%,#ffffff0d,transparent);animation:mist-counter 31s ease-in-out infinite alternate}
+@keyframes mesa-far{from{transform:translateX(-5px)}to{transform:translateX(7px)}}
+@keyframes mesa-mid{from{transform:translate(-10px,2px)}to{transform:translate(12px,-2px)}}
+@keyframes mesa-near{from{transform:translateX(-17px)}to{transform:translateX(19px)}}
+@keyframes cloud-travel{from{transform:translateX(-7%);opacity:.5}to{transform:translateX(8%);opacity:1}}
+@keyframes mist-counter{from{transform:translate(8%,2%);opacity:.35}to{transform:translate(-9%,-2%);opacity:1}}
+.frontier-paused .frontier-ridge path,.frontier-paused .frontier-scene::before,.frontier-paused .frontier-mist::after{animation-play-state:paused}
+@media(max-width:720px){.frontier-ridge{width:190%;left:-45%}.frontier-scene::before{opacity:.6}.frontier-mist::after{display:none}}
+@media(prefers-reduced-motion:reduce){.frontier-ridge path,.frontier-scene::before,.frontier-mist::after{animation:none;transform:none}}
+
+/* UI motion follows the same short arrival / immediate response timing. */
+.tabs button{position:relative}.tabs button::after{content:"";position:absolute;bottom:2px;left:12px;right:12px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform 180ms var(--ease-out)}.tabs button.active::after,.tabs button:hover::after{transform:scaleX(1)}
+details[open]>.tool-list,details[open]>pre{animation:disclose 220ms var(--ease-out)}
+@keyframes disclose{from{opacity:.45;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+#refresh:disabled::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border:1px solid #555;border-top-color:#eee;border-radius:50%;animation:refresh-spin 700ms linear infinite}
+@keyframes refresh-spin{to{transform:rotate(360deg)}}
+.row-actions button:active,.tabs button:active{transform:scale(.96)}
+.table-wrap:focus-visible{outline:2px solid #aaa;outline-offset:4px}
+.connection-head{gap:16px}.connection:focus-within,.editor:focus-within{border-color:#666}
+.button-row{row-gap:12px}.empty h2{line-height:1.4}.empty p{line-height:1.7}
+@media(pointer:coarse){.tabs button,.version-row button,.row-actions button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.tabs button::after{transition:none}details[open]>.tool-list,details[open]>pre{animation:none}#refresh:disabled::before{animation:none;border-color:#aaa}.row-actions button:active,.tabs button:active{transform:none}}

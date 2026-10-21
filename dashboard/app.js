@@ -65,6 +65,8 @@ async function load({quiet=false}={}){
 function animateArrival(){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.hidden)return;
   const content=$('#content');
+  const heading=$('.page-heading');
+  if(heading&&getComputedStyle(heading).display!=='none')heading.animate([{opacity:.5,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:200,easing:'cubic-bezier(.16,1,.3,1)'});
   const groups=Array.from(content.children).slice(0,4);
   groups.forEach((node,index)=>node.animate(
     [{opacity:.45,transform:'translateY(6px)'},{opacity:1,transform:'translateY(0)'}],
