@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-21T06:47:39.704Z",
+  "generatedAt": "2026-10-21T07:19:26.065Z",
   "title": "Design System: John Mustard",
   "extensions": {
     "colorMeta": {
@@ -161,8 +161,8 @@
     },
     "typographyMeta": {
       "display": {
-        "displayName": "Condensed display",
-        "purpose": "Overview identity and wordmark."
+        "displayName": "John Narrow display",
+        "purpose": "Light narrow overview and page headings; explicit Roboto Flex substitute for Rules Gothic Condensed."
       },
       "headline": {
         "displayName": "Page headline",
@@ -171,6 +171,10 @@
       "body": {
         "displayName": "Operational body",
         "purpose": "Readable controls and supporting content."
+      },
+      "brand": {
+        "displayName": "Rye wordmark",
+        "purpose": "Western brand identity only."
       }
     },
     "shadows": [
@@ -189,7 +193,7 @@
       {
         "name": "portrait-input",
         "value": "requestAnimationFrame on demand",
-        "purpose": "Pointer rotation and resize; no idle animation. Pointer rotation suppressed under reduced motion."
+        "purpose": "Subtle textured-plane pointer tilt and resize; no idle animation. Tilt suppressed under reduced motion."
       }
     ],
     "breakpoints": [
@@ -208,6 +212,10 @@
       {
         "name": "split-editor-min",
         "value": "1550px"
+      },
+      {
+        "name": "narrow-mobile-max",
+        "value": "440px"
       }
     ]
   },
@@ -264,15 +272,22 @@
       "description": "Flat charcoal editor with a neutral structural border.",
       "html": "<section class=\"ds-editor\"><h2>Edit tugas</h2><p>Kelola detail dan pemilik tugas.</p></section>",
       "css": ".ds-editor{background:var(--surface,#121212);color:var(--ink,#fff);border:1px solid #383838;border-radius:12px;padding:23px;font:14px/1.5 \"DM Sans\",sans-serif}.ds-editor h2{font-size:19px;font-weight:500;letter-spacing:-.02em;margin:0}.ds-editor p{color:var(--muted,#a6a6a6);font-size:13px;line-height:1.65}"
+    },
+    {
+      "name": "Identity typography",
+      "kind": "custom",
+      "description": "John Narrow headings paired with a Rye brand wordmark; controls retain DM Sans.",
+      "html": "<section class=\"ds-identity\"><div class=\"ds-wordmark\">John Mustard</div><h1>John.</h1><p>Ruang kendali pribadi.</p></section>",
+      "css": "@font-face{font-family:\"John Narrow\";src:url(\"/dashboard/assets/JohnNarrow.ttf\") format(\"truetype\");font-weight:300;font-display:swap}@font-face{font-family:Rye;src:url(\"/dashboard/assets/Rye.ttf\") format(\"truetype\");font-weight:400;font-display:swap}@font-face{font-family:\"DM Sans\";src:url(\"/dashboard/assets/DMSans.ttf\") format(\"truetype\");font-weight:100 1000;font-display:swap}.ds-identity{background:var(--paper,#000);color:var(--ink,#fff);padding:24px}.ds-wordmark{font:400 19px/1.15 Rye,serif;letter-spacing:-.02em}.ds-identity h1{font:300 clamp(76px,8.2vw,104px)/.94 \"John Narrow\",sans-serif;letter-spacing:-.025em;margin:18px 0}.ds-identity p{font:14px/1.65 \"DM Sans\",sans-serif;color:var(--muted,#a6a6a6)}"
     }
   ],
   "narrative": {
-    "northStar": "Digital sculpture catalog",
-    "overview": "John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one sculptural portrait. Condensed headings give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.\n\nThe portrait supplies the expressive depth. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.",
+    "northStar": "Monochrome frontier catalog",
+    "overview": "John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one scratchboard cowboy portrait. Light narrow headings and a western wordmark give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.\n\nThe portrait supplies the expressive character with shallow input-driven perspective. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.",
     "keyCharacteristics": [
       "Black and white with neutral gray hierarchy.",
-      "Locally hosted condensed display type and DM Sans controls.",
-      "One interactive sculpture alongside flat operational rows.",
+      "Locally hosted John Narrow headings, Rye wordmark, and DM Sans controls.",
+      "One scratchboard cowboy portrait alongside flat operational rows.",
       "Explicit state text and distinct border treatments."
     ],
     "rules": [
@@ -286,7 +301,7 @@
       "Do use white inverse surfaces for primary actions and current navigation.",
       "Do preserve explicit state labels, visible focus, and border distinctions.",
       "Do use condensed type for display and DM Sans for operational content.",
-      "Do preserve local asset provenance and visible portrait attribution.",
+      "Do preserve local asset provenance and the portrait's generated-art disclosure.",
       "Do keep table overflow inside its container and stack editors at the implemented breakpoint."
     ],
     "donts": [

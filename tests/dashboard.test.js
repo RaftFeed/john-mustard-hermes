@@ -40,9 +40,9 @@ test('Dashboard auth: all data requires owner session, origin and CSRF protect w
   assert.equal((await x.request('logout',{method:'POST',body:{}})).status,200);
   assert.equal((await x.request('overview')).status,401);
   const page=await fetch(x.origin+'/dashboard');assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/script-src 'self'/);
-  const model=await fetch(x.origin+'/dashboard/assets/portrait.glb');
-  assert.equal(model.status,200);assert.match(model.headers.get('content-type'),/model\/gltf-binary/);
-  assert.equal(Buffer.from(await model.arrayBuffer()).subarray(0,4).toString(),'glTF');
+  const model=await fetch(x.origin+'/dashboard/assets/john-frontier.png');
+  assert.equal(model.status,200);assert.match(model.headers.get('content-type'),/image\/png/);
+  assert.deepEqual([...Buffer.from(await model.arrayBuffer()).subarray(0,8)],[137,80,78,71,13,10,26,10]);
   const module=await fetch(x.origin+'/dashboard/vendor/three.module.js');
   assert.equal(module.status,200);assert.match(await module.text(),/three\.core\.min\.js/);
   assert.equal((await fetch(x.origin+'/dashboard/vendor/unlisted.js')).status,404);

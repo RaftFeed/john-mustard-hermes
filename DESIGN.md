@@ -1,6 +1,6 @@
 ---
 name: John Mustard — Hermes edition
-description: A monochrome digital sculpture catalog for John's private control room.
+description: A monochrome frontier portrait and precise operational controls for John.
 colors:
   paper: "#000"
   surface: "#121212"
@@ -15,16 +15,22 @@ colors:
   secondary-hover: "#242424"
 typography:
   display:
-    fontFamily: "Barlow Condensed, sans-serif"
-    fontSize: "clamp(65px,7.6vw,96px)"
-    fontWeight: 400
-    lineHeight: 0.95
+    fontFamily: "John Narrow, sans-serif"
+    fontSize: "clamp(76px,8.2vw,104px)"
+    fontWeight: 300
+    lineHeight: 0.94
     letterSpacing: "-0.025em"
   headline:
-    fontFamily: "Barlow Condensed, sans-serif"
-    fontSize: "44px"
-    fontWeight: 400
+    fontFamily: "John Narrow, sans-serif"
+    fontSize: "52px"
+    fontWeight: 300
     lineHeight: 1.05
+    letterSpacing: "-0.02em"
+  brand:
+    fontFamily: "Rye, serif"
+    fontSize: "19px"
+    fontWeight: 400
+    lineHeight: 1.15
     letterSpacing: "-0.02em"
   title:
     fontFamily: "DM Sans, sans-serif"
@@ -84,16 +90,16 @@ components:
 
 ## Overview
 
-**Creative North Star: "Digital sculpture catalog"**
+**Creative North Star: "Monochrome frontier catalog"**
 
-John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one sculptural portrait. Condensed headings give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.
+John's Hermes edition uses a pure black canvas, white typography, quiet neutral rules, and one scratchboard cowboy portrait. Light narrow headings and a western wordmark give the assistant an identity; readable controls and dense rows support the owner's everyday work. This replaces the former warm white and mustard visual identity.
 
-The portrait supplies the expressive depth. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.
+The portrait supplies the expressive character with shallow input-driven perspective. Operational surfaces remain restrained, with explicit Indonesian labels, visible actions, and text that explains actual state. The Hermes website informs the visual direction; John keeps its own name and mark.
 
 **Key Characteristics:**
 - Black and white with neutral gray hierarchy.
-- Locally hosted condensed display type and DM Sans controls.
-- One interactive sculpture alongside flat operational rows.
+- Locally hosted John Narrow headings, Rye wordmark, and DM Sans controls.
+- One scratchboard cowboy portrait alongside flat operational rows.
 - Explicit state text and distinct border treatments.
 
 ## Colors
@@ -118,15 +124,17 @@ White is the primary action color; the rest of the palette builds neutral separa
 
 ## Typography
 
-**Display Font:** Barlow Condensed, sans-serif fallback; locally served regular face.
+**Display Font:** John Narrow, sans-serif fallback; locally served static Roboto Flex Latin instance (wdth 85, wght 300, opsz 72). This is an explicit substitute for the commercial Rules Gothic Condensed identified in the official Hermes CSS, not an exact font match.
+
+**Brand Font:** Rye, serif fallback; limited to the brand wordmark.
 
 **Body Font:** DM Sans, sans-serif fallback; locally served variable face.
 
 **Code Font:** Consolas, Cascadia Code, monospace fallback.
 
-The condensed display voice belongs to the wordmark and page headings. DM Sans carries navigation, forms, tables, and explanatory text. Times and counts use tabular numerals.
+The light narrow display voice belongs to overview and page headings. Rye supplies the western brand wordmark. DM Sans carries navigation, forms, tables, and explanatory text. Times and counts use tabular numerals.
 
-The overview display and page headline roles follow the frontmatter. At narrow widths the overview title becomes (80px) and page headings become (38px). Section titles use the title role; row titles use (14px), table content (13px), and metadata generally (12px). Paragraphs use a more open line-height (1.65). Login headings use the display face at (76px), reducing to (64px) on mobile.
+The overview display and page headline roles follow the frontmatter. At widths up to (720px), the overview title becomes (76px) and page headings become (38px); up to (440px), the overview title becomes (64px). Section titles use the title role; row titles use (14px), table content (13px), and metadata generally (12px). Paragraphs use a more open line-height (1.65). Login headings use the display face at (84px), reducing to (64px) on mobile. The sidebar wordmark uses (19px), reducing to (17px) on mobile; the login wordmark uses (24px).
 
 ## Layout
 
@@ -134,13 +142,13 @@ Desktop uses a persistent sidebar (208px), a topbar (66px), and a centered main 
 
 At widths up to (1150px), the sidebar narrows to (182px), content gutters become (25px), and prompt history stacks. Editors stack beneath their table through (1549px). From (1550px), an open editor shares a grid with a table column of at least (680px) and an editor column of (360px), separated by (24px). Tables retain a minimum width of (680px) and scroll within their own wrapper.
 
-At widths up to (720px), navigation becomes a horizontally scrollable row, the topbar becomes (58px), content uses at least (18px) side gutters, the portrait follows the heading, overview columns stack, and paired fields become one column. Mobile portrait height is (240px), compared with (292px) on desktop. Navigation remains reachable and actions remain visible. These responsive rules are implemented; mobile appearance has not been visually verified in this pass.
+At widths up to (720px), navigation becomes a horizontally scrollable row, the topbar becomes (58px), content uses at least (18px) side gutters, agenda and activity columns stack, and paired fields become one column. The title and cowboy retain a two-column identity panel with a (12px) gap and column ratio (1:0.9). Portrait height is (300px), reducing to (260px) up to (440px), compared with (330px) on desktop. The camera adjusts to fit the illustration horizontally. Navigation remains reachable and actions remain visible. At the user's (699px) viewport, the side-by-side identity panel was visually verified with no document overflow. The updated desktop composition at (1265px) has not been recaptured, and (390px) has not been visually verified.
 
 ## Elevation & Depth
 
 Most surfaces are flat: tonal fills and thin rules establish hierarchy. Editors, tables, dialogs, and connection panels do not carry decorative shadows. A toast alone uses a floating shadow (`0 8px 35px #0006`); the dialog backdrop uses `#000b`.
 
-The portrait is a real Three.js scene, with a grayscale material, directional lighting, and a transparent canvas. It renders on input, resize, and relevant lifecycle events rather than continuously. Pointer movement gently changes its angle; reduced motion suppresses pointer rotation. CSS transitions are also disabled under reduced motion.
+The portrait is a transparent scratchboard PNG on a shallow Three.js textured plane, using an unlit transparent material. It is a print in 3D space, not a reconstructed character mesh. It renders on input, resize, and relevant lifecycle events rather than continuously. Pointer movement gently changes its angle; reduced motion suppresses pointer rotation. CSS transitions are also disabled under reduced motion.
 
 ## Shapes
 
@@ -170,7 +178,7 @@ Tables use a near-black container, charcoal header, neutral rules, and a subdued
 
 ### Portrait
 
-The local Lee Perry-Smith head scan uses a custom grayscale material; it is decorative and is not a depiction of the mythological Hermes. Keep its visible attribution. Three.js r180, its loader, fonts, and model are vendored locally without an npm dependency. See `dashboard/ASSETS.md` for sources and licenses. A typographic fallback remains available when the model cannot load; the canvas is hidden from assistive technology.
+The locally served transparent scratchboard cowboy illustration was generated with imagegen on 2026-10-21, inspired by John Marston; it is not official Rockstar artwork. Three.js r180 renders the illustration with subtle pointer tilt; there is no GLB character or GLTF loader. The same PNG is an actual HTML image fallback when WebGL is unavailable. The canvas is hidden from assistive technology. Three.js, all three font faces, and the PNG are served locally without an npm dependency. See `dashboard/ASSETS.md` for sources, licenses, and the original generation path; the PNG metadata retains the generation prompt.
 
 ## Do's and Don'ts
 
@@ -179,7 +187,7 @@ The local Lee Perry-Smith head scan uses a custom grayscale material; it is deco
 - **Do** use white inverse surfaces for primary actions and current navigation.
 - **Do** preserve explicit state labels, visible focus, and border distinctions.
 - **Do** use condensed type for display and DM Sans for operational content.
-- **Do** preserve local asset provenance and visible portrait attribution.
+- **Do** preserve local asset provenance and the portrait's generated-art disclosure.
 - **Do** keep table overflow inside its container and stack editors at the implemented breakpoint.
 
 ### Don't:

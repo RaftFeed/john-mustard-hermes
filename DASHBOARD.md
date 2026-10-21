@@ -108,15 +108,21 @@ Build container dan pengujian WhatsApp produksi tidak dilakukan oleh demo.
 
 ## Redesign monokrom
 
-Dashboard memakai tipografi Barlow Condensed dan DM Sans, palet hitam-putih,
-serta model 3D dari contoh resmi Three.js r180. Aset disimpan lokal; tidak ada
+Dashboard memakai tipografi John Narrow, Rye, dan DM Sans, palet hitam-putih,
+serta ilustrasi cowboy monokrom pada bidang Three.js r180. Aset disimpan lokal; tidak ada
 npm dependency baru, CDN runtime, atau perubahan ke engine/personality John.
 Sumber dan lisensi tercatat di `dashboard/ASSETS.md`.
-Model dirender saat ukuran panel atau pointer berubah. Reduced motion mematikan
+Bidang ilustrasi dirender saat ukuran panel atau pointer berubah. Reduced motion mematikan
 respons geraknya; tanpa WebGL dashboard tetap bekerja dengan tampilan pengganti.
 
 Verifikasi redesign: `npm test` lulus (170 Node, self-test modul/runner, 4 Python),
-model GLB tampil di browser desktop, dan pemeriksaan desain mekanis tanpa temuan.
+aset ilustrasi tampil di browser, dan pemeriksaan desain mekanis tanpa temuan.
 Review terpisah menilai tiga perbaikan selesai: lebar tabel saat editor terbuka,
 nama dialog untuk pembaca layar, dan pemulihan status loading. Viewport ponsel
 belum diverifikasi secara visual.
+
+Font heading Hermes yang sebenarnya adalah Rules Gothic Condensed (Blaze Type).
+John Narrow adalah alternatif Roboto Flex yang dipersempit, bukan font Hermes asli.
+Ilustrasi cowboy mengacu pada John Marston/RDR2 dan dihasilkan khusus untuk UI.
+Browser pada lebar pengguna 699 px diperiksa: judul dan figur berdampingan, tabel
+bergulir di dalam region, dan halaman tidak melebar.
