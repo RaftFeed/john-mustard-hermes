@@ -92,3 +92,12 @@ The tunnel must place a public ^/(?:welcome/(?:style\.css|JohnNarrow\.ttf|DMSans
 route before a protected ^/dashboard(?:/.*)?$ route with mandatory Access JWT
 validation. All other origin paths retain the HTTP-404 catch-all. The Access
 application destination is john.raftfeed.web.id/dashboard (including its subpaths).
+
+Verified on 22 October 2026: anonymous root and welcome CSS return 200;
+/dashboard and /dashboard/api/overview return Access redirects (302); /health,
+/mcp, /api/scheduler/tick and /welcome/api/overview return 404. An existing
+owner Google session opens the dashboard after selecting the landing button.
+The static and protected tunnel path patterns do not overlap; route order does
+not affect their separation. Full npm test passed, including the public-route
+allowlist regression test. Dashboard owner identity and JWT verification remain
+unchanged.
