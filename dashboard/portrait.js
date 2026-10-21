@@ -44,11 +44,10 @@ const observer=new ResizeObserver(entries=>{
  const {width,height}=entries[0].contentRect;
  if(width&&height){effect.setSize(width,height);camera.aspect=width/height;camera.position.z=5.7*Math.max(1,.8/camera.aspect);camera.updateProjectionMatrix();requestRender();}
 });
-const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-mustard-source.png').then(texture=>{
+const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.jpg').then(texture=>{
  texture.colorSpace=THREE.SRGBColorSpace;
  const ratio=texture.image.width/texture.image.height;
- // Invert luminance in the shader: the photo's white background becomes black,
- // while the hat, face and label become legible white ASCII strokes.
+ // Dark background stays empty; the lit face and hat form an ink engraving.
  const material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
  material.onBeforeCompile=shader=>{
   shader.uniforms.johnTime=motion.time;shader.uniforms.johnRipple=motion.ripple;
@@ -59,7 +58,7 @@ const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-mustard-
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    float luminance=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-   diffuseColor.rgb=vec3(pow(clamp(1.0-luminance,0.0,1.0),.85));
+   diffuseColor.rgb=vec3(pow(clamp(luminance*1.28-.025,0.0,1.0),.8));
   `);
  };
  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio,3.45,48,48),material);
