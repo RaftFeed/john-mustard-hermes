@@ -179,3 +179,21 @@ setInterval(()=>{if(!document.hidden && state.csrf && !state.edit && ['overview'
 await boot();
 
 document.addEventListener('visibilitychange',()=>{document.documentElement.classList.toggle('motion-suspended',document.hidden);});
+
+// A few pixels of depth for the distant scenery, with no continuous JS loop.
+let frontierFrame=0,frontierX=0,frontierY=0;
+const frontierMotion=matchMedia('(prefers-reduced-motion: reduce)');
+document.addEventListener('pointermove',event=>{
+  if(frontierMotion.matches||event.pointerType!=='mouse'||document.hidden)return;
+  frontierX=(event.clientX/innerWidth-.5)*-12;
+  frontierY=(event.clientY/innerHeight-.5)*-6;
+  if(!frontierFrame)frontierFrame=requestAnimationFrame(()=>{
+    frontierFrame=0;
+    document.body.style.setProperty('--frontier-x',frontierX+'px');
+    document.body.style.setProperty('--frontier-y',frontierY+'px');
+  });
+},{passive:true});
+document.addEventListener('visibilitychange',()=>{
+  document.body.classList.toggle('frontier-paused',document.hidden);
+  if(document.hidden){cancelAnimationFrame(frontierFrame);frontierFrame=0;}
+});
