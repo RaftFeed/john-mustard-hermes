@@ -69,3 +69,30 @@ docker start john-mustard-waha john-mustard-bot john-mustard-scheduler
 The old database is the pre-cutover state. Reconcile post-cutover tasks/reminders
 and completed deliveries before rollback to avoid loss or duplicate reminders.
 Never run both stacks' consumers/schedulers together.
+
+## User acceptance and observation window
+
+On 21 October 2026 the user reported successful media, group mention/reply, and
+reminder tests. This is user-reported account acceptance; a complete independent
+trace of each case was not captured by the migration agent. Recent service checks
+show all consumers running with zero automatic restarts and successful LLM calls.
+Dashboard login and its authenticated runtime endpoint both returned HTTP 200,
+and runtime selected the Hermes engine.
+
+An hourly Codex heartbeat is scheduled through 23 October 2026 at 20:15 Asia/Jakarta.
+It performs read-only checks and reports meaningful failures or final completion.
+It requires the local Codex execution environment and SSH access to be available;
+this is not an independent VPS monitoring service.
+
+To access the production dashboard from Windows, run the following in a terminal
+and keep that terminal open:
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o StrictHostKeyChecking=yes -i C:/Users/rafid/Downloads/_Repos/john-mustard/key-oracle/ssh-key-2026-08-26.key -L 127.0.0.1:4620:127.0.0.1:4600 ubuntu@168.110.213.231
+```
+
+Then open http://127.0.0.1:4620/dashboard. Local port 4610 is the earlier preview;
+port 4620 forwards to the production dashboard. The agent's background-tunnel
+launch was rejected by automatic approval review, so the user must run this command.
+The password is available locally in ignored `.runtime/deploy/dashboard-access.txt`;
+never commit this file. Stop the tunnel with Ctrl+C when finished.
