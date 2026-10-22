@@ -100,6 +100,7 @@ export function createServer(handler, { store = null, rotator = null, mcp = mcpA
     server.once('listening',()=>{stop=startBridgePolling(accept,{beforePoll:fetchBotNumber,onError:error=>console.warn('[Hermes WhatsApp]',error.message)});});
     server.once('close',()=>stop?.());
   }
+  server.enqueueInternal = debouncedHandler;
   return server;
 }
 

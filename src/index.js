@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import http from "node:http";
+import { createVoiceCalls, handleVoiceTurn } from "./voice-calls.js";
 import path from "node:path";
 import { createServer } from "./server.js";
 import { KeyRotator } from "./rotator.js";
@@ -84,6 +86,7 @@ _Autonomous WhatsApp AI & Fast Command Engine_
 *Catatan:* Perintah dengan awalan *#* dieksekusi instan tanpa LLM (cepat, akurat, anti-halu).`;
 
 async function handleIncomingMessage(msg) {
+  if (msg.voiceCall) return handleVoiceTurn(msg, { store, rotator, processChat });
   console.log(">> Processing message from:", msg.from, "text:", msg.body);
   const toolsCalled = [];
   startTyping(msg.from);
@@ -626,6 +629,16 @@ async function handleIncomingMessage(msg) {
 }
 
 const app = createServer(handleIncomingMessage, { store, rotator });
+if (process.env.VOICE_CALLS_ENABLED === 'true') {
+  const recipient = resolveWhitelistRecipient('rafid', store);
+  const voice = createVoiceCalls({ enabled: true, key: process.env.VOICE_CALLS_KEY || '',
+    ownerPhone: recipient?.targetPhone || '', isWhitelisted: () => recipient?.isWhitelisted === true,
+    enqueue: app.enqueueInternal });
+  const internal = http.createServer(voice.handle);
+  internal.requestTimeout = 80000;
+  internal.listen(4501, '0.0.0.0');
+  app.once('close', () => { voice.close(); internal.close(); });
+}
 app.listen(PORT, () => {
   console.log(`[Server] John Mustard Bot aktif di port ${PORT}`);
   console.log(`[Auth] Terpasang ${keys.length} Gateway/API Key`);

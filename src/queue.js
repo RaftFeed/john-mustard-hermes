@@ -38,13 +38,13 @@ export class ChatQueue {
     // KECUALI jika pesan adalah Fast Command: tahan di queue agar dieksekusi terpisah & bersih setelah turn selesai
     const cleanBody = (incoming.body || "").replace(/^@\S+\s*/, "").trim();
     const isFast = Boolean(parseFastCommand(cleanBody) || parseFastCommand(incoming.body || ""));
-    if (chat.mailbox && !isFast) {
+    if (chat.mailbox && !isFast && !incoming.voiceCall) {
       chat.mailbox.push(incoming);
       return;
     }
 
     // 2. Jika pesan media, bypass debounce delay
-    if (incoming.hasMedia) {
+    if (incoming.hasMedia || incoming.voiceCall) {
       if (chat.timer) clearTimeout(chat.timer);
       chat.timer = null;
       chat.queue.push(incoming);
@@ -69,8 +69,10 @@ export class ChatQueue {
     chat.running = true;
 
     // Ambil dan gabungkan seluruh batch debounce
-    const batch = [...chat.queue];
-    chat.queue = [];
+    // Voice requests carry distinct audio buffers and completion callbacks.
+    const voiceIndex = chat.queue.findIndex(m => m.voiceCall);
+    const count = voiceIndex === 0 ? 1 : voiceIndex > 0 ? voiceIndex : chat.queue.length;
+    const batch = chat.queue.splice(0, count);
 
     const firstMsg = { ...batch[0] };
     const combinedTexts = batch.map((m) => m.body).filter(Boolean);

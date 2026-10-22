@@ -102,7 +102,8 @@ function executeModelRequest(rotator, model, request) {
   return scopes.get(model).execute(request);
 }
 
-async function callModel(rotator, model, payload, deadline) {
+async function callModel(rotator, model, payload, deadline, signal) {
+  signal?.throwIfAborted();
   return executeModelRequest(rotator, model, async (key) => {
     const attemptStartedAt = Date.now();
     let outcome = "error";
@@ -125,7 +126,7 @@ async function callModel(rotator, model, payload, deadline) {
           ...(!isNous ? { "x-goog-api-key": key } : {})
         },
         body: JSON.stringify(native ? payload : geminiPayloadToOpenAI(upstreamModel, payload)),
-        signal: AbortSignal.timeout(Math.min(25000, remaining))
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.min(25000, remaining))]) : AbortSignal.timeout(Math.min(25000, remaining))
       });
       if (!res.ok) {
         const err = new Error(await res.text());
@@ -158,12 +159,14 @@ async function callModel(rotator, model, payload, deadline) {
 }
 
 export async function generateContent(rotator, payload, baseCascade = null, options = {}) {
+  options.signal?.throwIfAborted();
   const models = [...new Set(getActiveModels(baseCascade || DEFAULT_CASCADE))];
   const deadline = Math.min(options.deadline ?? Infinity, Date.now() + 90000);
   const hasMedia = payload.contents?.some((c) => c.parts?.some((p) => p.inlineData));
   let lastErr = null;
 
   for (const model of models) {
+    options.signal?.throwIfAborted();
     const provider = model.includes("/") ? model.split("/")[0] : "gemini";
     if ((providerCooldowns.get(provider) || 0) > Date.now()) continue;
     if ((modelCooldowns.get(model) || 0) > Date.now()) continue;
@@ -173,7 +176,7 @@ export async function generateContent(rotator, payload, baseCascade = null, opti
     const startedAt = Date.now();
     try {
       try {
-        const result = await callModel(rotator, model, payload, deadline);
+        const result = await callModel(rotator, model, payload, deadline, options.signal);
         console.log(`[LLM] model=${model} provider=${provider} status=ok durationMs=${Date.now() - startedAt}`);
         return result;
       } catch (err) {
@@ -182,11 +185,12 @@ export async function generateContent(rotator, payload, baseCascade = null, opti
         if (err.status !== 400 || payload.toolConfig?.functionCallingConfig?.mode !== "ANY" ||
             !/tool.?choice|function.?calling|tool.?config|mode.*(?:ANY|required)/i.test(err.message)) throw err;
         const autoPayload = { ...payload, toolConfig: { functionCallingConfig: { mode: "AUTO" } } };
-        const result = await callModel(rotator, model, autoPayload, deadline);
+        const result = await callModel(rotator, model, autoPayload, deadline, options.signal);
         console.log(`[LLM] model=${model} provider=${provider} status=ok mode=AUTO durationMs=${Date.now() - startedAt}`);
         return result;
       }
     } catch (err) {
+      options.signal?.throwIfAborted();
       lastErr = err;
       const is404 = err.status === 404;
       const cooldown = is404 ? 86400000 : err.status === 429 ? Math.max(60000, Math.min(err.retryAfterMs || 0, 3600000)) : err.status === 403 ? 120000 : 15000;

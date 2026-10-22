@@ -169,7 +169,9 @@ export async function processChat(rotator, userText, options = {}) {
   finally { run.finish(error); }
 }
 
-async function processChatTurn(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onToolResult = null, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null } = {}) {
+async function processChatTurn(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onToolResult = null, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null, signal = null, isActive = null } = {}) {
+  const checkActive = () => { signal?.throwIfAborted(); if (isActive && !isActive()) throw new Error('Call ended'); };
+  checkActive();
   const deadline = Date.now() + 90000;
   const isGroupChat = String(chatId).endsWith("@g.us");
 
@@ -623,6 +625,7 @@ ${isBotQuoted
     }
 
     for (let idx = 0; idx < fnCallParts.length; idx++) {
+      checkActive();
       const name = fnCallParts[idx].functionCall.name;
       const args = execArgsList[idx];
       toolsCalled.push(name);
@@ -659,6 +662,7 @@ ${isBotQuoted
         try {
           if (isMutation) totalMutations++;
           progressTool = name;
+          checkActive();
           resultObj = await executeTool(name, args, { store, chatId, senderNumber, rotator, userText, preResolvedIndexes });
           if (resultObj.stagedMedia) {
             if (stagedMedia?.tempPath && stagedMedia.tempPath !== resultObj.stagedMedia.tempPath) {
@@ -743,7 +747,9 @@ ${isBotQuoted
     progressTool = "";
     let responseData;
     try {
-      responseData = await generateContent(rotator, payload, activeCascade, { deadline });
+      checkActive();
+      responseData = await generateContent(rotator, payload, activeCascade, { deadline, signal });
+      checkActive();
     } catch (err) {
       // Preserve verified tool results if the final model call is unavailable.
       if (successfulMutations.length > 0 && lastFormattedList) {
