@@ -105,6 +105,7 @@ function executeModelRequest(rotator, model, request) {
 async function callModel(rotator, model, payload, deadline, signal) {
   signal?.throwIfAborted();
   return executeModelRequest(rotator, model, async (key) => {
+    signal?.throwIfAborted();
     const attemptStartedAt = Date.now();
     let outcome = "error";
     try {

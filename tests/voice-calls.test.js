@@ -14,7 +14,7 @@ async function fixture(t,opts={}){
  const server=http.createServer(service.handle);await new Promise(r=>server.listen(0,'127.0.0.1',r));
  t.after(()=>{service.close();server.closeAllConnections();server.close();});
  const call=(p,method='GET',body,headers={})=>fetch(`http://127.0.0.1:${server.address().port}/internal/voice${p}`,{method,headers:{Authorization:'Bearer '+'x'.repeat(40),...headers},body});
- return {service,queued,call};
+ return {service,queued,call,port:server.address().port};
 }
 test('voice boundary authenticates, selects owner and consumes sequence exactly once',async t=>{
  const {call,queued}=await fixture(t);
@@ -27,6 +27,11 @@ test('voice boundary authenticates, selects owner and consumes sequence exactly 
  assert.equal(queued.length,1);
  assert.equal((await call(`/sessions/${s.callId}`,'DELETE')).status,200);
  assert.equal((await call(`/sessions/${s.callId}/turn`,'POST',wav(),{'X-Voice-Sequence':'2'})).status,404);
+});
+test('ending a call closes a stalled WAV upload promptly',async t=>{
+ const {call,service,port}=await fixture(t);const s=await (await call('/sessions','POST')).json();await call(`/sessions/${s.callId}/connected`,'POST');
+ const req=http.request({hostname:'127.0.0.1',port,method:'POST',path:`/internal/voice/sessions/${s.callId}/turn`,headers:{Authorization:'Bearer '+'x'.repeat(40),'X-Voice-Sequence':'1','Content-Length':'10000'}});
+ let closed=false;req.on('error',()=>{});req.on('close',()=>closed=true);req.write(Buffer.alloc(50));await new Promise(r=>setTimeout(r,30));service.close();await new Promise(r=>setTimeout(r,60));req.destroy();assert.equal(closed,true);
 });
 test('voice disabled, non-owner authorization, invalid WAV and cancellation',async t=>{
  let f=await fixture(t,{enabled:false});assert.equal((await f.call('/sessions','POST')).status,404);

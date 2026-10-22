@@ -1002,6 +1002,7 @@ ${isBotQuoted
       if (!mediaCaption || mediaCaption === "[NO_REPLY]") {
         mediaCaption = stagedMedia.initialCaption || `📷 *${stagedMedia.query}*`;
       }
+      checkActive();
       await sendFile(chatId, stagedMedia.tempPath, stagedMedia.tempFilename, mediaCaption, false);
       if (store?.saveChatMessage) {
         store.saveChatMessage(chatId, "model", `[Foto: ${stagedMedia.query}] ${mediaCaption}`);

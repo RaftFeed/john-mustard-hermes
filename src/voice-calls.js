@@ -36,6 +36,7 @@ export function createVoiceCalls({enabled=false,key='',ownerPhone='',isWhitelist
    const seq=Number(req.headers['x-voice-sequence']);if(!s.connected||s.busy||!Number.isSafeInteger(seq)||seq!==s.seq+1)fail(409);
    s.busy=true;const controller=new AbortController();const signal=AbortSignal.any([controller.signal,s.controller.signal,AbortSignal.timeout(60000)]);
    const onClose=()=>{if(!res.writableEnded&&active(s))finish();};res.once('close',onClose);
+   const abortUpload=()=>{if(!req.complete)req.destroy();};signal.addEventListener('abort',abortUpload,{once:true});
    try{
     const chunks=[];let size=0;for await(const chunk of req){signal.throwIfAborted();size+=chunk.length;if(size>700*1024)fail(413);chunks.push(chunk);}signal.throwIfAborted();const b=Buffer.concat(chunks);validateVoiceWav(b);s.seq=seq;
     const reply=await new Promise((resolve,reject)=>{
@@ -46,7 +47,7 @@ export function createVoiceCalls({enabled=false,key='',ownerPhone='',isWhitelist
     });
     signal.throwIfAborted();const bytes=await synthesize(reply,{signal});signal.throwIfAborted();if(!active(s))fail(410);
     res.writeHead(200,{'Content-Type':'audio/mpeg','Cache-Control':'no-store'});res.end(bytes);
-   }finally{s.busy=false;controller.abort();res.removeListener('close',onClose);}
+   }finally{s.busy=false;signal.removeEventListener('abort',abortUpload);controller.abort();res.removeListener('close',onClose);}
   }catch(error){if(!res.headersSent&&!res.destroyed)json(res,error.status||((error.name==='AbortError'||error.name==='TimeoutError')?410:502),{error:'voice_request_failed'});else if(!res.writableEnded)res.destroy();}
  }
  return {handle,close:finish};

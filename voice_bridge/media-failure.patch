@@ -1,0 +1,26 @@
+--- a/engine_media.go
++++ b/engine_media.go
+@@ -45,6 +45,7 @@
+ 	go func() {
+ 		if err := e.runMedia(mctx, callID, call, callKey, selfLID, peerLID, rd); err != nil {
+ 			e.c.log.Warn().Err(err).Str("call_id", callID).Msg("media ended")
++			e.reportMediaFailure(callID, err)
+ 		}
+ 	}()
+ }
+@@ -421,6 +422,7 @@
+ 		}
+ 		hdr, payload, ok := rxPipe.UnprotectAudio(pkt)
+ 		if !ok {
++			if unprotectFail >= 50 { return fmt.Errorf("repeated audio decryption failure") }
+ 			if unprotectFail++; unprotectFail == 1 {
+ 				log.Warn().Int("bytes", n).Msg("RTP arrived but failed to unprotect, keying/SSRC mismatch on the recv path")
+ 			}
+@@ -436,6 +438,7 @@
+ 			"payload_len": len(payload), "payload_hex": hex.EncodeToString(payload),
+ 		})
+ 		frame := dec.Decode(payload)
++		if len(frame) == 0 { return fmt.Errorf("empty decoded audio frame") }
+ 		e.c.diag.Emit("media_in", map[string]any{
+ 			"seq": hdr.SequenceNumber, "samples": len(frame),
+ 			"pcm_rms": rmsFloat32(frame), "payload_len": len(payload),
