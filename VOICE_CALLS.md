@@ -5,6 +5,20 @@ paired MeowCaller device; the ordinary WhatsApp bridge stays connected separatel
 The first release uses turn-taking. Wait until Putra finishes before speaking.
 No interruption, group call, general incoming-call answering or automatic redial.
 
+## Verified live result
+
+The `compat-1` binary completed three spoken turns in one live call. Rafid
+confirmed audible, relevant answers and a contextual follow-up. Server-side
+turn processing (model plus Fish, excluding playback) took 17.612, 13.081 and
+11.582 seconds. This is turn-taking, not low-latency interruption-capable speech.
+
+Earlier calls reached the phone but failed before incoming RTP. The compatibility
+image includes payload-free signal traces and a per-device outgoing unmuted
+preparation stanza, with regression tests. The successful trial received its
+first RTP before the later preparation log, so that patch is not established as
+the cause of recovery. Initial call establishment remains an observed intermittent
+limitation; do not claim reliable reconnection or redial automatically.
+
 ## Configuration
 
 Set `VOICE_CALLS_ENABLED=true`, a random `VOICE_CALLS_KEY` of at least 32 characters,

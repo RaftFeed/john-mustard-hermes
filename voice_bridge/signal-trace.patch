@@ -1,0 +1,10 @@
+--- a/engine.go
++++ b/engine.go
+@@ -547,6 +547,7 @@
+ 	if len(kids) == 0 {
+ 		return false
+ 	}
++	e.c.log.Info().Str("signal_tag", kids[0].Tag).Str("call_id", kids[0].AttrGetter().String("call-id")).Msg("call signalling event")
+ 	switch kids[0].Tag {
+ 	case "mute_v2":
+ 		mv := kids[0].AttrGetter()

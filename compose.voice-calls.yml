@@ -1,6 +1,6 @@
 services:
   voice-caller:
-    image: john-voice-conversation:cc50ab0
+    image: john-voice-conversation:compat-1
     build: ./voice_bridge
     profiles: ["voice"]
     restart: "no"
