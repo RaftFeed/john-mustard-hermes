@@ -542,6 +542,8 @@ ${isBotQuoted
   let turns = 0;
 
   const activeCascade = cascade || selectModelCascade(userText, { media, audio });
+  let searchEngine = /gemini/i.test(activeCascade[0] || "") ? "google" : "web";
+  const onModel = model => { searchEngine = /gemini/i.test(model) ? "google" : "web"; };
   let hermesSnapshots = null;
   function resolveForTurn(kind, indexes, scope, options = {}) {
     const method = kind === "todos" ? "resolveTodoIndexes" : kind === "completed" ? "resolveCompletedTodoIndexes" : "resolveReminderIndexes";
@@ -649,7 +651,7 @@ ${isBotQuoted
           if (isMutation) totalMutations++;
           progressTool = name;
           checkActive();
-          resultObj = await executeTool(name, args, { store, chatId, senderNumber, rotator, userText, preResolvedIndexes });
+          resultObj = await executeTool(name, args, { store, chatId, senderNumber, rotator, userText, preResolvedIndexes, searchEngine, deadline });
           if (resultObj.stagedMedia) {
             if (stagedMedia?.tempPath && stagedMedia.tempPath !== resultObj.stagedMedia.tempPath) {
               try { fs.unlinkSync(stagedMedia.tempPath); } catch {}
@@ -706,7 +708,7 @@ ${isBotQuoted
       const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline, store, declarations, ownerDm: !isGroupChat && isOwner(chatId, senderNumber),
         onExternalTool(detail) { toolsCalled.push(detail.name); onToolCall?.(detail.name); onToolResult?.(detail); executedTrajectory.push({name:detail.name,args:{},result:{success:detail.success,external:true}}); },
         allowTools: toolConfig?.functionCallingConfig?.mode !== "NONE",
-        provider: createHermesProvider(rotator, activeCascade, deadline, MAX_STEPS),
+        provider: createHermesProvider(rotator, activeCascade, deadline, MAX_STEPS, onModel),
         execute: async (name, args) => {
           const { outputs } = await executeFunctionCalls([{ functionCall: { name, args } }]);
           const output = outputs[0];
@@ -721,7 +723,7 @@ ${isBotQuoted
     } catch (error) {
       checkActive();
       onToolResult?.({ name: "hermesTurn", durationMs: 0, success: false, code: error.failureCode || "AGENT_INCOMPLETE" });
-      if (!successfulMutations.length && !stagedMedia && !executedTrajectory.some(t => t.result?.results?.length || t.result?.code === "SEARCH_QUOTA") && !appendableList()) throw error;
+      if (!successfulMutations.length && !stagedMedia && !executedTrajectory.some(t => t.result?.results?.length || t.result?.code === "SEARCH_UNAVAILABLE") && !appendableList()) throw error;
       // Finalize verified local results without replaying actions or switching engines.
       currentCandidate = stagedMedia ? { content: { role: "model", parts: [{ text: stagedMedia.initialCaption || `Foto untuk: ${stagedMedia.query}` }] } } : null;
     }
@@ -738,7 +740,7 @@ ${isBotQuoted
     let responseData;
     try {
       checkActive();
-      responseData = await generateContent(rotator, payload, activeCascade, { deadline, signal });
+      responseData = await generateContent(rotator, payload, activeCascade, { deadline, signal, onModel });
       checkActive();
     } catch (err) {
       // Preserve verified tool results if the final model call is unavailable.
@@ -909,9 +911,7 @@ ${isBotQuoted
       finalReply = results.length
         ? "Hasil pencarian (belum dirangkum):\n\n" + results.map((r) => `${r.title}\n${r.url}\n${r.content || ""}`).join("\n\n")
         : searches.some((entry) => entry.result?.error)
-          ? searches.some(entry => entry.result?.code === "SEARCH_QUOTA")
-            ? "Kuota pencarian web sedang habis. Belum ada hasil yang bisa disampaikan."
-            : "Pencarian web gagal. Belum ada hasil yang bisa disampaikan."
+          ? "Pencarian web gagal. Belum ada hasil yang bisa disampaikan."
           : "Pencarian selesai, tetapi belum menemukan hasil yang relevan.";
     } else if (successfulMutations.length > 0) {
       const cards = [];

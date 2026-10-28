@@ -179,6 +179,7 @@ export async function generateContent(rotator, payload, baseCascade = null, opti
       try {
         const result = await callModel(rotator, model, payload, deadline, options.signal);
         console.log(`[LLM] model=${model} provider=${provider} status=ok durationMs=${Date.now() - startedAt}`);
+        options.onModel?.(model);
         return result;
       } catch (err) {
         // Only a rejected tool mode warrants ANY -> AUTO. Network/capacity failures
@@ -188,6 +189,7 @@ export async function generateContent(rotator, payload, baseCascade = null, opti
         const autoPayload = { ...payload, toolConfig: { functionCallingConfig: { mode: "AUTO" } } };
         const result = await callModel(rotator, model, autoPayload, deadline, options.signal);
         console.log(`[LLM] model=${model} provider=${provider} status=ok mode=AUTO durationMs=${Date.now() - startedAt}`);
+        options.onModel?.(model);
         return result;
       }
     } catch (err) {

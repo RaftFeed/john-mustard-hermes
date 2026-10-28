@@ -98,6 +98,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 ## 12. Tool availability and turn recovery
 - Legacy and Hermes receive tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.
 - Optional logbook metadata is omitted when unknown; provider enums never contain an empty string.
-- Tavily quota rejection suppresses requests on the same credential for five minutes and returns a specific quota result without upstream response bodies. Restoring account quota remains an operator action.
+- Gemini search uses built-in Google Search through the existing gateway and key rotation. Other models use independent web search; Google failures can fall back to the independent route. Search results retain source URLs and empty results never become invented answers.
+- `skills/internet-search/SKILL.md` guides non-Gemini research through `searchWeb` with `engine: web`, then `readUrl` for primary-source verification. Both tools remain available in groups without loading owner skills.
 - Missing scoped notes return `found: false`. A completed response with failed tools is recorded as `warning`, distinct from a successful turn or fatal error.
 - Hermes reserves its last provider call for final text. Incomplete turns can finalize verified local results or send an already staged image once, without replaying tools. Worker failures expose stable diagnostic codes, never exception text or credentials.

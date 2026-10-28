@@ -29,26 +29,19 @@ test('Tool discovery: group and guest scopes omit unavailable tools, owner DM re
   assert.ok(!names({ chatId: '628111111111@c.us' }).includes('executePython'));
 });
 
-test('Search quota: HTTP 432 suppresses further queries without exposing upstream secrets', async t => {
-  const previous = process.env.TAVILY_API_KEY;
-  process.env.TAVILY_API_KEY = 'test-quota-key';
-  t.after(() => previous === undefined ? delete process.env.TAVILY_API_KEY : process.env.TAVILY_API_KEY = previous);
-  let calls = 0;
-  t.mock.method(globalThis, 'fetch', async () => { calls++; return new Response('private upstream body', { status: 432 }); });
-  for (const query of ['first', 'different query']) {
-    const { toolResult } = await executeTool('searchWeb', { query }, { chatId: '100@g.us' });
-    assert.equal(toolResult.code, 'SEARCH_QUOTA');
-    assert.equal(toolResult.retryable, false);
-    assert.doesNotMatch(JSON.stringify(toolResult), /private upstream body|test-quota-key/);
-  }
-  assert.equal(calls, 1);
-  const now = Date.now();
-  t.mock.method(Date, 'now', () => now + 300_001);
-  await executeTool('searchWeb', { query: 'retry after cooldown' }, { chatId: '100@g.us' });
-  assert.equal(calls, 2);
-  process.env.TAVILY_API_KEY = 'different-key';
-  await executeTool('searchWeb', { query: 'new credential' }, { chatId: '100@g.us' });
-  assert.equal(calls, 3);
+test('Search failure never exposes upstream bodies or credentials and does not poison later searches', async t => {
+  let available = false;
+  t.mock.method(globalThis, 'fetch', async () => available
+    ? new Response('<rss><channel><item><title>Official</title><link>https://example.org/info</link></item></channel></rss>')
+    : new Response('private upstream body test-search-key', { status: 503 }));
+  const context = { chatId: '100@g.us', rotator: { execute: f => f('test-search-key') } };
+  const failed = (await executeTool('searchWeb', { query: 'first' }, context)).toolResult;
+  assert.equal(failed.code, 'SEARCH_UNAVAILABLE');
+  assert.equal(failed.retryable, false);
+  assert.doesNotMatch(JSON.stringify(failed), /private upstream body|test-search-key/);
+  available = true;
+  const result = (await executeTool('searchWeb', { query: 'second', engine: 'web' }, context)).toolResult;
+  assert.equal(result.results[0].url, 'https://example.org/info');
 });
 
 test('Missing scoped notes are an empty result, not an operational failure', async t => {
@@ -63,7 +56,7 @@ test('Missing scoped notes are an empty result, not an operational failure', asy
 test('Monitor: completed turns with failed tools are warnings; fatal failures retain safe codes', t => {
   const store = new Storage(':memory:'); t.after(() => store.db.close());
   const run = beginRun(store, 'search', { chatId: '100@g.us' }, 'hermes');
-  run.result({ name: 'searchWeb', success: false, code: 'SEARCH_QUOTA' }); run.finish();
+  run.result({ name: 'searchWeb', success: false, code: 'SEARCH_UNAVAILABLE' }); run.finish();
   assert.equal(store.db.prepare('SELECT status FROM dashboard_runs').get().status, 'warning');
   const failed = beginRun(store, 'test', {}, 'hermes');
   failed.finish(Object.assign(new Error('Incomplete'), { failureCode: 'WORKER_TIMEOUT' }));

@@ -2,7 +2,7 @@ import { generateContent } from "./cascade.js";
 import { geminiPayloadToOpenAI } from "./adapter.js";
 
 // Keep all provider calls on John's existing key rotation and model cascade.
-export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5) {
+export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5, onModel = null) {
   let calls = 0;
   return async function provide(request) {
     if (++calls > maxCalls || Date.now() >= deadline) throw new Error("Turn budget exhausted");
@@ -43,7 +43,7 @@ export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5) {
       tools: [{ functionDeclarations: (request.tools || []).map(t => ({
         name: t.function.name, description: t.function.description, parameters: t.function.parameters
       })) }], toolConfig: { functionCallingConfig: { mode } }
-    }, cascade, { deadline });
+    }, cascade, { deadline, onModel });
     const candidate = response.candidates?.[0]?.content;
     const content = candidate && { ...candidate, parts: candidate.parts?.filter(p => !p.thought) };
     const message = content ? geminiPayloadToOpenAI("", { contents: [content] }).messages[0] : null;

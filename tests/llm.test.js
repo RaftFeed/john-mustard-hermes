@@ -2246,11 +2246,10 @@ Okay, so addTodo has run, but I'm getting an empty string or some kind of succes
 for (const outcome of ["results", "empty", "error"]) {
   test(`LLM Engine: search fallback preserves outcome ${outcome} without claiming completion`, async () => {
     const originalFetch = globalThis.fetch;
-    const previousKey = process.env.TAVILY_API_KEY;
-    process.env.TAVILY_API_KEY = "test-only";
     let modelCalls = 0;
     globalThis.fetch = async (url) => {
-      if (String(url).includes("tavily.com")) {
+      if (String(url).includes("bing.com/search")) return new Response("unavailable", { status: 503 });
+      if (String(url).endsWith("/v1/search")) {
         return { ok: outcome !== "error", status: 503, text: async () => "unavailable",
           json: async () => ({ results: outcome === "results" ? [{ title: "Beasiswa Primajasa", url: "https://example.org/beasiswa", content: "Informasi pendaftaran SD" }] : [] }) };
       }
@@ -2268,8 +2267,6 @@ for (const outcome of ["results", "empty", "error"]) {
       } else assert.ok(reply.includes(outcome === "error" ? "gagal" : "belum menemukan"), reply);
     } finally {
       globalThis.fetch = originalFetch;
-      if (previousKey === undefined) delete process.env.TAVILY_API_KEY;
-      else process.env.TAVILY_API_KEY = previousKey;
     }
   });
 }

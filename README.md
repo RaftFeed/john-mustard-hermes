@@ -55,7 +55,7 @@ flowchart TD
 
     subgraph Cloud["External APIs"]
         Gemini["Google Gemini API<br/>Multi-Key Cascade (Round-Robin)"]
-        Tavily["Tavily Search API<br/>Real-Time Web Data"]
+        Search["Gemini Google Search<br/>Independent Web Search"]
     end
 
     User <-->|WhatsApp Protocol| WAHA
@@ -69,7 +69,7 @@ flowchart TD
     ReAct <-->|Round-Robin Key Pool| Gemini
     ReAct <-->|Data & Vault ACL| DB
     ReAct <-->|POST /run, /pdf, /convert, /ocr| PyRunner
-    ReAct <-->|POST /search| Tavily
+    ReAct <-->|searchWeb| Search
     ReAct --> Guardrail
     Guardrail -->|Verified Output & Footnotes| WAHA
     ReAct -.->|Post-Turn Reflection| Skills
@@ -213,8 +213,7 @@ WAHA_API_KEY=your_secure_api_key
 # Google Gemini API Keys (Comma-separated pool)
 GEMINI_KEYS=AIzaSy...1,AIzaSy...2,AIzaSy...3
 
-# Web Search
-TAVILY_API_KEY=tvly-...
+# Web search uses the existing Gemini gateway; no extra search API key.
 ```
 
 ### Production Deployment

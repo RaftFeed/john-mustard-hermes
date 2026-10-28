@@ -73,7 +73,6 @@ services:
       - WAHA_URL=http://waha:3000
       - WAHA_API_KEY=${WAHA_API_KEY}
       - DB_PATH=/app/data/bot.db
-      - TAVILY_API_KEY=${TAVILY_API_KEY}
       - PYTHON_RUNNER_URL=http://runner:8000/run
       - HERMES_API_URL=${HERMES_API_URL:-}
       - HERMES_API_KEY=${HERMES_API_KEY}

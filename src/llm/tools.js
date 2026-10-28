@@ -36,6 +36,7 @@ import {
   listSkillVersions,
   rollbackSkill
 } from "../skills_sync.js";
+import { searchInternet } from "../web-search.js";
 import { getEmbedding } from "./cascade.js";
 import { fetchUrlContent, isExplicitPrivateRequest } from "./guards.js";
 import { formatRowsToMarkdown } from "./formatters.js";
@@ -435,11 +436,12 @@ export const CORE_FUNCTION_DECLARATIONS = [
       },
       {
         name: "searchWeb",
-        description: "Cari info terbaru, berita, riset, fakta, cuaca, atau informasi real-time di internet",
+        description: "Cari informasi internet dengan sumber. Gemini memakai Google Search bawaan; model lain memakai pencarian web mandiri. Gunakan engine web untuk pencarian tanpa Gemini.",
         parameters: {
           type: "OBJECT",
           properties: {
-            query: { type: "STRING", description: "Kata kunci pencarian yang spesifik dan efektif" }
+            query: { type: "STRING", description: "Kata kunci pencarian yang spesifik dan efektif" },
+            engine: { type: "STRING", enum: ["google", "web"], description: "Opsional; web berjalan mandiri tanpa Gemini. Default mengikuti model aktif." }
           },
           required: ["query"]
         }
@@ -878,10 +880,7 @@ export function availableToolDeclarations({ chatId = "", senderNumber = "", user
   });
 }
 
-// A quota rejection applies to every query on this credential, not just one chat.
-let searchQuota = { key: "", until: 0 };
-
-export async function executeTool(name, args, { store, chatId, senderNumber = "", rotator = null, userText = "", preResolvedIndexes = false }) {
+export async function executeTool(name, args, { store, chatId, senderNumber = "", rotator = null, userText = "", preResolvedIndexes = false, searchEngine = "google", deadline }) {
   let toolResult = {};
   let formattedList = null;
   let stagedMedia = null;
@@ -1652,44 +1651,7 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
       toolResult = { success: changes > 0, requestId: args.requestId };
     }
   } else if (name === "searchWeb") {
-    const apiKey = process.env.TAVILY_API_KEY;
-    if (!apiKey) {
-      toolResult = { error: "Pencarian web gagal: TAVILY_API_KEY belum dikonfigurasi di environment." };
-      return { toolResult, formattedList };
-    }
-    if (searchQuota.key === apiKey && searchQuota.until > Date.now()) {
-      return { toolResult: { error: "Kuota pencarian web habis. Belum ada hasil; jangan mengulang pencarian saat ini.", code: "SEARCH_QUOTA", retryable: false }, formattedList };
-    }
-    const searchRes = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        api_key: apiKey,
-        query: args.query,
-        max_results: 5,
-        search_depth: "basic"
-      }),
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!searchRes.ok) {
-      // Never include the upstream body: it can echo credentials or query text.
-      await searchRes.body?.cancel();
-      const quota = searchRes.status === 432;
-      if (quota) searchQuota = { key: apiKey, until: Date.now() + 300_000 };
-      return { toolResult: { error: quota
-        ? "Kuota pencarian web habis. Belum ada hasil; jangan mengulang pencarian saat ini."
-        : `Layanan pencarian web gagal (HTTP ${searchRes.status}).`,
-        code: quota ? "SEARCH_QUOTA" : "SEARCH_HTTP", retryable: false }, formattedList };
-    }
-    const searchData = await searchRes.json();
-    toolResult = {
-      query: args.query,
-      results: (searchData.results || []).map((r) => ({
-        title: r.title,
-        url: r.url,
-        content: r.content
-      }))
-    };
+    toolResult = await searchInternet(args.query, { rotator, engine: args.engine || searchEngine, deadline });
   } else if (name === "searchAndSendImage") {
     try {
       const res = await searchAndStageWebImage(args.query);
