@@ -11,7 +11,7 @@ RUN git init && git remote add origin https://github.com/NousResearch/hermes-age
 ENV PYTHONPATH=/opt/hermes
 ENV PYTHONUTF8=1
 COPY hermes_bridge/ /bridge/
-RUN useradd --create-home bridge
+RUN chmod -R a+rX /bridge && useradd --create-home bridge
 USER bridge
 WORKDIR /bridge
 EXPOSE 8780
