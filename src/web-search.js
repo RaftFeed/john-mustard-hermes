@@ -15,10 +15,18 @@ function xmlText(value = '') {
     }).trim();
 }
 
-export function parseSearchFeed(xml) {
-  return cleanResults([...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(([, item]) => {
-    const tag = name => xmlText(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)<\\/${name}>`, 'i').exec(item)?.[1]);
-    return { title: tag('title'), url: tag('link'), content: tag('description') };
+export function parseSearchPage(html) {
+  const links = [...html.matchAll(/<a\b(?=[^>]*\bclass=["'][^"']*\bresult__a\b)([^>]*)>([\s\S]*?)<\/a>/gi)];
+  return cleanResults(links.map((hit, index) => {
+    const href = /\bhref=(["'])(.*?)\1/i.exec(hit[1])?.[2] || '';
+    let url;
+    try {
+      const target = new URL(xmlText(href), 'https://duckduckgo.com');
+      url = target.hostname === 'duckduckgo.com' && target.pathname === '/l/' ? target.searchParams.get('uddg') : target.href;
+    } catch { return { url: '' }; }
+    const section = html.slice(hit.index + hit[0].length, links[index + 1]?.index ?? html.length);
+    const snippet = /<(?:a|div)\b[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>/i.exec(section)?.[1];
+    return { title: xmlText(hit[2]), url, content: xmlText(snippet) };
   }));
 }
 
@@ -52,13 +60,13 @@ export async function searchInternet(query, { rotator, engine = 'google', deadli
   }
   try {
     if (Date.now() >= deadline) throw new Error('Search deadline exceeded');
-    const response = await fetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`, {
-      redirect: 'error', signal: signal(), headers: { Accept: 'application/rss+xml, application/xml, text/xml' }
+    const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+      redirect: 'error', signal: signal(), headers: { Accept: 'text/html' }
     });
     if (!response.ok) throw new Error('Web search unavailable');
-    const xml = await response.text();
-    if (!/<rss\b/i.test(xml) || xml.length > 2_000_000) throw new Error('Invalid search feed');
-    return { query, provider: 'web', ...(fallbackFrom ? { fallbackFrom } : {}), results: parseSearchFeed(xml) };
+    const html = await response.text();
+    if (!/result__a|no-results|result--no-result/.test(html) || html.length > 2_000_000) throw new Error('Invalid search page');
+    return { query, provider: 'web', ...(fallbackFrom ? { fallbackFrom } : {}), results: parseSearchPage(html) };
   } catch {
     return { error: 'Pencarian internet gagal. Belum ada hasil yang bisa diverifikasi.', code: 'SEARCH_UNAVAILABLE', retryable: false };
   }

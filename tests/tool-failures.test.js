@@ -32,7 +32,7 @@ test('Tool discovery: group and guest scopes omit unavailable tools, owner DM re
 test('Search failure never exposes upstream bodies or credentials and does not poison later searches', async t => {
   let available = false;
   t.mock.method(globalThis, 'fetch', async () => available
-    ? new Response('<rss><channel><item><title>Official</title><link>https://example.org/info</link></item></channel></rss>')
+    ? new Response('<html><a class="result__a" href="https://example.org/info">Official</a></html>' )
     : new Response('private upstream body test-search-key', { status: 503 }));
   const context = { chatId: '100@g.us', rotator: { execute: f => f('test-search-key') } };
   const failed = (await executeTool('searchWeb', { query: 'first' }, context)).toolResult;

@@ -4,7 +4,7 @@ description: Cari informasi internet terkini dengan sumber untuk model selain Ge
 ---
 
 Gunakan `searchWeb` dengan `engine: "web"` dan query spesifik. Jalur ini mencari
-web secara mandiri tanpa Gemini atau API key pencarian tambahan. Model Gemini
+web melalui DuckDuckGo secara mandiri tanpa Gemini atau API key pencarian tambahan. Model Gemini
 dapat memakai `engine: "google"` untuk Google Search bawaan; default tool mengikuti
 model yang sedang menghasilkan pemanggilan tool.
 

@@ -2248,7 +2248,7 @@ for (const outcome of ["results", "empty", "error"]) {
     const originalFetch = globalThis.fetch;
     let modelCalls = 0;
     globalThis.fetch = async (url) => {
-      if (String(url).includes("bing.com/search")) return new Response("unavailable", { status: 503 });
+      if (String(url).includes("duckduckgo.com/html/")) return new Response("unavailable", { status: 503 });
       if (String(url).endsWith("/v1/search")) {
         return { ok: outcome !== "error", status: 503, text: async () => "unavailable",
           json: async () => ({ results: outcome === "results" ? [{ title: "Beasiswa Primajasa", url: "https://example.org/beasiswa", content: "Informasi pendaftaran SD" }] : [] }) };
