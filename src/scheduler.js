@@ -1,9 +1,11 @@
 import { sendText } from "./waha.js";
 import { processChat } from "./llm.js";
+import { syncLogbook } from "./logbook.js";
 import { isSimilarReminder, formatRemindersList, formatTodoList } from "./db.js";
 
 export const NEAR_HORIZON_MS = 10 * 60 * 1000; // 10 menit
 const activeTimers = new Map(); // id -> NodeJS.Timeout
+const logbookRetryAt = new WeakMap();
 
 export function getActiveTimersCount() {
   return activeTimers.size;
@@ -188,6 +190,11 @@ export function scheduleNearHorizonReminder(store, reminder, { rotator = null, t
 }
 
 export async function tickScheduler(store, { rotator = null, textSender = sendText } = {}) {
+  if (store?.db && store.getSetting?.("logbook_dirty") === "1" && (process.env.LOGBOOK_FOLDER_ID || process.env.LOGBOOK_SHEET_ID) &&
+      Date.now() - (logbookRetryAt.get(store) || 0) >= 60000) {
+    logbookRetryAt.set(store, Date.now());
+    syncLogbook(store).catch(() => console.warn("[Logbook] Sync belum berhasil; akan dicoba kembali."));
+  }
   if (!store) return { ticked: false, sent: 0 };
   const pending = store.getPendingReminders();
   let count = 0;

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
+import { initLogbook } from "./logbook.js";
 import { resolveLidToPhone, resolvePhoneToLid } from "./waha.js";
 
 function loadDefaultContacts() {
@@ -164,6 +165,7 @@ export class Storage {
   constructor(dbPath = "bot.db") {
     this.dbPath = dbPath;
     this.db = new DatabaseSync(dbPath);
+    this.db.exec("PRAGMA journal_mode = WAL");
     this.lastDoneByChat = new Map();
     // Urutan id list terakhir yang ditampilkan per chat, dipakai supaya nomor urut
     // yang dirujuk user selalu cocok dengan list yang mereka lihat.
@@ -175,6 +177,7 @@ export class Storage {
     this.lastDeletedByChat = new Map();
     this.pendingDeletions = new Map();
     this.init();
+    initLogbook(this.db);
   }
 
   getHealthStats() {

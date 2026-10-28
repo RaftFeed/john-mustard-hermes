@@ -1,36 +1,65 @@
-name: Deploy
+name: CI and deploy Hermes
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hermes-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Deploy to Server via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          # Fail the job on the first error. Without this, a failing `git pull`
-          # used to be swallowed and the job still reported success.
-          script_stop: true
-          script: |
-            set -e
-            cd ${{ secrets.WORK_DIR }}
-            PREV_HEAD=$(git rev-parse HEAD)
-            git fetch origin
-            if ! git pull --rebase origin main; then
-              echo "Rebase conflict on VPS! Aborting rebase."
-              git rebase --abort
-              bash scripts/self-update.sh notify "[ALERT] Deploy GitHub Actions gagal: conflict rebase di VPS saat pull origin/main. Cek repository VPS."
-              exit 1
-            fi
-            NEW_HEAD=$(git rev-parse HEAD)
-            if [ "$PREV_HEAD" != "$NEW_HEAD" ] && [ -n "$(git diff --name-only "$PREV_HEAD" "$NEW_HEAD" | grep -E '^(src/|system-prompt|config/)' || true)" ]; then
-              echo "Changes detected in src/ or config! Restarting john-mustard-bot..."
-              docker restart john-mustard-bot
-            fi
-            SELF_UPDATE_SYNC_RESTART=1 bash scripts/self-update.sh deploy
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python runner dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress fonts-liberation fonts-dejavu-core
+          python -m pip install flask numpy matplotlib pandas pymupdf pillow openpyxl python-docx edge-tts==7.3.1
+      - name: Test all native and Python flows
+        run: npm test
+      - name: Validate deployment scripts
+        run: bash -n scripts/ci-receive.sh scripts/ci-deploy.sh
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Send verified commit to the Hermes deploy-only SSH endpoint
+        env:
+          DEPLOY_HOST: ${{ secrets.HERMES_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.HERMES_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.HERMES_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.HERMES_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$DEPLOY_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
+          umask 077
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/hermes_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/hermes_known_hosts
+          trap 'rm -f ~/.ssh/hermes_deploy' EXIT
+          git branch --force ci-release "$GITHUB_SHA"
+          git bundle create "$RUNNER_TEMP/hermes.bundle" refs/heads/ci-release
+          ssh -T -i ~/.ssh/hermes_deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/hermes_known_hosts "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA" < "$RUNNER_TEMP/hermes.bundle"

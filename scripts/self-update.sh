@@ -22,7 +22,7 @@ if [ "${ENABLE_SELF_UPDATE:-false}" != "true" ]; then
   echo "ABORT: self-update/deploy disabled during migration (ENABLE_SELF_UPDATE)."
   exit 7
 fi
-TARGET_BRANCH="${SELF_UPDATE_BRANCH:-codex/hermes-migration}"
+TARGET_BRANCH="${SELF_UPDATE_BRANCH:-main}"
 if ! git check-ref-format --branch "$TARGET_BRANCH" >/dev/null 2>&1 ||
    [ "$(git branch --show-current)" != "$TARGET_BRANCH" ]; then
   echo "ABORT: checkout must match SELF_UPDATE_BRANCH."

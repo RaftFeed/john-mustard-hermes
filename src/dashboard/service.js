@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { OWNER_PHONE, normalizePhone } from "../db.js";
+import { initLogbook, logbookDashboard } from "../logbook.js";
 import { TOOLS } from "../llm/tools.js";
 import { redactSecrets } from "../llm/guards.js";
 import { activeRuns, initMonitor } from "../monitor.js";
@@ -28,6 +29,7 @@ const recurrenceOptions = [null, "daily", "weekly", "every_6h", "every_12h"];
 
 export function createDashboardService(store, { root = process.cwd(), skillsDir = process.env.SKILLS_DIR || path.join(root, "skills") } = {}) {
   const db = store.db;
+  initLogbook(db);
   const setSetting=(key,value)=>db.prepare("INSERT INTO bot_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(key,String(value),Date.now());
   initMonitor(store);
   db.exec(`CREATE TABLE IF NOT EXISTS dashboard_versions (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,6 +84,7 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
         return [...all].map(value => ({ value, group: value.endsWith("@g.us"), label: contacts.find(c => value.replace(/@.*$/, "") === c.phone)?.name || (value.endsWith('@g.us')?'Grup '+value.split('@')[0].slice(-6):value) }));
       }
       if (resource === "todos") return list("todos", params);
+      if (resource === "logbooks") return logbookDashboard(store);
       if (resource === "agenda") return list("reminders", params);
       if (resource === "notes") return list("notes", params);
       if (resource === "vault") return list("vault_files", params, "id,owner_id,filename,category,mimetype,filesize,summary,created_at");
@@ -116,6 +119,7 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
       if (resource === "runtime") return { engine: store.getSetting("dashboard.engine", process.env.CHAT_ENGINE || "legacy"), hermesConfigured: Boolean(process.env.HERMES_CHAT_URL && process.env.HERMES_CHAT_KEY), node: process.version, uptime: process.uptime(), memory: process.memoryUsage().rss, selfUpdate: process.env.ENABLE_SELF_UPDATE === "true", journal: db.prepare("PRAGMA journal_mode").get().journal_mode };
       throw new DashboardError("Resource tidak ditemukan.", 404);
     }
+    if (resource === "logbooks") throw new DashboardError("Logbook di dashboard hanya dapat dibaca.", 405);
     if (resource === "todos") {
       const owner = scope(body.scope);
       if (method === "POST") {

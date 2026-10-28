@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { logbookRows, logbookStatus, updateLogbook, syncLogbook, isLogbookOwner, createLogbook, selectLogbook, listLogbooks, LOGBOOK_HELP } from "../logbook.js";
 import {
   formatTodoList,
   formatTodoDetail,
@@ -41,6 +42,26 @@ import { formatRowsToMarkdown } from "./formatters.js";
 import { ingestVaultFile } from "../vault.js";
 
 export const CORE_FUNCTION_DECLARATIONS = [
+      {
+        name: "manageLogbook",
+        description: "Lihat atau lengkapi/koreksi draft logbook kegiatan dari foto. Khusus DM owner. Ambil ID dari draft yang tersimpan/list. Jangan mengarang tanggal, jam, lokasi, tipe atau kategori yang tidak diberikan pengguna; biarkan kosong dan tanyakan. Penyimpanan lokal tetap sukses saat Sheets gagal.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            action: { type: "STRING", enum: ["list", "update", "new", "use", "books", "help"] },
+            name: { type: "STRING", description: "Nama logbook baru. new membuat dan memilih logbook, use memilih ID buku dari books." },
+            id: { type: "NUMBER", description: "Untuk update: ID entri dari list. Untuk use: ID buku dari books." },
+            tanggal: { type: "STRING", description: "DD/MM/YYYY, kosong bila tidak diketahui" },
+            mulai: { type: "STRING", description: "HH:MM" },
+            selesai: { type: "STRING", description: "HH:MM" },
+            keterangan: { type: "STRING", description: "Deskripsi faktual kegiatan dari foto dan caption" },
+            tipe: { type: "STRING", enum: ["online", "offline", "hybrid", ""] },
+            lokasi: { type: "STRING" },
+            berita: { type: "STRING", enum: ["kegiatan", "ujian", "bimbingan", ""] }
+          },
+          required: ["action"]
+        }
+      },
       {
         name: "addTodo",
         description: "Tambahkan tugas ke To-Do List dengan deadline, tag matkul/kategori, penanggung jawab, dan deskripsi/prompt rincian tugas",
@@ -853,6 +874,24 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
   if ((!ownerDm && settingsTools.has(name)) || (isGroup && ["processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument", "ocrDocument"].includes(name))) {
     return { toolResult: { error: "Pengaturan dan operasi sistem hanya dapat diubah owner melalui DM. Gunakan submitFeatureRequest untuk usulan fitur." }, formattedList: null };
   }
+  if (name === "manageLogbook") {
+    if (!isLogbookOwner(chatId, OWNER_PHONE)) return { toolResult: { error: "Logbook hanya tersedia di DM owner." }, formattedList: null };
+    try {
+      if (args.action === "help") return { toolResult: { help: LOGBOOK_HELP }, formattedList: LOGBOOK_HELP };
+      if (args.action === "books") return { toolResult: { books: listLogbooks(store) }, formattedList: null };
+      if (args.action === "new" || args.action === "use") {
+        const book = args.action === "new" ? createLogbook(store, args.name) : selectLogbook(store, args.id);
+        return { toolResult: { success: true, activeBook: book, sync: await syncLogbook(store) }, formattedList: null };
+      }
+      if (args.action === "list") return { toolResult: { entries: logbookRows(store).slice(-30) }, formattedList: logbookStatus(store) };
+      if (args.action !== "update") throw new Error("Aksi logbook tidak valid.");
+      const entry = updateLogbook(store, args.id, args);
+      const sync = await syncLogbook(store);
+      return { toolResult: { success: true, entry, sync }, formattedList: null };
+    } catch (error) {
+      return { toolResult: { error: error.message }, formattedList: null };
+    }
+  }
   if (isGroup && (name === "searchVault" || name === "sendVaultFile" || name === "requestFileAccess" || name === "grantFileAccess" || name === "listVaultFiles" || name === "deleteVaultFile" || name === "updateVaultFile" || name === "createVaultFile")) {
     return {
       toolResult: { error: "Fitur vault dokumen pribadi dinonaktifkan di obrolan grup demi menjaga privasi data pemilik." },
@@ -1417,7 +1456,7 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
           filename: targetFile.filename,
           remainingCount: remaining.length,
           formattedList,
-          message: `File '${targetFile.filename}' berhasil dihapus dari Vault dan dipindahkan ke .trash. (Ketik #undo kalau mau membatalkan/restore).`,
+          message: `File '${targetFile.filename}' berhasil dihapus dari Vault dan dipindahkan ke .trash.`,
           instruction: "Informasikan bahwa file Vault berhasil dihapus dan bisa dipulihkan dengan #undo."
         };
       }

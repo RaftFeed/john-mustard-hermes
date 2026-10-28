@@ -1,4 +1,6 @@
 import os from "node:os";
+import path from "node:path";
+import { exportLogbook, logbookStatus, syncLogbook, isLogbookOwner, createLogbook, selectLogbook, listLogbooks, LOGBOOK_HELP } from "./logbook.js";
 import fs from "node:fs";
 import { formatTodoList, formatBacklogList, formatFeatureRequestsList, formatSkillList, formatPersonList, formatRemindersList, formatAcaraList, formatPengingatList, formatVaultList, formatNotesList, formatWibDateTime, formatTodoDetail, normalizePhone, OWNER_PHONE } from "./db.js";
 import { sendText, sendFile, searchAndSendWebImage, getWhitelistPhones, resolveWhitelistRecipient, formatSenderDisplay } from "./waha.js";
@@ -25,6 +27,12 @@ function formatUptime(seconds) {
 
 function parseSingleFastCommand(text = "") {
   const trimmed = text.trim();
+  const newLogbook = trimmed.match(/^#logbook\s+new\s+(.+)$/i);
+  if (newLogbook) return { type: "logbook", action: "new", name: newLogbook[1].trim() };
+  const useLogbook = trimmed.match(/^#logbook\s+use\s+(\d+)$/i);
+  if (useLogbook) return { type: "logbook", action: "use", id: Number(useLogbook[1]) };
+  const logbook = trimmed.match(/^#logbook(?:\s+(on|off|sync|export|books|help|tutorial))?$/i);
+  if (logbook) return { type: "logbook", action: (logbook[1] || "status").toLowerCase() };
 
   // Keyword langsung tanpa tanda # atau ?
   if (
@@ -599,6 +607,37 @@ export async function executeFastCommand(cmd, ctx = {}) {
   };
 
   switch (cmd.type) {
+    case "logbook": {
+      if (!isOwner || !isLogbookOwner(chatId, OWNER_PHONE)) return "Logbook hanya tersedia di DM owner.";
+      if (cmd.action === "help" || cmd.action === "tutorial") return LOGBOOK_HELP;
+      if (cmd.action === "new" || cmd.action === "use") {
+        try {
+          const book = cmd.action === "new" ? createLogbook(store, cmd.name) : selectLogbook(store, cmd.id);
+          const result = await syncLogbook(store);
+          return `Logbook aktif #${book.id}: ${book.name}.\n${result.synced ? result.url : result.reason}`;
+        } catch (error) { return error.message; }
+      }
+      if (cmd.action === "books") return "*Daftar logbook*\n" + listLogbooks(store).map(book => `#${book.id} ${book.name}`).join("\n");
+      if (cmd.action === "on" || cmd.action === "off") {
+        store.setSetting("logbook_enabled", cmd.action === "on" ? "1" : "0");
+        return `Pencatatan foto otomatis ke logbook ${cmd.action === "on" ? "diaktifkan" : "dinonaktifkan"}.`;
+      }
+      if (cmd.action === "sync") {
+        const result = await syncLogbook(store);
+        return result.synced ? `Logbook tersinkron.\n${result.url}` : result.reason;
+      }
+      if (cmd.action === "export") {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "john-logbook-"));
+        try {
+          const target = path.join(dir, "logbook.tar.gz");
+          const count = exportLogbook(store, target);
+          await sendFile(chatId, target, "logbook.tar.gz", "Ekspor logbook: data.csv dan bukti kegiatan.", true);
+          return `${count} entri lengkap diekspor; draft tidak disertakan.`;
+        } catch (error) { return `Ekspor gagal: ${error.message}`; }
+        finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      }
+      return logbookStatus(store);
+    }
     case "compound": {
       const replies = [];
       const snapshot = store && typeof store.getTodoIndexSnapshot === "function"
@@ -718,14 +757,14 @@ export async function executeFastCommand(cmd, ctx = {}) {
           if (isOverdue && store.deleteTodo) {
             store.deleteTodo(targetTodo.id, chatId, { rawId: true });
             rememberTodos(store.getTodos ? store.getTodos(chatId, false) : []);
-            return `[OK] Tugas #${cmd.displayId || cmd.id} selesai & otomatis dihapus karena sudah lewat deadline. (Ketik #undo kalau mau batalin)`;
+            return `[OK] Tugas #${cmd.displayId || cmd.id} selesai & otomatis dihapus karena sudah lewat deadline.`;
           }
           rememberTodos(store.getTodos ? store.getTodos(chatId, false) : []);
-          return `[OK] Tugas #${cmd.displayId || cmd.id} selesai. (Ketik #undo atau "batalin tugas ${cmd.displayId || cmd.id}" kalau mau batalin)`;
+          return `[OK] Tugas #${cmd.displayId || cmd.id} selesai.`;
         }
         return `[!] Tugas #${cmd.displayId || cmd.id} gak ketemu atau udah selesai.`;
       }
-      return `Mau tandai selesai nomor #${cmd.displayId || cmd.id} untuk Tugas, Acara, atau Pengingat? Ketik "#done ${cmd.displayId || cmd.id}", "acara ${cmd.displayId || cmd.id} selesai", atau "pengingat ${cmd.displayId || cmd.id} selesai".`;
+      return `Mau tandai selesai nomor #${cmd.displayId || cmd.id} untuk Tugas, Acara, atau Pengingat?`;
     }
 
     case "doneMultiple": {
@@ -842,7 +881,7 @@ export async function executeFastCommand(cmd, ctx = {}) {
             const remaining = store.listEvents ? store.listEvents(chatId) : [];
             rememberAcara(remaining);
             const formatted = remaining.length > 0 ? `\n\n${formatAcaraList(remaining)}` : "";
-            return `[OK] Acara #${cmd.id} berhasil dihapus (Ketik #undo untuk memulihkan).${formatted}`;
+            return `[OK] Acara #${cmd.id} berhasil dihapus${ctx.showUsageTips === false ? "" : " (Ketik #undo untuk memulihkan)"}.${formatted}`;
           }
         }
         return `[!] Acara #${cmd.id} gak ketemu.`;
@@ -855,7 +894,7 @@ export async function executeFastCommand(cmd, ctx = {}) {
             const remaining = store.listPengingat ? store.listPengingat(chatId) : [];
             rememberPengingat(remaining);
             const formatted = remaining.length > 0 ? `\n\n${formatPengingatList(remaining)}` : "";
-            return `[OK] Pengingat #${cmd.id} berhasil dihapus (Ketik #undo untuk memulihkan).${formatted}`;
+            return `[OK] Pengingat #${cmd.id} berhasil dihapus${ctx.showUsageTips === false ? "" : " (Ketik #undo untuk memulihkan)"}.${formatted}`;
           }
         }
         return `[!] Pengingat #${cmd.id} gak ketemu.`;
@@ -867,7 +906,7 @@ export async function executeFastCommand(cmd, ctx = {}) {
             const remaining = store.listReminders ? store.listReminders(chatId) : [];
             rememberRems(remaining);
             const formatted = remaining.length > 0 ? `\n\n${formatRemindersList(remaining)}` : "";
-            return `[OK] Acara/pengingat #${cmd.id} berhasil dihapus (Ketik #undo untuk memulihkan).${formatted}`;
+            return `[OK] Acara/pengingat #${cmd.id} berhasil dihapus${ctx.showUsageTips === false ? "" : " (Ketik #undo untuk memulihkan)"}.${formatted}`;
           }
         }
         return `[!] Acara/pengingat #${cmd.id} gak ketemu.`;
@@ -880,18 +919,18 @@ export async function executeFastCommand(cmd, ctx = {}) {
           const remaining = store.getTodos ? store.getTodos(chatId) : [];
           rememberTodos(remaining);
           const formatted = remaining.length > 0 ? `\n\n${formatTodoList(remaining, isGroup)}` : "";
-          return `[OK] Tugas #${cmd.displayId || cmd.id} berhasil dihapus (Ketik #undo untuk memulihkan).${formatted}`;
+          return `[OK] Tugas #${cmd.displayId || cmd.id} berhasil dihapus${ctx.showUsageTips === false ? "" : " (Ketik #undo untuk memulihkan)"}.${formatted}`;
         }
         return `[!] Tugas #${cmd.displayId || cmd.id} gak ketemu atau udah dihapus.`;
       }
-      return `Mau hapus nomor #${cmd.displayId || cmd.id} dari To-Do List atau dari Daftar Acara? Ketik "hapus tugas ${cmd.displayId || cmd.id}", "hapus acara ${cmd.displayId || cmd.id}", atau "hapus pengingat ${cmd.displayId || cmd.id}".`;
+      return `Mau hapus nomor #${cmd.displayId || cmd.id} dari To-Do List atau dari Daftar Acara?`;
     }
 
     case "deleteMultiple": {
       const isGroup = String(chatId).endsWith("@g.us");
       const scope = resolveItemScope(cmd.category || cmd.target, { store, chatId, quoted });
       if (scope === "ambiguous") {
-        return `Mau hapus [${cmd.ids.join(", ")}] dari To-Do List atau dari Daftar Acara? Contoh: "hapus tugas ${cmd.ids.join(" ")}", "hapus acara ${cmd.ids.join(" ")}", atau "hapus pengingat ${cmd.ids.join(" ")}".`;
+        return `Mau hapus [${cmd.ids.join(", ")}] dari To-Do List, Acara, atau Pengingat?`;
       }
       const deletedTodos = [];
       const deletedRems = [];
@@ -932,7 +971,7 @@ export async function executeFastCommand(cmd, ctx = {}) {
       if (totalDeleted === 0) {
         return `[!] Tidak ada item dari [${cmd.ids.join(", ")}] yang ditemukan.`;
       }
-      let reply = `[OK] Berhasil menghapus ${totalDeleted} item (Ketik #undo untuk memulihkan).`;
+      let reply = `[OK] Berhasil menghapus ${totalDeleted} item.`;
       if (deletedTodos.length > 0) {
         const remaining = store.getTodos ? store.getTodos(chatId) : [];
         rememberTodos(remaining);
@@ -964,7 +1003,9 @@ export async function executeFastCommand(cmd, ctx = {}) {
       const remaining = store.getTodos ? store.getTodos(chatId, false) : [];
       rememberTodos(remaining);
       const formatted = remaining.length > 0 ? `\n\n${formatTodoList(remaining, isGroup)}` : "";
-      return `[OK] Berhasil menghapus ${result.count} tugas yang sudah selesai (Ketik #undo untuk memulihkan).${formatted}`;
+      // Preserve the programmatic command contract; chat opts out of legacy tips.
+      const undoTip = ctx.showUsageTips === false ? "" : " (Ketik #undo untuk memulihkan)";
+      return `[OK] Berhasil menghapus ${result.count} tugas yang sudah selesai${undoTip}.${formatted}`;
     }
 
     case "moveToTodo": {
@@ -1129,7 +1170,7 @@ export async function executeFastCommand(cmd, ctx = {}) {
       }
       const isDailyActive = store.hasActiveDailyDigest ? store.hasActiveDailyDigest(chatId) : false;
       const statusStr = isDailyActive ? "Aktif (Setiap hari 07:00 WIB)" : "Nonaktif";
-      return `*[Rekap Harian]*\nStatus: ${statusStr}\n\nFormat: \`#daily 1\` (aktifkan jam 07:00 WIB) atau \`#daily 0\` (matikan).`;
+      return `*[Rekap Harian]*\nStatus: ${statusStr}`;
     }
 
     case "selfupdate":
@@ -1223,7 +1264,6 @@ export async function executeFastCommand(cmd, ctx = {}) {
       props.pending.forEach((p, idx) => {
         lines.push(`${idx + 1}. *${p.name}*\n   _${p.description}_`);
       });
-      lines.push("\n_Gunakan tool approveSkill atau rejectSkill untuk memproses._");
       return lines.join("\n");
     }
 
@@ -1338,7 +1378,7 @@ export async function executeFastCommand(cmd, ctx = {}) {
       if (!file) return `[!] File #${cmd.id} tidak ditemukan di Document Vault.`;
       const changed = store.deleteVaultFile ? store.deleteVaultFile(realId, chatId) : 0;
       if (changed > 0) {
-        return `[OK] File '${file.filename}' berhasil dihapus dari Vault dan dipindahkan ke .trash. (Ketik #undo kalau mau batalin).`;
+        return `[OK] File '${file.filename}' berhasil dihapus dari Vault dan dipindahkan ke .trash.`;
       }
       return `[!] Gagal menghapus file #${cmd.id} (akses ditolak atau file tidak ada).`;
     }
@@ -1462,6 +1502,8 @@ _Autonomous WhatsApp AI & Fast Command Engine_
 - #request <ide> — Kirim ide/request fitur ke master bot
 - #daily <1/0> — Aktifkan/matikan rekap harian jam 07:00 WIB (to-do list + daftar acara)
 - #skills — Lihat daftar skill & macro otomatis
+- #logbook [on/off/sync/export/books] — Logbook foto kegiatan dan Google Sheets (DM owner)
+- #logbook new <nama> / #logbook use <ID> — Buat atau pilih logbook aktif
 - #proposals — Cek antrean proposal skill
 - #rollback <skill> [v] — Kembalikan versi skill
 - #kontak — Direktori koordinasi pasangan & keluarga

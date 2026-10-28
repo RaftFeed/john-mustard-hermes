@@ -72,3 +72,25 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - Alur: Sinkronisasi markdown file di folder `skills/` dengan tabel SQLite. Auto-crystallize skill baru setelah turn selesai.
 - Kontrak Tabu:
   - Format skill harus markdown valid dengan frontmatter metadata.
+
+---
+
+## 9. Photo Logbooks & Google Sheets
+- Files: `src/logbook.js`, `src/logbook-photo.js`, `src/google-sheets.js`, `skills/logbook_ipb.md`.
+- Owner DM can create/select multiple logbooks; every book has its own spreadsheet file and CSV/evidence export. All spreadsheet files live in the configured Drive folder.
+- User OAuth with `drive.file` owns newly created My Drive files; spreadsheet IDs persist per book. Existing shared-spreadsheet installations retain compatibility until a folder is configured.
+- `#logbook` commands are deterministic in `src/commands.js`; natural language uses `manageLogbook` through the existing LLM flow.
+- Contracts: persist original evidence/draft before analysis; never invent missing metadata; export only complete entries with the eight upstream columns and actual attachments.
+- SQLite/Vault are authoritative. Sheets is a one-way monitoring copy; failed syncs retain dirty state and retry through the scheduler. No Google credentials or activity data in logs.
+
+
+## 10. Dashboard Logbooks
+- Owner-only read-only `/dashboard/api/logbooks` returns per-book counts, active status, sync metadata, and that book's spreadsheet link; entry contents and OAuth credentials are excluded.
+- The Logbook table inherits existing dashboard components, typography, colors and responsive behavior; it refreshes every 20 seconds while visible and leaves keyboard focus intact.
+
+
+## 11. Main branch CI/CD (Hermes)
+- Push to main runs npm test and shell validation before deployment. PRs run tests only.
+- A dedicated forced-command SSH key accepts only a commit-addressed Git bundle; VPS needs no GitHub credential.
+- Deploys only john-mustard-hermes-bot under /home/ubuntu/john-mustard-hermes; shared provider, runner, WhatsApp sessions, .env, data and vault remain in place.
+- Dirty tracked files and non-fast-forward updates fail closed. Health failure restores the previous code and rebuilds the bot. SQLite migrations remain defensive; runtime state is never rolled back.

@@ -14,6 +14,8 @@ import { ingestVaultFile } from "./vault.js";
 import { parseFastCommand, executeFastCommand } from "./commands.js";
 import { autoCrystallizeTurn } from "./crystallize.js";
 import { initSkillsWatcher } from "./skills_sync.js";
+import { wantsPhotoLogbook, processLogbookPhoto } from "./logbook-photo.js";
+import { isLogbookOwner } from "./logbook.js";
 
 const PORT = process.env.PORT || 4000;
 const rawKeys = process.env.NINEROUTER_KEY || process.env.GEMINI_KEYS || "";
@@ -117,6 +119,18 @@ async function handleIncomingMessage(msg) {
 
     // 1. Tangani Incoming Media
     if (msg.hasMedia && msg.mediaUrl) {
+      if (wantsPhotoLogbook(msg, store, isLogbookOwner(msg.from, OWNER_PHONE))) {
+        const senderKey = msg.senderNumber || msg.from;
+        if (rateLimiter.isRateLimited(senderKey)) {
+          await sendText(msg.from, "Tunggu sebentar sebelum mengirim foto logbook berikutnya.");
+          return;
+        }
+        await processLogbookPhoto(msg, {
+          store, rotator, download: downloadMedia, ingest: ingestVaultFile,
+          chat: processChat, send: sendText
+        });
+        return;
+      }
       // Voice note / Audio -> Proses langsung dengan LLM
       if (msg.mimetype && msg.mimetype.startsWith("audio/")) {
         const senderKey = msg.senderNumber || msg.from;
@@ -517,6 +531,7 @@ async function handleIncomingMessage(msg) {
       console.log(`>> Fast command [${fastCmd.type}] from ${msg.from}`);
       const isOwnerUser = isOwner(msg.from, msg.senderNumber);
       const cmdReply = await executeFastCommand(fastCmd, {
+        showUsageTips: false,
         store,
         chatId: msg.from,
         isOwner: isOwnerUser,

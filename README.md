@@ -274,3 +274,12 @@ Comprehensive architectural blueprints and design specifications:
 - [System Topology and Domain Seams](docs/ARCHITECTURE.md)
 - [Technical Documentation Index](docs/INDEX.md)
 - [ADR 001: Zero-Dependency Deep Modules Pattern](docs/ADR/001-zero-dependency-deep-modules.md)
+
+
+### Logbook links in the dashboard
+
+The owner-only Logbook page lists each book, entry/complete/draft counts, active
+status, and its own spreadsheet link. It also shows sync state and the Drive
+folder link. Search and refresh use the existing dashboard controls; the table
+auto-refreshes every 20 seconds while visible, without calling Google APIs or
+interrupting keyboard focus within the table. This page does not edit entries.

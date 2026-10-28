@@ -4,6 +4,8 @@ const paths = {
   overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   todos:'M9 5h11 M9 12h11 M9 19h11 M3 5l1 1 2-3 M3 12l1 1 2-3 M3 19l1 1 2-3',
   agenda:'M5 3v4 M19 3v4 M3 9h18 M3 5h18v16H3z M7 13h3 M14 13h3 M7 17h3',
+  logbooks:'M4 3h13a3 3 0 0 1 3 3v15H7a3 3 0 0 1-3-3V3z M4 17h16 M8 7h8 M8 11h5',
+  external:'M14 3h7v7 M10 14 21 3 M21 14v7H3V3h7',
   knowledge:'M4 3h12l4 4v14H4z M15 3v5h5 M8 12h8 M8 16h6',
   skills:'M13 2 4 14h7l-1 8 10-13h-7z',
   mcp:'M8 2v5 M16 2v5 M6 7h12v4a6 6 0 0 1-12 0z M12 17v5',
@@ -18,6 +20,7 @@ const pages = {
   overview:['Ringkasan','Status, pekerjaan, dan hal yang perlu diperhatikan.'],
   todos:['To-do','Tugas yang perlu dikerjakan, siapa pemiliknya, dan kapan jatuh tempo.'],
   agenda:['Agenda & pengingat','Kelola jadwal tanpa menggandakan pengiriman pengingat.'],
+  logbooks:['Logbook','Catatan kegiatan dan spreadsheet untuk setiap logbook.'],
   knowledge:['Knowledge','Catatan dan dokumen yang menjadi pegangan John.'],
   skills:['Skills','SOP yang bisa dipakai John, dengan riwayat versi dan persetujuan.'],
   mcp:['Koneksi MCP','Atur koneksi eksternal dan periksa tools yang tersedia.'],
@@ -46,7 +49,7 @@ async function api(resource,{method='GET',body}={}){
   return result;
 }
 function showLogin(){$('#login').hidden=false;$('#app').hidden=true;state.csrf='';if(!$('#login-form').hidden)$('#password').focus();}
-function nav(){ $('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','knowledge','activity'].map(link).join('')+`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#search-icon').innerHTML=icon('search'); }
+function nav(){ $('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','logbooks','knowledge','activity'].map(link).join('')+`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#search-icon').innerHTML=icon('search'); }
 function link(page){return `<a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a>`;}
 async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent=(overview.engine==='hermes'?'Hermes':'Legacy')+' aktif';$('#demo-banner').hidden=!overview.demo;renderScopes();await navigate();}catch{showLogin();}}
 function renderScopes(){const previous=state.scope;$('#scope').innerHTML='<option value="">Semua pemilik</option>'+state.scopes.map(s=>`<option value="${e(s.value)}">${e(s.label)}${s.group?' · Grup':''}</option>`).join('');$('#scope').value=previous;}
@@ -92,9 +95,17 @@ function render(){
   if(state.page==='prompt')return renderPrompt();
   if(state.page==='mcp')return renderMcp();
   if(state.page==='activity')return renderActivity();
+  if(state.page==='logbooks')return renderLogbooks();
   if(state.page==='runtime')return renderRuntime();
   if(state.page==='skills'&&state.tab==='proposals')return renderProposals();
   renderCollection();
+}
+function renderLogbooks(){
+  const data=state.data, rows=filtered(data.books);
+  if(data.sync.error)notice(data.sync.error,true);
+  $('#content').innerHTML=`<div class="section-title"><span class="count-label">${rows.length} logbook</span>${data.folder_url?`<a href="${e(data.folder_url)}" target="_blank" rel="noopener noreferrer" aria-label="Buka folder logbook di tab baru">Folder logbook ${icon('external')}</a>`:''}</div>`+
+    `<p class="muted">Sync terakhir: ${data.sync.synced_at?fmt(data.sync.synced_at):'Belum pernah'}${data.sync.pending?' · Pembaruan menunggu sinkronisasi':''}</p>`+
+    (rows.length?table(['Logbook','Entri','Lengkap','Draft','Status','Spreadsheet'],rows.map(row=>`<tr><td><span class="row-title">${e(row.name)}</span><span class="row-sub">ID ${e(row.id)}</span></td><td class="time">${e(row.entries)}</td><td class="time">${e(row.complete)}</td><td class="time">${e(row.drafts)}</td><td>${row.active?pill('Aktif','green'):pill('Tersimpan')}</td><td>${row.spreadsheet_url?`<a class="primary-link quiet" href="${e(row.spreadsheet_url)}" target="_blank" rel="noopener noreferrer" aria-label="Buka spreadsheet ${e(row.name)} di tab baru">Buka spreadsheet ${icon('external')}</a>`:'<span class="muted">Belum tersedia</span>'}</td></tr>`)):empty(state.query?'Tidak ada logbook yang cocok':'Belum ada logbook','Logbook yang tersimpan akan muncul di sini.'));
 }
 function renderOverview(){queueMicrotask(mountPortrait);const d=state.data;$('#engine-badge').textContent=(d.engine==='hermes'?'Hermes':'Legacy')+' aktif';$('#demo-banner').hidden=!d.demo;
   const summary=`<div class="summary-line"><div class="summary-item"><strong>${d.pending}</strong><span>tugas aktif</span></div><div class="summary-item"><strong>${d.reminders}</strong><span>pengingat menunggu</span></div><div class="summary-item"><strong>${d.active.length}</strong><span>turn berjalan</span></div><div class="summary-item"><strong>${d.errors}</strong><span>error dalam 24 jam</span></div></div>`;
@@ -190,7 +201,7 @@ $('#logout').addEventListener('click',async()=>{try{const result=await api('logo
 $('#refresh').addEventListener('click',async()=>{if(state.dirty&&!(await confirmAction('Muat ulang data?','Perubahan yang belum disimpan akan ditinggalkan.')))return;state.dirty=false;state.edit=null;load();});$('#scope').addEventListener('change',async()=>{if(state.dirty&&!(await confirmAction('Ganti pemilik?','Perubahan yang belum disimpan akan ditinggalkan.'))){$('#scope').value=state.scope;return;}state.dirty=false;state.scope=$('#scope').value;state.edit=null;load();});
 $('#search').addEventListener('input',()=>{state.query=$('#search').value;if(!state.edit)render();});window.addEventListener('hashchange',navigate);
 window.addEventListener('beforeunload',event=>{if(state.dirty){event.preventDefault();event.returnValue='';}});
-setInterval(()=>{if(!document.hidden && state.csrf && !state.edit && ['overview','activity'].includes(state.page) && !state.busy)load({quiet:true});},20000);
+setInterval(()=>{if(!document.hidden && state.csrf && !state.edit && ['overview','activity','logbooks'].includes(state.page) && !state.busy && (state.page!=='logbooks'||!$('#content').contains(document.activeElement)))load({quiet:true});},20000);
 await boot();
 
 document.addEventListener('visibilitychange',()=>{document.documentElement.classList.toggle('motion-suspended',document.hidden);});
