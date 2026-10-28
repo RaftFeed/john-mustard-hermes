@@ -52,10 +52,13 @@ def run_worker(payload):
             else:
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.communicate()
-            return {"completed": False, "failed": True}
-        if proc.returncode or not result_path.exists():
-            return {"completed": False, "failed": True}
-        return json.loads(result_path.read_text(encoding="utf-8"))
+            return {"completed": False, "failed": True, "error_code": "WORKER_TIMEOUT"}
+        if proc.returncode:
+            return {"completed": False, "failed": True, "error_code": "WORKER_EXIT"}
+        try:
+            return json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"completed": False, "failed": True, "error_code": "WORKER_OUTPUT"}
 
 
 class Handler(BaseHTTPRequestHandler):

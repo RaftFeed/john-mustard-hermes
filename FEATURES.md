@@ -94,3 +94,10 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - A dedicated forced-command SSH key accepts only a commit-addressed Git bundle; VPS needs no GitHub credential.
 - Deploys only john-mustard-hermes-bot under /home/ubuntu/john-mustard-hermes; shared provider, runner, WhatsApp sessions, .env, data and vault remain in place.
 - Dirty tracked files and non-fast-forward updates fail closed. Health failure restores the previous code and rebuilds the bot. SQLite migrations remain defensive; runtime state is never rolled back.
+
+## 12. Tool availability and turn recovery
+- Legacy and Hermes receive tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.
+- Optional logbook metadata is omitted when unknown; provider enums never contain an empty string.
+- Tavily quota rejection suppresses requests on the same credential for five minutes and returns a specific quota result without upstream response bodies. Restoring account quota remains an operator action.
+- Missing scoped notes return `found: false`. A completed response with failed tools is recorded as `warning`, distinct from a successful turn or fatal error.
+- Hermes reserves its last provider call for final text. Incomplete turns can finalize verified local results or send an already staged image once, without replaying tools. Worker failures expose stable diagnostic codes, never exception text or credentials.

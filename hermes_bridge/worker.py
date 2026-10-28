@@ -59,9 +59,14 @@ def run(payload):
         task_id=str(uuid.uuid4()),
     )
     return {"completed": bool(result.get("completed")), "failed": bool(result.get("failed")),
-            "final_response": result.get("final_response", ""), "external_tools": external_tools}
+            "final_response": result.get("final_response", ""), "external_tools": external_tools,
+            "error_code": "AGENT_INCOMPLETE" if result.get("failed") or not result.get("completed") else ""}
 
 
 if __name__ == "__main__":
-    result = run(json.load(sys.stdin))
+    try:
+        result = run(json.load(sys.stdin))
+    except Exception:
+        # Stable diagnostics only; exception text can contain chat or turn credentials.
+        result = {"completed": False, "failed": True, "error_code": "WORKER_EXCEPTION"}
     Path(sys.argv[1]).write_text(json.dumps(result), encoding="utf-8")

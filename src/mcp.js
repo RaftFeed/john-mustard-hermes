@@ -13,9 +13,9 @@ export function toJsonSchema(value) {
 export function createMcpAccess() {
   const turns = new Map();
   const sessions = new Map();
-  function issue(execute, { ttlMs = 90_000, allowTools = true, provider = null } = {}) {
+  function issue(execute, { ttlMs = 90_000, allowTools = true, provider = null, declarations = null } = {}) {
     const token = randomBytes(32).toString("hex");
-    const entry = { execute, provider, expires: Date.now() + ttlMs, tail: Promise.resolve(), allowTools };
+    const entry = { execute, provider, expires: Date.now() + ttlMs, tail: Promise.resolve(), allowTools, declarations };
     turns.set(token, entry);
     return {
       token,
@@ -94,11 +94,11 @@ export function createMcpAccess() {
     } else if (method === "notifications/initialized" || method === "notifications/cancelled") {
       res.writeHead(202); return res.end();
     } else if (method === "tools/list") {
-      result = { tools: (authenticated && !entry.allowTools ? [] : TOOLS[0].functionDeclarations).map(t => ({
+      result = { tools: (authenticated ? (entry.allowTools ? entry.declarations ?? TOOLS[0].functionDeclarations : []) : TOOLS[0].functionDeclarations).map(t => ({
         name: t.name, description: t.description, inputSchema: toJsonSchema(t.parameters || { type: "object", properties: {} })
       })) };
     } else if (method === "tools/call") {
-      const declaration = TOOLS[0].functionDeclarations.find(t => t.name === params?.name);
+      const declaration = (entry.declarations ?? TOOLS[0].functionDeclarations).find(t => t.name === params?.name);
       const args = params?.arguments ?? {};
       if (!entry.allowTools || !declaration || typeof args !== "object" || Array.isArray(args)) {
         error = { code: -32602, message: "Tool or arguments unavailable" };

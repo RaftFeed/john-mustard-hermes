@@ -35,7 +35,9 @@ export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5) {
       }
       if (parts.length) contents.push({ role: message.role === "assistant" ? "model" : "user", parts });
     }
-    const mode = request.tool_choice === "none" ? "NONE" : request.tool_choice === "required" ? "ANY" : "AUTO";
+    // Reserve the last provider call for a final answer from verified results.
+    const finalize = calls >= maxCalls || deadline - Date.now() < 15_000;
+    const mode = finalize || request.tool_choice === "none" ? "NONE" : request.tool_choice === "required" ? "ANY" : "AUTO";
     const response = await generateContent(rotator, {
       systemInstruction: { parts: [{ text: system.join("\n\n") }] }, contents,
       tools: [{ functionDeclarations: (request.tools || []).map(t => ({

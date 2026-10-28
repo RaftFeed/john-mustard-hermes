@@ -90,7 +90,17 @@ class BridgeTests(unittest.TestCase):
                 kill_group.assert_called_once_with(123, server.signal.SIGKILL)
         self.assertTrue(result["failed"])
         self.assertFalse(result["completed"])
+        self.assertEqual(result["error_code"], "WORKER_TIMEOUT")
         self.assertEqual(start.call_count, 1)
+
+    def test_worker_exit_and_missing_output_have_safe_distinct_codes(self):
+        payload = {"callback_url": "http://john:4500", "turn_token": "a" * 64}
+        for returncode, expected in [(1, "WORKER_EXIT"), (0, "WORKER_OUTPUT")]:
+            proc = types.SimpleNamespace(returncode=returncode, communicate=lambda *_a, **_k: None)
+            with patch.object(server.subprocess, "Popen", return_value=proc):
+                result = server.run_worker(payload)
+            self.assertEqual(result["error_code"], expected)
+            self.assertNotIn(payload["turn_token"], json.dumps(result))
 
     def test_native_agent_contract_preserves_history_and_disables_host_identity(self):
         seen = {}

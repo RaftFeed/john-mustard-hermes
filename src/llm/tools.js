@@ -55,9 +55,9 @@ export const CORE_FUNCTION_DECLARATIONS = [
             mulai: { type: "STRING", description: "HH:MM" },
             selesai: { type: "STRING", description: "HH:MM" },
             keterangan: { type: "STRING", description: "Deskripsi faktual kegiatan dari foto dan caption" },
-            tipe: { type: "STRING", enum: ["online", "offline", "hybrid", ""] },
+            tipe: { type: "STRING", enum: ["online", "offline", "hybrid"] },
             lokasi: { type: "STRING" },
-            berita: { type: "STRING", enum: ["kegiatan", "ujian", "bimbingan", ""] }
+            berita: { type: "STRING", enum: ["kegiatan", "ujian", "bimbingan"] }
           },
           required: ["action"]
         }
@@ -862,6 +862,25 @@ export const TOOLS = [
   }
 ];
 
+const OWNER_DM_TOOLS = new Set(["saveSkill", "deleteSkill", "updateSkill", "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
+  "addPerson", "updatePerson", "deletePerson", "setDailyDigest", "executePython", "manageLogbook", "checkServerHealth"]);
+const PRIVATE_GROUP_TOOLS = new Set(["searchVault", "sendVaultFile", "requestFileAccess", "grantFileAccess", "listVaultFiles", "deleteVaultFile", "updateVaultFile", "createVaultFile",
+  "getPerson", "listPersons", "processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument", "ocrDocument",
+  "addBacklog", "listBacklogs", "completeBacklog", "deleteBacklog", "listFeatureRequests", "deleteFeatureRequest", "listSkills", "loadSkill", "listSkillVersions"]);
+
+export function availableToolDeclarations({ chatId = "", senderNumber = "", userText = "" } = {}) {
+  const group = String(chatId).endsWith("@g.us");
+  const ownerDm = !group && isOwner(chatId, senderNumber);
+  return TOOLS[0].functionDeclarations.filter(tool => {
+    if (!ownerDm && (OWNER_DM_TOOLS.has(tool.name) || !CORE_FUNCTION_DECLARATIONS.some(t => t.name === tool.name))) return false;
+    if (group && (PRIVATE_GROUP_TOOLS.has(tool.name) || (tool.name === "sendDirectMessage" && !isExplicitPrivateRequest(userText)))) return false;
+    return true;
+  });
+}
+
+// A quota rejection applies to every query on this credential, not just one chat.
+let searchQuota = { key: "", until: 0 };
+
 export async function executeTool(name, args, { store, chatId, senderNumber = "", rotator = null, userText = "", preResolvedIndexes = false }) {
   let toolResult = {};
   let formattedList = null;
@@ -1638,6 +1657,9 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
       toolResult = { error: "Pencarian web gagal: TAVILY_API_KEY belum dikonfigurasi di environment." };
       return { toolResult, formattedList };
     }
+    if (searchQuota.key === apiKey && searchQuota.until > Date.now()) {
+      return { toolResult: { error: "Kuota pencarian web habis. Belum ada hasil; jangan mengulang pencarian saat ini.", code: "SEARCH_QUOTA", retryable: false }, formattedList };
+    }
     const searchRes = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1650,7 +1672,14 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
       signal: AbortSignal.timeout(10000)
     });
     if (!searchRes.ok) {
-      throw new Error(`Tavily search gagal (${searchRes.status}): ${await searchRes.text()}`);
+      // Never include the upstream body: it can echo credentials or query text.
+      await searchRes.body?.cancel();
+      const quota = searchRes.status === 432;
+      if (quota) searchQuota = { key: apiKey, until: Date.now() + 300_000 };
+      return { toolResult: { error: quota
+        ? "Kuota pencarian web habis. Belum ada hasil; jangan mengulang pencarian saat ini."
+        : `Layanan pencarian web gagal (HTTP ${searchRes.status}).`,
+        code: quota ? "SEARCH_QUOTA" : "SEARCH_HTTP", retryable: false }, formattedList };
     }
     const searchData = await searchRes.json();
     toolResult = {
@@ -2047,7 +2076,7 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
   } else if (name === "getNote") {
     const note = store.getNote(chatId, args.key);
     if (!note) {
-      toolResult = { error: `Catatan dengan kata kunci '${args.key}' tidak ditemukan.` };
+      toolResult = { found: false, key: args.key, message: "Catatan tidak ditemukan pada scope percakapan ini. Jangan menebak isinya; tanyakan pengguna bila diperlukan." };
     } else {
       toolResult = {
         success: true,

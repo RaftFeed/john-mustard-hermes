@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import fs from "node:fs";
 import { createServer } from "../src/server.js";
 import { createMcpAccess, toJsonSchema } from "../src/mcp.js";
 import { Storage, OWNER_PHONE } from "../src/db.js";
@@ -8,6 +9,7 @@ import { executeTool } from "../src/llm/tools.js";
 import { processChat } from "../src/llm/engine.js";
 import { chatFailureMessage, clearModelCooldowns } from "../src/llm/cascade.js";
 import { buildSelfUpdatePrompt, selfUpdateTarget, executeFastCommand } from "../src/extensions/hermes.js";
+import { availableToolDeclarations } from "../src/llm/tools.js";
 
 async function listen(t, server) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -142,6 +144,68 @@ test("Migration engine: failed Hermes response preserves verified mutation witho
     { store: setup.store, chatId: "100@g.us", senderNumber: "628999999999" });
   assert.match(reply, /Only once/);
   assert.equal(setup.store.getTodos("100@g.us", true).length, 1);
+});
+
+test("Migration MCP: scoped discovery and execution both reject hidden tools", async t => {
+  const access = createMcpAccess();
+  const base = await listen(t, createServer(() => {}, { mcp: access }));
+  let calls = 0;
+  const lease = access.issue(() => { calls++; return { toolResult: {} }; }, {
+    declarations: availableToolDeclarations({ chatId: '100@g.us' })
+  });
+  t.after(() => lease.revoke());
+  const response = await fetch(base + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + lease.token },
+    body: JSON.stringify({ id: 1, method: 'tools/list' }) });
+  const tools = (await response.json()).result.tools.map(t => t.name);
+  assert.ok(tools.includes('searchWeb'));
+  assert.ok(!tools.includes('getPerson'));
+  assert.equal((await rpc(base, lease.token, 'getPerson', { name: 'private' })).body.error.code, -32602);
+  assert.equal(calls, 0);
+});
+
+test("Migration engine: bridge failure sends an already staged image once and removes the temporary file", async t => {
+  let imageCalls = 0, delivered, stagedPath;
+  const setup = await bridgeSetup(t, async payload => {
+    const result = resultOf(await rpc(payload.callback_url, payload.turn_token, 'searchAndSendImage', { query: 'test image' }));
+    assert.equal(result.success, true);
+    return { completed: false, failed: true, error_code: 'WORKER_TIMEOUT' };
+  });
+  env(t, { WHATSAPP_TRANSPORT: 'waha', WAHA_URL: 'http://image-delivery.test' });
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url).startsWith('https://www.bing.com/')) return new Response('murl&quot;:&quot;https://8.8.8.8/image.png&quot;');
+    if (String(url) === 'https://8.8.8.8/image.png') return new Response(Buffer.alloc(600), { headers: { 'content-type': 'image/png' } });
+    if (String(url).startsWith('http://image-delivery.test/')) {
+      imageCalls++; delivered = JSON.parse(options.body);
+      return new Response(JSON.stringify({ id: 'sent-once' }));
+    }
+    return originalFetch(url, options);
+  });
+  const originalWrite = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file, ...args) => {
+    if (String(file).includes('img_')) stagedPath = file;
+    return originalWrite(file, ...args);
+  });
+  const reply = await processChat(null, 'kirim gambar', { store: setup.store, chatId: '100@g.us' });
+  assert.equal(reply, '[NO_REPLY]');
+  assert.equal(imageCalls, 1);
+  assert.match(delivered.caption, /test image/);
+  assert.ok(stagedPath);
+  assert.equal(fs.existsSync(stagedPath), false);
+  const run = setup.store.db.prepare('SELECT status, tool_details FROM dashboard_runs').get();
+  assert.equal(run.status, 'warning');
+  assert.match(run.tool_details, /WORKER_TIMEOUT/);
+});
+
+test("Migration engine: failed Hermes finalization returns verified read results without replay", async t => {
+  const setup = await bridgeSetup(t, async payload => {
+    await rpc(payload.callback_url, payload.turn_token, 'listTodos');
+    return { completed: false, failed: true, error_code: 'WORKER_EXIT' };
+  });
+  setup.store.addTodo('100@g.us', 'Known task');
+  const reply = await processChat(null, 'tampilkan semua tugas', { store: setup.store, chatId: '100@g.us' });
+  assert.match(reply, /Known task/);
+  assert.equal(setup.store.db.prepare('SELECT status FROM dashboard_runs').get().status, 'warning');
 });
 
 test("Migration engine: sequential MCP completions resolve against one turn snapshot", async t => {

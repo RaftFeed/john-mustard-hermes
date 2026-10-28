@@ -107,7 +107,7 @@ import {
   resolveWhitelistRecipient
 } from "../waha.js";
 import {
-  TOOLS,
+  availableToolDeclarations,
   executeTool
 } from "./tools.js";
 import {
@@ -174,6 +174,7 @@ async function processChatTurn(rotator, userText, { store, chatId, senderNumber 
   checkActive();
   const deadline = Date.now() + 90000;
   const isGroupChat = String(chatId).endsWith("@g.us");
+  const declarations = availableToolDeclarations({ chatId, senderNumber, userText });
 
   if (userText && typeof userText === "string") {
     userText = redactSecrets(userText);
@@ -248,7 +249,7 @@ Bot ini dikonfigurasi dengan ${whitelistPhones.length} nomor WhatsApp yang memil
 - DILARANG MENGARANG JAM / TUGAS (ANTI-ASUMSI WAKTU & TUGAS): Jika ada anggota keluarga yang memberi kabar, mengeluh, atau berkomentar waktu (contoh: "Jam 17 blom pulang", "masih di jalan", "belum kelar"), DILARANG KERAS mengarang jam baru (seperti menebak jam 19.00) dan DILARANG langsung memanggil updateTodo/updateReminder! WAJIB tanyakan konfirmasi singkat (1 kalimat): "Mau diundur ke jam berapa jadwalnya?".
 - RELAY PESAN DI GRUP ("BILANGIN X" / "KASIH TAU X" / "TANYAIN X"):
   • TARGET KONTAK WHITELIST: HANYA berlaku untuk kontak yang terdaftar di whitelist keluarga (Rafid, Karimah, Razita, Papi, Mami).
-  • JALUR PRIBADI (PC / JAPRI / WA / SALURAN PRIBADI): Jika anggota grup meminta mengirim pesan secara pribadi (contoh: "pc", "japri", "japriii", "wa rafid", "dm", "saluran pribadi", "jangan di grup", "bangunin lewat pc", "telp/bangunin"), WAJIB panggil tool sendDirectMessage ke target kontak yang dimaksud! Di balasan grup, konfirmasi santun 1 kalimat ke pengirim bahwa pesan pribadi sudah terkirim (contoh: "Siap Mami, udah aku japri ke Rafid lewat chat pribadi ya."). DILARANG KERAS berteriak/meneruskan isi pesan atau me-mention target di obrolan grup saat disuruh mengirim jalur pribadi!
+  • JALUR PRIBADI (PC / JAPRI / WA / SALURAN PRIBADI): Jika anggota grup meminta mengirim pesan secara pribadi (contoh: "pc", "japri", "japriii", "wa rafid", "dm", "saluran pribadi", "jangan di grup", "bangunin lewat pc", "telp/bangunin"), Gunakan sendDirectMessage jika tersedia dan penerimanya valid. Di balasan grup, hanya setelah tool mengonfirmasi berhasil, konfirmasi santun 1 kalimat ke pengirim bahwa pesan pribadi sudah terkirim (contoh: "Siap Mami, udah aku japri ke Rafid lewat chat pribadi ya."). DILARANG KERAS berteriak/meneruskan isi pesan atau me-mention target di obrolan grup saat disuruh mengirim jalur pribadi!
   • RELAY SANTAI DI GRUP: HANYA jika anggota grup meminta menyampaikan pesan santai tanpa instruksi jalur pribadi (contoh: "bilangin mami itu cuma typo doang", "kasih tau razita jangan lupa makan"), DILARANG memanggil sendDirectMessage; cukup balas di grup dengan me-mention/men-tag orangnya (misal: "@Mami katanya itu cuma typo doang").
   • PIHAK LUAR / NON-WHITELIST (DILARANG KERAS SOK TAHU & JANJI PALSU): Jika anggota keluarga meminta menghubungi, menanyakan, atau mengirim pesan ke pihak luar, nomor asing, toko, customer service, atau pihak ketiga (contoh: "waLondon", pihak bank, olshop): DILARANG KERAS sok tahu atau mengumbar janji palsu (DILARANG berkata "coba aku tanyain pihak luar ya", "aku bantu hubungi sebentar ya", dsb). WAJIB tolak dengan jujur, hangat, dan santun bahwa bot adalah asisten internal keluarga yang hanya punya akses ke kontak whitelist, tidak punya akses menghubungi pihak luar, dan sarankan anggota keluarga menghubungi pihak tersebut secara langsung!
 - MENTION / TAG ANGGOTA: Jika me-mention atau ngetag seseorang di obrolan grup, bisa gunakan '@Nama' (misal: @Mami, @Razita, @Rafid) atau format nomor telepon '@<nomor_telepon>' (misal: @6281234567890). DILARANG menggunakan ID LID internal atau nomor acak.`
@@ -386,6 +387,7 @@ ${isBotQuoted
   const finalSystemPrompt = systemPrompt + sessionPriorityDirective + activeSpeakerContext + groupContext + coupleContext + skillsContext + whitelistContext + greetingInstruction + quotedContext;
 
   let progressTool = "";
+  let stagedMedia = null;
   const stopProgress = startProgress(onProgress, () => ({
     speakerName: speaker?.name || "", customTone: customTone || "",
     isGroup: isGroupChat, tool: progressTool
@@ -523,7 +525,6 @@ ${isBotQuoted
   const executedTrajectory = [];
   let currentCandidate = null;
   let lastFormattedList = null;
-  let stagedMedia = null;
   const collectedFormattedLists = [];
   const userWantsList = isListRequest(userText);
   // Daftar penuh (to-do/acara) hanya ditempel kalau user minta; kartu satuan (add/update) selalu tampil.
@@ -664,7 +665,9 @@ ${isBotQuoted
 
       console.log(`[Tool] ${name} durationMs=${Date.now() - toolStartedAt} outcome=${resultObj.toolResult?.error || resultObj.toolResult?.success === false ? "error" : "ok"}${Array.isArray(resultObj.toolResult?.results) ? ` results=${resultObj.toolResult.results.length}` : ""}`);
 
-      onToolResult?.({ name, durationMs: Date.now() - toolStartedAt, success: !resultObj.toolResult?.error && resultObj.toolResult?.success !== false });
+      onToolResult?.({ name, durationMs: Date.now() - toolStartedAt, success: !resultObj.toolResult?.error && resultObj.toolResult?.success !== false,
+        ...(resultObj.toolResult?.code ? { code: resultObj.toolResult.code } : {}),
+        ...(resultObj.toolResult?.found === false ? { code: "NOT_FOUND" } : {}) });
       executedTrajectory.push({
         name,
         args,
@@ -700,7 +703,7 @@ ${isBotQuoted
       completed: todos?.some(t => Number(t.done) === 1) ? todos : store?.getTodos?.(scope, true, null, true),
       reminders: store?.getReminderIndexSnapshot?.(scope) };
     try {
-      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline, store, ownerDm: !isGroupChat && isOwner(chatId, senderNumber),
+      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline, store, declarations, ownerDm: !isGroupChat && isOwner(chatId, senderNumber),
         onExternalTool(detail) { toolsCalled.push(detail.name); onToolCall?.(detail.name); onToolResult?.(detail); executedTrajectory.push({name:detail.name,args:{},result:{success:detail.success,external:true}}); },
         allowTools: toolConfig?.functionCallingConfig?.mode !== "NONE",
         provider: createHermesProvider(rotator, activeCascade, deadline, MAX_STEPS),
@@ -716,16 +719,18 @@ ${isBotQuoted
       });
       currentCandidate = { content: { role: "model", parts: [{ text: reply }] } };
     } catch (error) {
-      if (!successfulMutations.length) throw error;
-      // Never switch engines after a mutation; render verified results instead.
-      currentCandidate = null;
+      checkActive();
+      onToolResult?.({ name: "hermesTurn", durationMs: 0, success: false, code: error.failureCode || "AGENT_INCOMPLETE" });
+      if (!successfulMutations.length && !stagedMedia && !executedTrajectory.some(t => t.result?.results?.length || t.result?.code === "SEARCH_QUOTA") && !appendableList()) throw error;
+      // Finalize verified local results without replaying actions or switching engines.
+      currentCandidate = stagedMedia ? { content: { role: "model", parts: [{ text: stagedMedia.initialCaption || `Foto untuk: ${stagedMedia.query}` }] } } : null;
     }
   }
   while (!useHermes && turns < MAX_STEPS) {
     const payload = {
       systemInstruction: { parts: [{ text: finalSystemPrompt }] },
       contents,
-      tools: TOOLS,
+      tools: [{ functionDeclarations: declarations }],
       ...(toolConfig ? { toolConfig } : {})
     };
 
@@ -904,7 +909,9 @@ ${isBotQuoted
       finalReply = results.length
         ? "Hasil pencarian (belum dirangkum):\n\n" + results.map((r) => `${r.title}\n${r.url}\n${r.content || ""}`).join("\n\n")
         : searches.some((entry) => entry.result?.error)
-          ? "Pencarian web gagal. Belum ada hasil yang bisa disampaikan."
+          ? searches.some(entry => entry.result?.code === "SEARCH_QUOTA")
+            ? "Kuota pencarian web sedang habis. Belum ada hasil yang bisa disampaikan."
+            : "Pencarian web gagal. Belum ada hasil yang bisa disampaikan."
           : "Pencarian selesai, tetapi belum menemukan hasil yang relevan.";
     } else if (successfulMutations.length > 0) {
       const cards = [];
@@ -1008,5 +1015,6 @@ ${isBotQuoted
   return finalReply;
   } finally {
     await stopProgress();
+    if (stagedMedia?.tempPath) { try { fs.unlinkSync(stagedMedia.tempPath); } catch {} }
   }
 }

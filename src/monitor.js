@@ -24,8 +24,8 @@ export function beginRun(store, text, options, engine) {
     try {
       initMonitor(store);
       store?.db?.prepare("INSERT INTO dashboard_runs(id,chat_id,started_at,duration_ms,engine,status,prompt,tools,error,tool_details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-        id, row.chat_id, started, Date.now() - started, engine, error ? "error" : "success",
-        row.prompt, JSON.stringify(row.tools), error ? redactSecrets(String(error.message || "Turn failed")).slice(0, 300) : "", JSON.stringify(row.tool_details));
+        id, row.chat_id, started, Date.now() - started, engine, error ? "error" : row.tool_details.some(t => t.success === false) ? "warning" : "success",
+        row.prompt, JSON.stringify(row.tools), error ? redactSecrets(String((error.failureCode ? error.failureCode + ": " : "") + (error.message || "Turn failed"))).slice(0, 300) : "", JSON.stringify(row.tool_details));
       store?.db?.prepare("DELETE FROM dashboard_runs WHERE id IN (SELECT id FROM dashboard_runs ORDER BY started_at DESC LIMIT -1 OFFSET 2000)").run();
     } catch { /* Monitoring must never interrupt a WhatsApp turn. */ }
   } };
