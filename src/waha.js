@@ -128,8 +128,8 @@ export async function fetchBotNumber() {
 
 const lidMemoryCache = new Map();
 // Pre-seed known mappings from environment or defaults
-lidMemoryCache.set("228140156772422", "6285236467838");
-lidMemoryCache.set("51934979461357", "6289514718700");
+lidMemoryCache.set(process.env.OWNER_LID || "228140156772422", (process.env.OWNER_PHONE || process.env.PRIMARY_USER_PHONE || "6285236467838").replace(/\D/g, ""));
+lidMemoryCache.set(process.env.SECONDARY_USER_LID || "51934979461357", (process.env.SECONDARY_USER_PHONE || "6289514718700").replace(/\D/g, ""));
 
 let activeWahaStore = null;
 export function setWahaStore(store) {
@@ -159,7 +159,7 @@ export function resolveLidToPhone(lid, store = null) {
     if (lidMemoryCache.has(cleanLid)) {
       return lidMemoryCache.get(cleanLid);
     }
-    if (cleanLid === "228140156772422" || cleanLid.endsWith("7838")) {
+    if (cleanLid === "228140156772422") {
       const p = (process.env.PRIMARY_USER_PHONE || process.env.OWNER_PHONE || "6285236467838").replace(/\D/g, "");
       lidMemoryCache.set(cleanLid, p);
       return p;
@@ -173,7 +173,7 @@ export function resolveLidToPhone(lid, store = null) {
     const s = store || activeWahaStore;
     if (s && typeof s.getLidMapping === "function") {
       const row = s.getLidMapping(cleanLid);
-      if (row?.phone) {
+      if (row?.phone && row.verified === 1) {
         lidMemoryCache.set(cleanLid, row.phone);
         return row.phone;
       }
@@ -237,7 +237,7 @@ export function getWhitelistPhones(rawList) {
 
     // Resolusi LID ke nomor HP jika mapping tersedia di disk
     let resolved = resolveLidToPhone(digits);
-    if (!resolved && (digits === "228140156772422" || digits.endsWith("7838"))) {
+    if (!resolved && (digits === "228140156772422")) {
       resolved = (process.env.PRIMARY_USER_PHONE || process.env.OWNER_PHONE || "6285236467838").replace(/\D/g, "");
     } else if (!resolved && digits === "51934979461357") {
       resolved = (process.env.SECONDARY_USER_PHONE || "6289514718700").replace(/\D/g, "");
@@ -998,29 +998,19 @@ export function parseIncoming(body, allowedPhone, store = null) {
     "";
   const altNumber = altJid ? String(altJid).split("@")[0].split(":")[0].replace(/\D/g, "") : null;
   let resolvedPhone = body.transport === 'hermes'
-    ? (rawSender.endsWith('@lid') ? store?.getLidMapping?.(senderNumber)?.phone || null : null)
-    : resolveLidToPhone(senderNumber, store);
+    ? (rawSender.endsWith('@lid') ? (() => { const row = store?.getLidMapping?.(senderNumber); return row?.verified === 1 ? row.phone : null; })() : null)
+    : (rawSender.endsWith('@lid') ? resolveLidToPhone(senderNumber, store) : null);
 
   // Jika altNumber tersedia dan senderNumber adalah LID, daftarkan mapping
-  if (altNumber && altNumber.length >= 9 && altNumber.length <= 15) {
+  if (rawSender.endsWith("@lid") && altNumber && altNumber.length >= 9 && altNumber.length <= 15) {
     if (senderNumber && senderNumber !== altNumber) {
       registerLidMapping(senderNumber, altNumber, pushName, store);
     }
     resolvedPhone = altNumber;
   }
 
-  // Jika pushName cocok dengan kontak terdaftar / alias (misal Mami, Papi, Razita)
+  // Display names are untrusted labels, never account identity.
   let resolvedSenderName = pushName;
-  if (!resolvedPhone && pushName && body.transport !== 'hermes') {
-    const contactFromPush = resolveWhitelistRecipient(pushName, store);
-    if (contactFromPush?.targetPhone) {
-      resolvedPhone = contactFromPush.targetPhone;
-      resolvedSenderName = contactFromPush.recipientDisplayName || pushName;
-      if (senderNumber && senderNumber !== resolvedPhone) {
-        registerLidMapping(senderNumber, resolvedPhone, resolvedSenderName, store);
-      }
-    }
-  }
 
   const quoted = extractQuotedInfo(msg);
   const botNumber = currentBotNumber || (process.env.BOT_PHONE || "").replace(/\D/g, "") || botTo;
@@ -1107,7 +1097,7 @@ export function parseIncoming(body, allowedPhone, store = null) {
     allowedList.length === 0 ||
     isGroup ||
     allowedList.includes(senderNumber) ||
-    (altNumber && allowedList.includes(altNumber)) ||
+    (rawSender.endsWith("@lid") && altNumber && allowedList.includes(altNumber)) ||
     (resolvedPhone && allowedList.includes(resolvedPhone));
 
   if (!isAllowed) {
@@ -1162,7 +1152,7 @@ export function parseIncoming(body, allowedPhone, store = null) {
   return {
     id: msg.id,
     from: msg.from,
-    senderNumber: resolvedPhone || altNumber || senderNumber,
+    senderNumber: resolvedPhone || (rawSender.endsWith("@lid") ? altNumber : null) || senderNumber,
     senderName: resolvedSenderName || pushName || "",
     rawSender,
     pushName,

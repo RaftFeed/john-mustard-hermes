@@ -33,6 +33,10 @@ export function normalizePhone(raw) {
   return digits;
 }
 
+export function vaultScope(account = "") {
+  return String(account).endsWith("@g.us") ? String(account) : normalizePhone(account);
+}
+
 export function detectTaskCategory(title = "") {
   if (!title) return "work";
   const t = title.toLowerCase();
@@ -52,14 +56,13 @@ export function isOwner(chatId = "", senderNumber = "") {
   const isGroup = Boolean(chatId && String(chatId).endsWith("@g.us"));
   const target = isGroup ? senderNumber : (senderNumber || chatId);
   if (!target) return false;
-  const norm = normalizePhone(target);
+  let norm = String(target).split("@")[0].split(":")[0];
+  if (!/^\d+$/.test(norm)) return false;
+  if (norm.startsWith("0")) norm = "62" + norm.slice(1);
   const ownerLid = process.env.OWNER_LID || "228140156772422";
-  const ownerSuffix = OWNER_PHONE.length >= 4 ? OWNER_PHONE.slice(-4) : "7838";
   return (
     norm === OWNER_PHONE ||
-    norm.endsWith(ownerSuffix) ||
-    norm === ownerLid ||
-    String(target).includes(ownerLid)
+    (String(target).endsWith("@lid") && norm === ownerLid)
   );
 }
 
@@ -327,6 +330,7 @@ export class Storage {
     try { this.db.exec("ALTER TABLE reminders ADD COLUMN event_at INTEGER DEFAULT NULL"); } catch {}
     try { this.db.exec("ALTER TABLE reminders ADD COLUMN deleted_at INTEGER DEFAULT NULL"); } catch {}
     try { this.db.exec("ALTER TABLE vault_files ADD COLUMN owner_id TEXT DEFAULT ''"); } catch {}
+    try { this.db.exec("ALTER TABLE lid_mappings ADD COLUMN verified INTEGER NOT NULL DEFAULT 0"); } catch {}
     try { this.db.exec("ALTER TABLE vault_files ADD COLUMN embedding BLOB"); } catch {}
     try { this.db.exec("ALTER TABLE vault_files ADD COLUMN deleted_at INTEGER DEFAULT NULL"); } catch {}
 
@@ -765,6 +769,13 @@ export class Storage {
 
     const isExplicitAll = assignee && /^(all|semua|keluarga|household)$/i.test(assignee.trim());
 
+    if (!scope.isGroup && !isOwner(chatId)) {
+      const ids = scope.chatIds.map(() => "?").join(",");
+      const names = scope.names.map(() => "?").join(",");
+      sql += ` AND (chat_id IN (${ids})${names ? ` OR LOWER(assignee) IN (${names})` : ""})`;
+      params.push(...scope.chatIds, ...scope.names);
+    }
+
     if (scope.isGroup) {
       sql += " AND chat_id = ?";
       params.push(chatId);
@@ -1048,6 +1059,13 @@ export class Storage {
     `;
     const params = [targetEnd];
 
+    if (!scope.isGroup && !isOwner(chatId)) {
+      const ids = scope.chatIds.map(() => "?").join(",");
+      const names = scope.names.map(() => "?").join(",");
+      sql += ` AND (chat_id IN (${ids})${names ? ` OR LOWER(assignee) IN (${names})` : ""})`;
+      params.push(...scope.chatIds, ...scope.names);
+    }
+
     if (scope.isGroup) {
       sql += " AND chat_id = ?";
       params.push(chatId);
@@ -1140,7 +1158,7 @@ export class Storage {
 
   // --- Document Vault & Access Control ---
   saveVaultFile({ ownerId = "", filename, category = "documents", filepath, mimetype, filesize, summary = "", embedding = null }) {
-    const normOwner = normalizePhone(ownerId);
+    const normOwner = vaultScope(ownerId);
     const embBuffer = embedding && Array.isArray(embedding) ? Buffer.from(new Float32Array(embedding).buffer) : null;
     const stmt = this.db.prepare(
       "INSERT INTO vault_files (owner_id, filename, category, filepath, mimetype, filesize, summary, embedding, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -1151,29 +1169,30 @@ export class Storage {
   hasFileAccess(fileId, userId) {
     const file = this.getVaultFileById(fileId);
     if (!file) return false;
-    const norm = normalizePhone(userId);
-    if (!file.owner_id || normalizePhone(file.owner_id) === norm) return true;
+    const norm = vaultScope(userId);
+    if (String(userId).endsWith("@g.us") || String(file.owner_id).endsWith("@g.us")) return file.owner_id === String(userId);
+    if (!file.owner_id || vaultScope(file.owner_id) === norm) return true;
     const perm = this.db.prepare("SELECT id FROM file_permissions WHERE file_id = ? AND user_id = ?").get(fileId, norm);
     return Boolean(perm);
   }
 
   grantFileAccess(fileId, targetUserId) {
-    const norm = normalizePhone(targetUserId);
+    const norm = vaultScope(targetUserId);
     return this.db.prepare(
       "INSERT OR IGNORE INTO file_permissions (file_id, user_id, granted_at) VALUES (?, ?, ?)"
     ).run(fileId, norm, Date.now()).changes;
   }
 
   revokeFileAccess(fileId, targetUserId) {
-    const norm = normalizePhone(targetUserId);
+    const norm = vaultScope(targetUserId);
     return this.db.prepare(
       "DELETE FROM file_permissions WHERE file_id = ? AND user_id = ?"
     ).run(fileId, norm).changes;
   }
 
   createFileRequest(fileId, requesterId, ownerId) {
-    const reqNorm = normalizePhone(requesterId);
-    const ownerNorm = normalizePhone(ownerId);
+    const reqNorm = vaultScope(requesterId);
+    const ownerNorm = vaultScope(ownerId);
     return this.db.prepare(
       "INSERT INTO file_requests (file_id, requester_id, owner_id, status, created_at) VALUES (?, ?, ?, 'pending', ?)"
     ).run(fileId, reqNorm, ownerNorm, Date.now()).lastInsertRowid;
@@ -1196,11 +1215,13 @@ export class Storage {
     const params = [];
 
     if (userId) {
-      const norm = normalizePhone(userId);
+      const norm = vaultScope(userId);
       sql += " AND (v.owner_id = ? OR p.user_id = ? OR v.owner_id = '' OR v.owner_id IS NULL)";
       params.push(norm, norm);
+      if (String(userId).endsWith("@g.us")) { sql += " AND v.owner_id = ?"; params.push(String(userId)); }
     }
 
+    if (userId && !String(userId).endsWith("@g.us")) sql += " AND (v.owner_id IS NULL OR v.owner_id NOT LIKE '%@g.us')";
     if (category) {
       sql += " AND v.category = ?";
       params.push(category);
@@ -1252,7 +1273,8 @@ export class Storage {
     if (!filename) return null;
     const clean = String(filename).trim();
     if (ownerId) {
-      const norm = normalizePhone(ownerId);
+      const norm = vaultScope(ownerId);
+      if (String(ownerId).endsWith("@g.us")) return this.db.prepare("SELECT * FROM vault_files WHERE filename LIKE ? AND owner_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").get(`%${clean}%`, norm);
       return this.db.prepare("SELECT * FROM vault_files WHERE filename LIKE ? AND (owner_id = ? OR owner_id = '') AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").get(`%${clean}%`, norm);
     }
     return this.db.prepare("SELECT * FROM vault_files WHERE filename LIKE ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").get(`%${clean}%`);
@@ -1264,7 +1286,7 @@ export class Storage {
     const idMatch = str.match(/^#?(\d+)$/);
     if (idMatch) {
       const byId = this.getVaultFileById(parseInt(idMatch[1], 10));
-      if (byId) return byId;
+      return byId && (!ownerId || this.hasFileAccess(byId.id, ownerId)) ? byId : undefined;
     }
     return this.getVaultFileByName(str, ownerId);
   }
@@ -1278,11 +1300,13 @@ export class Storage {
     const params = [];
 
     if (userId && !isOwner(userId)) {
-      const norm = normalizePhone(userId);
+      const norm = vaultScope(userId);
       sql += " AND (v.owner_id = ? OR p.user_id = ? OR v.owner_id = '' OR v.owner_id IS NULL)";
       params.push(norm, norm);
+      if (String(userId).endsWith("@g.us")) { sql += " AND v.owner_id = ?"; params.push(String(userId)); }
     }
 
+    if (userId && !String(userId).endsWith("@g.us")) sql += " AND (v.owner_id IS NULL OR v.owner_id NOT LIKE '%@g.us')";
     if (category) {
       sql += " AND v.category = ?";
       params.push(category);
@@ -1332,7 +1356,7 @@ export class Storage {
     const file = this.db.prepare("SELECT * FROM vault_files WHERE id = ? AND deleted_at IS NULL").get(id);
     if (!file) return 0;
 
-    if (userId && !isOwner(userId) && normalizePhone(file.owner_id) !== normalizePhone(userId)) {
+    if (userId && !isOwner(userId) && vaultScope(file.owner_id) !== vaultScope(userId)) {
       return 0;
     }
 
@@ -1363,7 +1387,7 @@ export class Storage {
     const file = this.db.prepare("SELECT * FROM vault_files WHERE id = ? AND deleted_at IS NULL").get(id);
     if (!file) return 0;
 
-    if (userId && !isOwner(userId) && normalizePhone(file.owner_id) !== normalizePhone(userId)) {
+    if (userId && !isOwner(userId) && vaultScope(file.owner_id) !== vaultScope(userId)) {
       return 0;
     }
 
@@ -1650,9 +1674,11 @@ export class Storage {
       const isOwnerUser = isOwner(chatId);
       let lastVault = null;
       try {
-        if (isOwnerUser) {
+        if (scope.isGroup) {
+          lastVault = this.db.prepare("SELECT * FROM vault_files WHERE owner_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1").get(chatId);
+        } else if (isOwnerUser) {
           lastVault = this.db.prepare(
-            `SELECT * FROM vault_files WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1`
+            `SELECT * FROM vault_files WHERE (owner_id IS NULL OR owner_id NOT LIKE '%@g.us') AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1`
           ).get();
         } else {
           lastVault = this.db.prepare(
@@ -2002,11 +2028,19 @@ export class Storage {
     return this.getPerson(cleanName);
   }
 
+  getPersonByIdentity(account) {
+    const raw = String(account || "").split("@")[0].split(":")[0];
+    const phone = String(account).endsWith("@lid") ? resolveLidToPhone(raw, this) : (raw.startsWith("0") ? "62" + raw.slice(1) : raw);
+    if (!phone || String(account).endsWith("@g.us")) return null;
+    return this.db.prepare("SELECT * FROM contacts WHERE phone = ? LIMIT 1").get(phone) || null;
+  }
+
   getPerson(nameOrPhone) {
     if (!nameOrPhone) return null;
     const q = String(nameOrPhone).trim();
     const norm = normalizePhone(q);
-    const mappedPhone = typeof this.getLidMapping === "function" ? this.getLidMapping(q)?.phone : null;
+    const mapping = this.getLidMapping(q);
+    const mappedPhone = mapping?.verified === 1 ? mapping.phone : null;
     return this.db.prepare(`
       SELECT * FROM contacts 
       WHERE LOWER(name) = LOWER(?) 
@@ -2030,10 +2064,11 @@ export class Storage {
     if (!cleanLid || !cleanPhone || cleanLid === cleanPhone) return;
     try {
       this.db.prepare(`
-        INSERT INTO lid_mappings (lid, phone, name, updated_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO lid_mappings (lid, phone, name, updated_at, verified)
+        VALUES (?, ?, ?, ?, 1)
         ON CONFLICT(lid) DO UPDATE SET
           phone = excluded.phone,
+          verified = 1,
           name = CASE WHEN excluded.name != '' THEN excluded.name ELSE lid_mappings.name END,
           updated_at = excluded.updated_at
       `).run(cleanLid, cleanPhone, name, Date.now());
@@ -2056,7 +2091,7 @@ export class Storage {
     const cleanPhone = String(phone).replace(/\D/g, "");
     if (!cleanPhone) return null;
     try {
-      const row = this.db.prepare("SELECT lid FROM lid_mappings WHERE phone = ? ORDER BY updated_at DESC LIMIT 1").get(cleanPhone);
+      const row = this.db.prepare("SELECT lid FROM lid_mappings WHERE phone = ? AND verified = 1 ORDER BY updated_at DESC LIMIT 1").get(cleanPhone);
       return row?.lid || null;
     } catch {
       return null;

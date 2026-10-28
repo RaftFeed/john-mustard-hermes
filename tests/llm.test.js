@@ -1008,6 +1008,7 @@ test("WAHA & LLM: parseIncoming and processChat resolve WhatsApp LID & pushName 
       id: "MSG_STICKER_123",
       from: "120363029582992016@g.us",
       participant: "338140156772422@lid",
+      participantPn: "6282297432850@s.whatsapp.net",
       pushName: "Mami",
       type: "sticker",
       hasMedia: true,

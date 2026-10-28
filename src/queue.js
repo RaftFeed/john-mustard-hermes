@@ -38,7 +38,9 @@ export class ChatQueue {
     // KECUALI jika pesan adalah Fast Command: tahan di queue agar dieksekusi terpisah & bersih setelah turn selesai
     const cleanBody = (incoming.body || "").replace(/^@\S+\s*/, "").trim();
     const isFast = Boolean(parseFastCommand(cleanBody) || parseFastCommand(incoming.body || ""));
-    if (chat.mailbox && !isFast && !incoming.voiceCall) {
+    const sender = String(incoming.senderNumber || incoming.from);
+    if (chat.mailbox && !isFast && !incoming.voiceCall && !incoming.hasMedia && !incoming.mediaUrl &&
+        sender === chat.activeSender && chat.queue.length === 0) {
       chat.mailbox.push(incoming);
       return;
     }
@@ -70,8 +72,19 @@ export class ChatQueue {
 
     // Ambil dan gabungkan seluruh batch debounce
     // Voice requests carry distinct audio buffers and completion callbacks.
-    const voiceIndex = chat.queue.findIndex(m => m.voiceCall);
-    const count = voiceIndex === 0 ? 1 : voiceIndex > 0 ? voiceIndex : chat.queue.length;
+    const first = chat.queue[0];
+    const sender = String(first.senderNumber || first.from);
+    const standalone = m => m.voiceCall || m.hasMedia || m.mediaUrl ||
+      parseFastCommand((m.body || "").replace(/^@\S+\s*/, "").trim());
+    let count = 1;
+    if (!standalone(first)) {
+      while (count < chat.queue.length) {
+        const next = chat.queue[count];
+        if (standalone(next) || String(next.senderNumber || next.from) !== sender) break;
+        count++;
+      }
+    }
+    chat.activeSender = sender;
     const batch = chat.queue.splice(0, count);
 
     const firstMsg = { ...batch[0] };
@@ -91,13 +104,12 @@ export class ChatQueue {
       console.error(`ChatQueue error [${chatId}]:`, err.message);
     } finally {
       chat.mailbox = null;
+      chat.activeSender = null;
       chat.running = false;
 
       // Transfer pesan yang masuk di detik-detik akhir turn kembali ke queue
       if (mailbox.length > 0) {
-        for (const unconsumed of mailbox) {
-          chat.queue.push(unconsumed);
-        }
+        chat.queue.unshift(...mailbox);
         setTimeout(() => this._processQueue(chatId), 20);
       } else if (chat.queue.length > 0) {
         setTimeout(() => this._processQueue(chatId), 20);

@@ -572,6 +572,15 @@ export async function executeFastCommand(cmd, ctx = {}) {
   if (!cmd) return null;
   const { store, chatId, isOwner = false, senderName = "", senderNumber = "", quoted = null } = ctx;
 
+  const groupChat = String(chatId).endsWith("@g.us");
+  if ((!isOwner || groupChat) && ["daily", "selfupdate", "deploy", "hermes", "minecraft", "rollback", "contactAdd", "contactDel"].includes(cmd.type)) {
+    return "[!] Pengaturan khusus owner melalui DM; dinonaktifkan di obrolan grup. Gunakan #request untuk usulan fitur.";
+  }
+
+  if (groupChat && ["skills", "proposals", "backlogList", "backlogDone", "backlogAdd", "backlogDel", "requestList", "requestDone", "requestDel", "health"].includes(cmd.type)) {
+    return "[!] Data dan operasi pribadi owner tidak tersedia di grup.";
+  }
+
   // Catat urutan list terakhir yang ditampilkan supaya nomor urut yang dirujuk user
   // selalu merujuk ke item yang mereka lihat.
   const rememberTodos = (list) => {

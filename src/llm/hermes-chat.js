@@ -7,12 +7,12 @@ export function chatEngine(store) {
   return engine;
 }
 
-export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline, store, onExternalTool }) {
+export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline, store, onExternalTool, ownerDm = false }) {
   const bridge = process.env.HERMES_CHAT_URL;
   const apiKey = process.env.HERMES_CHAT_KEY;
   const callback = process.env.JOHN_CALLBACK_URL;
   if (!bridge || !apiKey || !callback) throw new Error("Hermes chat bridge is not configured");
-  const externalServers = allowTools ? await externalMcpForTurn(store) : [];
+  const externalServers = allowTools && ownerDm ? await externalMcpForTurn(store) : [];
   const lease = mcpAccess.issue(execute, { ttlMs: Math.max(1, deadline - Date.now()), allowTools, provider });
   try {
     const messages = contents.map(c => ({ role: c.role === "model" ? "assistant" : "user",

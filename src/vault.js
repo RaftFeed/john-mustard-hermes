@@ -1,7 +1,8 @@
 import fs from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { getEmbedding } from "./llm.js";
-import { cleanVaultSummary } from "./db.js";
+import { cleanVaultSummary, vaultScope } from "./db.js";
 
 export function detectCategory(filename = "", mime = "") {
   const lower = (filename + " " + mime).toLowerCase();
@@ -66,10 +67,12 @@ ATURAN KERAS:
 
 export async function ingestVaultFile(store, rotator, { buffer, filename, mimetype, caption = "", ownerId = "" }) {
   const category = detectCategory(filename, mimetype);
-  const targetDir = path.join("vault", category);
+  const scope = vaultScope(ownerId);
+  if (!scope) throw new Error("Vault membutuhkan pemilik yang jelas.");
+  const targetDir = path.join("vault", "scopes", createHash("sha256").update(scope).digest("hex"), category);
   fs.mkdirSync(targetDir, { recursive: true });
 
-  const safeName = `${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+  const safeName = `${randomUUID()}-${filename.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   const targetPath = path.join(targetDir, safeName);
   fs.writeFileSync(targetPath, buffer);
 

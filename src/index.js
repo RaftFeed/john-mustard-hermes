@@ -93,24 +93,7 @@ async function handleIncomingMessage(msg) {
   const typingTimer = setInterval(() => startTyping(msg.from), 6000);
 
   const isGroup = Boolean(msg.isGroup || String(msg.from).endsWith("@g.us"));
-  let person = store.getPerson ? (
-    store.getPerson(msg.senderNumber) ||
-    (msg.senderName ? store.getPerson(msg.senderName) : null) ||
-    store.getPerson(msg.from)
-  ) : null;
-  if (!person && msg.senderName) {
-    const matchedContact = resolveWhitelistRecipient(msg.senderName, store);
-    if (matchedContact?.targetPhone && store?.getPerson) {
-      person = store.getPerson(matchedContact.targetPhone);
-    }
-  }
-  if (person) {
-    if (person.phone && msg.senderNumber && msg.senderNumber !== person.phone) {
-      registerLidMapping(msg.senderNumber, person.phone, person.name, store);
-      msg.senderNumber = person.phone;
-    }
-    if (!msg.senderName) msg.senderName = person.name;
-  }
+  const person = store.getPersonByIdentity?.(msg.senderNumber || msg.from) || null;
   const senderDisplayName = person?.name || msg.senderName || (msg.senderNumber ? `+${msg.senderNumber}` : "");
   const senderLabel = isGroup && senderDisplayName ? `[${senderDisplayName}]: ` : "";
 
@@ -166,7 +149,7 @@ async function handleIncomingMessage(msg) {
         store.saveChatMessage(msg.from, "model", reply);
 
         // Voyager pattern: autonomous background crystallization (zero added latency)
-        queueMicrotask(() => {
+        if (!isGroup && isOwner(msg.from, msg.senderNumber)) queueMicrotask(() => {
           autoCrystallizeTurn({
             senderName: msg.from,
             userMessage: msg.body ? `[Voice Note] ${msg.body}` : "[Voice Note]",
@@ -240,6 +223,7 @@ async function handleIncomingMessage(msg) {
       if (isGroup) {
         console.log(`>> Memproses media grup dari ${msg.from}: ${msg.filename} (${msg.mimetype})`);
         const buffer = await downloadMedia(msg.mediaUrl);
+        await ingestVaultFile(store, null, { buffer, filename: msg.filename || "attachment", mimetype: msg.mimetype || "application/octet-stream", caption: msg.body || "", ownerId: msg.from });
         const mediaTrajectory = [];
 
         // Bersihkan mention tag bot dari caption
@@ -337,7 +321,7 @@ async function handleIncomingMessage(msg) {
           filename: msg.filename,
           mimetype: msg.mimetype,
           caption: msg.body,
-          ownerId: msg.senderNumber || msg.from
+          ownerId: isGroup ? msg.from : (msg.senderNumber || msg.from)
         });
 
         // Fast-path konversi langsung (DOCX/DOC/XLSX/TXT ke PDF/PNG/TXT)
@@ -376,7 +360,7 @@ async function handleIncomingMessage(msg) {
                 fs.writeFileSync(savedPath, outBuf);
 
                 const convertedFileId = store.saveVaultFile({
-                  ownerId: msg.senderNumber || msg.from,
+                  ownerId: isGroup ? msg.from : (msg.senderNumber || msg.from),
                   filename: outName,
                   category,
                   filepath: savedPath,
@@ -459,7 +443,7 @@ async function handleIncomingMessage(msg) {
         filename: msg.filename,
         mimetype: msg.mimetype,
         caption: msg.body,
-        ownerId: msg.senderNumber || msg.from
+        ownerId: isGroup ? msg.from : (msg.senderNumber || msg.from)
       });
 
       const reply = `*[Document Vault]*\nFile tersimpan di server.\n\n• ID: ${saved.id}\n• Nama: ${saved.filename}\n• Kategori: #${saved.category}\n\n*Ringkasan:*\n${saved.summary}`;
@@ -590,7 +574,7 @@ async function handleIncomingMessage(msg) {
       store.saveChatMessage(msg.from, "model", redactSecrets(reply));
 
       // Voyager pattern: autonomous background crystallization (zero added latency)
-      queueMicrotask(() => {
+      if (!isGroup && isOwner(msg.from, msg.senderNumber)) queueMicrotask(() => {
         autoCrystallizeTurn({
           senderName: msg.from,
           userMessage: msg.body || "",

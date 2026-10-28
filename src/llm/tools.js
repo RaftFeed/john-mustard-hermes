@@ -847,6 +847,12 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
   let stagedMedia = null;
   const callerId = senderNumber || chatId;
   const isGroup = String(chatId).endsWith("@g.us");
+  const ownerDm = !isGroup && isOwner(chatId, senderNumber);
+  const settingsTools = new Set(["saveSkill", "deleteSkill", "updateSkill", "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
+    "addPerson", "updatePerson", "deletePerson", "setDailyDigest", "executePython"]);
+  if ((!ownerDm && settingsTools.has(name)) || (isGroup && ["processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument", "ocrDocument"].includes(name))) {
+    return { toolResult: { error: "Pengaturan dan operasi sistem hanya dapat diubah owner melalui DM. Gunakan submitFeatureRequest untuk usulan fitur." }, formattedList: null };
+  }
   if (isGroup && (name === "searchVault" || name === "sendVaultFile" || name === "requestFileAccess" || name === "grantFileAccess" || name === "listVaultFiles" || name === "deleteVaultFile" || name === "updateVaultFile" || name === "createVaultFile")) {
     return {
       toolResult: { error: "Fitur vault dokumen pribadi dinonaktifkan di obrolan grup demi menjaga privasi data pemilik." },
@@ -859,6 +865,10 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
       toolResult: { error: "Direktori kontak pribadi dinonaktifkan di obrolan grup demi menjaga privasi data pemilik." },
       formattedList: null
     };
+  }
+
+  if (isGroup && ["addBacklog", "listBacklogs", "completeBacklog", "deleteBacklog", "listFeatureRequests", "deleteFeatureRequest", "checkServerHealth", "listSkills", "loadSkill", "listSkillVersions"].includes(name)) {
+    return { toolResult: { error: "Data dan operasi pribadi owner tidak tersedia di grup." }, formattedList: null };
   }
 
   if (name === "addTodo") {
@@ -1974,12 +1984,12 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
       }
     }
   } else if (name === "saveNote") {
-    const saved = store.saveNote(callerId, args.key, args.content);
+    const saved = store.saveNote(chatId, args.key, args.content);
     const cleanKey = String(args.key || "").trim().toLowerCase();
     if (cleanKey === "preferensi_komunikasi" || cleanKey === "preferensi_tone" || cleanKey === "tone" || cleanKey === "gaya_bicara") {
       store.saveNote(chatId, args.key, args.content);
       const callerNorm = normalizePhone(callerId);
-      if (callerNorm) store.saveNote(callerNorm, args.key, args.content);
+      if (!isGroup && callerNorm) store.saveNote(callerNorm, args.key, args.content);
     }
     toolResult = {
       success: true,
@@ -2174,6 +2184,7 @@ export async function executeTool(name, args, { store, chatId, senderNumber = ""
       message: `Pesan berhasil dikirimkan ke ${res.recipientDisplayName} (+${res.targetPhone}) via chat pribadi (PC).`
     };
   } else {
+    if (!ownerDm) return { toolResult: { error: "Operasi ekstensi khusus untuk nomor owner melalui DM." }, formattedList: null };
     const extExecution = await executeExtensionTool(name, args, {
       store,
       chatId,
