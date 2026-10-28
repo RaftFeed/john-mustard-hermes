@@ -4,13 +4,24 @@ import json
 import subprocess
 import time
 import sys
+import socket
 
 def run_test():
     env = os.environ.copy()
     env["PORT"] = "8008"
     p = subprocess.Popen([sys.executable, "runner/server.py"], env=env)
-    time.sleep(1)
     try:
+        deadline = time.monotonic() + 30
+        while True:
+            if p.poll() is not None:
+                raise RuntimeError(f"Runner exited before startup: {p.returncode}")
+            try:
+                with socket.create_connection(("127.0.0.1", 8008), timeout=0.2):
+                    break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Runner did not become ready within 30 seconds")
+                time.sleep(0.1)
         # Test 1: Math calculation
         req = urllib.request.Request(
             "http://127.0.0.1:8008/run",
@@ -148,6 +159,7 @@ def run_test():
         print("ALL RUNNER TESTS PASSED")
     finally:
         p.terminate()
+        p.wait(timeout=5)
 
 if __name__ == "__main__":
     run_test()
