@@ -310,6 +310,12 @@ export const MUTATION_TOOLS = new Set([
   "sendDirectMessage", "manageLogbook", "manageAgentJobs"
 ]);
 
+export function verifiedNativeMemoryClaim(text, trajectory) {
+  return /\b(memori|memory|preferensi)\b/i.test(text) &&
+    !/\b(tugas|pengingat|agenda|acara|catatan|logbook|japri|pesan pribadi)\b/i.test(text) &&
+    trajectory.some(t => t.name === "memory" && t.result?.external === true && t.result.success === true);
+}
+
 export function detectUnexecutedMutationClaim(text = "", toolsCalled = []) {
   if (!text) return false;
   const hasMutationTool = toolsCalled.some((t) => MUTATION_TOOLS.has(t));

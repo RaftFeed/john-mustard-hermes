@@ -1,5 +1,14 @@
 import test from "node:test";
 import assert from "node:assert";
+import { verifiedNativeMemoryClaim } from "../src/llm/guards.js";
+
+test("verified native memory can be acknowledged without authorizing personal task claims", () => {
+  const saved = [{name:"memory",result:{external:true,success:true}}];
+  assert.equal(verifiedNativeMemoryClaim("Sudah disimpan ke memori.",saved),true);
+  assert.equal(verifiedNativeMemoryClaim("Sudah dibuat tugas dan disimpan ke memori.",saved),false);
+  assert.equal(verifiedNativeMemoryClaim("Sudah disimpan ke memori.",[{name:"memory",result:{external:true,success:false}}]),false);
+  assert.equal(verifiedNativeMemoryClaim("Sudah disimpan ke memori.",[{name:"terminal",result:{external:true,success:true}}]),false);
+});
 import {
   detectUnexecutedMutationClaim,
   isAmbiguousScheduleStatement,

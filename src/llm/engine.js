@@ -4,7 +4,7 @@ import { beginRun } from "../monitor.js";
 import { chatEngine, runHermesChat, nativeToolsEnabled } from "./hermes-chat.js";
 import { createHermesProvider } from "./hermes-provider.js";
 import { startProgress } from "./progress.js";
-import { MUTATION_TOOLS } from "./guards.js";
+import { MUTATION_TOOLS, verifiedNativeMemoryClaim } from "./guards.js";
 const THOUGHT_OPENER_REGEX = /^(?:Analyzing\b|Thinking Process|Chain of Thought|My Initial Approach|Understanding the User|Okay,\s*(?:here'?s|let'?s|let\s*me|i(?:'ll|\s+need|\s+should|\s+will|\s+can|\s+think|\s+see|\s+have|'m)|break\s*down|so\s+\w+\s+has run)|Interpretation|Breakdown|Examining|Investigating|Process(?:ing)?:|Wait\b|Hmm+\b|Let\s*me\b|Let'?s\b|Aha!?\b|Look at\b|Looking at\b|Now I\b|I (?:need|should|will|can|think|see|have)\b|The tool\b|The response\b|So the\b|Alright\b|First,\s|Debugging\b|Troubleshooting\b|Diagnostic\b|User (?:wants|asked|is asking)\b|The user\b|Checking (?:the|vault|database|notes)\b|Here'?s (?:the|a) summary\b|Assuming I'm\b|As an? (?:expert|developer)\b|Expert developer\b)/i;
 
 // Hard reasoning fingerprints: leaked tool-result dumps / raw tool-call notation.
@@ -966,7 +966,8 @@ ${isBotQuoted
     ["terminal", "write_file", "patch", "skill_manage"].includes(t.name)) &&
     /\b(kode|file|skill|repo|script|program|tes|test|commit|workspace)\b/i.test(finalReply) &&
     !/\b(tugas|pengingat|agenda|acara|catatan|logbook|japri|pesan pribadi)\b/i.test(finalReply);
-  if (detectUnexecutedMutationClaim(finalReply, successfulMutations) && !verifiedWorkspaceAction) {
+  if (detectUnexecutedMutationClaim(finalReply, successfulMutations) && !verifiedWorkspaceAction &&
+      !(nativeOwner && verifiedNativeMemoryClaim(finalReply, executedTrajectory))) {
     finalReply = isAmbiguousSchedule
       ? "Mau diundur ke jam berapa jadwalnya?"
       : (isGroupChat
