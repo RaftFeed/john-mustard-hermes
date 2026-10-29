@@ -1,6 +1,7 @@
 # John: Hermes sebagai satu-satunya runtime agent
 
-Status: rancangan untuk review pengguna; belum mengubah runtime produksi.
+Status: disetujui pengguna pada 29 Oktober 2026; rencana implementasi disusun
+di `../plans/2026-10-29-hermes-single-runtime.md`. Runtime produksi belum diubah.
 
 ## Tujuan dan lingkup
 
