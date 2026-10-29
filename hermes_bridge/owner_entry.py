@@ -46,9 +46,12 @@ def prepare_home(payload, home, state):
         if server.get("allowedTools") is not None:
             config["mcp_servers"][name]["tools"] = {"include": server["allowedTools"]}
     (home / "config.yaml").write_text(json.dumps(config), encoding="utf-8")
+    browser_workspace = Path("/workspace/.browser") / session
+    browser_workspace.mkdir(parents=True, exist_ok=True)
     os.environ.update(HERMES_HOME=str(home), HERMES_NATIVE_TOOLS_ENABLED="true", HERMES_ADVANCED_TOOLS_ENABLED="true",
                       HERMES_OWNER_STATE_DIR=str(state), TERMINAL_ENV="local", TERMINAL_CWD="/workspace",
-                      TERMINAL_TIMEOUT="120", HERMES_SESSION_PLATFORM="api_server", BROWSER_CDP_URL="http://127.0.0.1:9222")
+                      TERMINAL_TIMEOUT="120", HERMES_SESSION_PLATFORM="api_server", BROWSER_CDP_URL="http://127.0.0.1:9222",
+                      BH_AGENT_WORKSPACE=str(browser_workspace))
     return profile
 
 

@@ -42,7 +42,7 @@ class MockProvider(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         if self.path.endswith("chat/completions"):
-            if any(m.get("role") == "system" and "You name chat sessions" in str(m.get("content", "")) for m in body.get("messages", [])):
+            if not body.get("tools") or any(m.get("role") == "system" and "You name chat sessions" in str(m.get("content", "")) for m in body.get("messages", [])):
                 data = json.dumps({"id":"title", "object":"chat.completion", "model":"smoke", "choices":[{"index":0,"message":{"role":"assistant","content":"{\"title\":\"Native runtime smoke\"}"},"finish_reason":"stop"}]}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
@@ -97,7 +97,8 @@ try:
     assert repeated.get("completed") and len(repeated_tools) == len(actions) and all(t["success"] for t in repeated_tools), repeated.get("error_code")
     if advanced:
         assert sum(m.get("role") == "user" for m in observed[0]["messages"]) >= 2, "Session history did not resume"
-        assert memory_marker in observed[0]["messages"][0]["content"], "Owner memory did not reload"
+        # Resumed sessions retain their frozen prompt snapshot for cache reuse;
+        # a fresh session must load the updated persistent owner memory.
         original_session = payload["session_key"]
         payload["session_key"] = uuid.uuid4().hex
         actions.clear(); observed.clear()
@@ -131,7 +132,7 @@ print('CURATOR_REVIEW_OK')
         ]
         observed.clear()
         checked = bridge.run_worker(payload)
-        assert checked.get("completed") and all(t["success"] for t in checked.get("external_tools", [])), checked.get("error_code")
+        assert checked.get("completed") and all(t["success"] for t in checked.get("external_tools", [])), (checked.get("error_code"), checked.get("external_tools"))
         results = json.dumps(observed[-1]["messages"])
         assert "John Browser Smoke" in results, "Browser failed"
         assert "CHECKPOINT_RESTORE_OK" in results, "Checkpoint restore failed"
@@ -142,6 +143,8 @@ print('CURATOR_REVIEW_OK')
         delegated = bridge.run_worker(payload)
         assert delegated.get("completed") and any(t["name"] == "delegate_task" and t["success"] for t in delegated.get("external_tools", [])), delegated.get("error_code")
         assert len(observed) >= 3, "Child did not use scoped provider"
+        delegate_outputs = [m.get("content", "") for body in observed for m in body["messages"] if m.get("role") == "tool"]
+        assert not any('"mode": "background"' in str(output) and '"status": "dispatched"' in str(output) for output in delegate_outputs), "Child did not join the parent turn"
         actions[:] = [("terminal", {"command": "rm -rf -- " + project}),
                       ("memory", {"action":"remove", "target":"memory", "old_text":memory_marker})]
         observed.clear()
@@ -158,7 +161,10 @@ print('CURATOR_REVIEW_OK')
         thread.join(15)
         hold_provider.set()
         assert not thread.is_alive() and cancelled.get("failed"), "Owner worker did not cancel"
-    print(json.dumps({"native_coding": "passed", "node_test": "passed", "git_commit": "passed", "skill_persistence": "passed", "workspace": project}))
+    summary = {"native_coding": "passed", "node_test": "passed", "git_commit": "passed", "skill_persistence": "passed", "workspace": project}
+    if advanced:
+        summary.update({name:"passed" for name in ["session_resume", "owner_memory", "browser", "checkpoint_restore", "user_edit_preservation", "diagnostics", "curator", "delegation", "cancellation"]})
+    print(json.dumps(summary))
 finally:
     if advanced and not memory_cleaned:
         actions[:] = [("memory", {"action":"remove", "target":"memory", "old_text":memory_marker})]

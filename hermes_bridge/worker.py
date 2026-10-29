@@ -32,11 +32,8 @@ def run(payload):
     native = native_enabled(payload)
     advanced = advanced_enabled(payload)
     if advanced:
-        # This bridge has one bounded HTTP turn, no gateway event loop to deliver
-        # fire-and-forget child results. Join native children before worker exit.
-        # Adapter targets the pinned Hermes revision's model dispatch policy.
-        from tools import delegate_tool
-        delegate_tool._model_background_value = lambda _args, _parent=None: False
+        from gateway.session_context import declare_stateless_channel
+        declare_stateless_channel()
     discover_mcp_tools()
     starts, external_tools = {}, []
 
@@ -54,7 +51,9 @@ def run(payload):
     session_id = str(uuid.uuid4())
     if advanced:
         from hermes_state import SessionDB
-        session_db = SessionDB(Path(os.environ["HERMES_OWNER_STATE_DIR"]) / "state.db")
+        # Keep Hermes' profile identity at this turn's private home. Its state.db
+        # symlink persists the database without moving config/tool lookup to /state.
+        session_db = SessionDB(Path(os.environ["HERMES_HOME"]) / "state.db")
         session_id = payload["session_key"]
         try:
             resolved = session_db.resolve_resume_session_id(session_id)

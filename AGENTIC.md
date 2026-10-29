@@ -63,6 +63,7 @@ shared bridge. No production secrets or checkout are mounted in the workspace.
 
 The workspace now includes headless Chromium (private loopback CDP, dedicated
 profile), TypeScript 5.9.3, typescript-language-server 6.0.2 and pyright 1.1.414.
+Browser scratch files/screenshots persist under `/workspace/.browser/<session-key>`.
 These are sandbox executables; the Node application still has zero dependencies.
 Browser, file checkpoints, LSP diagnostics, one delegated child, session search
 and project memory are enabled for owner DM only. Child iterations are bounded;
