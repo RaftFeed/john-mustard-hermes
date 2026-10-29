@@ -26,6 +26,28 @@ worker = load("john_bridge_worker", "worker.py")
 
 
 class BridgeTests(unittest.TestCase):
+    def test_native_response_sends_headers_before_work_finishes(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True); thread.start()
+        release, started = threading.Event(), threading.Event()
+
+        def execute(_payload):
+            started.set(); release.wait(5)
+            return {"completed": True, "final_response": "ok"}
+
+        try:
+            with patch.dict(os.environ, {"HERMES_CHAT_KEY": "test-key", "JOHN_CALLBACK_URL": "http://john:4500", "HERMES_NATIVE_TOOLS_ENABLED": "true"}), \
+                    patch.object(server, "run_worker", execute):
+                payload = {"native_tools": True, "callback_url": "http://john:4500", "turn_token": "a" * 64, "messages": [{}]}
+                request = urllib.request.Request("http://127.0.0.1:%d/turn" % httpd.server_port, data=json.dumps(payload).encode(), headers={"Authorization": "Bearer test-key"})
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    self.assertTrue(started.wait(1))
+                    self.assertFalse(release.is_set())
+                    release.set()
+                    self.assertTrue(json.load(response)["completed"])
+        finally:
+            release.set(); httpd.shutdown(); httpd.server_close(); thread.join()
+
     def test_owner_workspace_config_is_temporary_and_uses_only_sandbox_ssh(self):
         with tempfile.TemporaryDirectory() as skills:
             seen = {}

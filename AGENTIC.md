@@ -36,6 +36,9 @@ docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml \
   --profile agentic up -d --no-deps --build agent-workspace hermes-chat
 ```
 
+The setup script uses sudo for the dedicated client-key ownership when the host
+login UID differs from the container's UID 1000. It never prints private keys.
+
 Set `HERMES_NATIVE_TOOLS_ENABLED=true` in the bot's private runtime environment
 and recreate the bot through the normal CI/CD path. The bridge also requires
 the explicit opt-in overlay above. Keep that overlay on future bridge rebuilds.

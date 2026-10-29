@@ -99,6 +99,39 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def native_reply(self, payload):
+        # JSON permits leading whitespace. Flush it periodically so long owner
+        # turns do not hit HTTP client's idle/header timeout before our budget.
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        done, outcome = threading.Event(), {}
+
+        def execute():
+            try:
+                outcome.update(run_worker(payload))
+            except Exception:
+                outcome.update(completed=False, failed=True, error_code="WORKER_EXCEPTION")
+            finally:
+                done.set()
+
+        threading.Thread(target=execute, daemon=True).start()
+        connected = True
+        while True:
+            if connected:
+                try:
+                    self.wfile.write(b"\n"); self.wfile.flush()
+                except OSError:
+                    connected = False
+            if done.wait(20):
+                break
+        if connected:
+            try:
+                self.wfile.write(json.dumps(outcome).encode())
+            except OSError:
+                pass
+
     def do_GET(self):
         self.reply(200 if self.path == "/health" else 404, {"service": "john-hermes-bridge"})
 
@@ -127,6 +160,9 @@ class Handler(BaseHTTPRequestHandler):
             if not slots.acquire(blocking=False):
                 return self.reply(503, {"error": "Worker capacity reached"})
             try:
+                if native_enabled(payload):
+                    self.native_reply(payload)
+                    return
                 result = run_worker(payload)
             finally:
                 slots.release()
