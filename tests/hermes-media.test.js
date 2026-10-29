@@ -67,7 +67,8 @@ async function setup(t, action, analysisParts = [{text: 'Observed media fact'}])
   return {store, turns, analyses};
 }
 
-for (const [kind, options] of [['image', () => ({media: image()})], ['audio', () => ({audio: voice()})]]) {
+for (const [kind, options] of [['image', () => ({media: image()})], ['audio', () => ({audio: voice()})],
+  ['video', () => ({media:{...image(),mimetype:'video/mp4',filename:'clip.mp4'}})]]) {
   test(`Hermes media: owner ${kind} keeps native tools, scoped analysis and no raw bridge leakage`, async t => {
     let observed;
     const x = await setup(t, async payload => {
@@ -87,7 +88,30 @@ for (const [kind, options] of [['image', () => ({media: image()})], ['audio', ()
     assert.doesNotMatch(JSON.stringify(x.turns), new RegExp(`${rawMarker}|${Buffer.from(rawMarker).toString('base64')}|inlineData`));
     assert.equal(x.analyses[0].toolConfig.functionCallingConfig.mode, 'NONE');
     assert.equal(x.analyses[0].tools, undefined);
-    assert.equal(x.analyses[0].contents[0].parts[0].inlineData.mimeType, kind === 'audio' ? 'audio/ogg' : 'image/png');
+    assert.equal(x.analyses[0].contents[0].parts[0].inlineData.mimeType, kind === 'audio' ? 'audio/ogg' : kind === 'video' ? 'video/mp4' : 'image/png');
+  });
+}
+
+for (const mimetype of ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']) {
+  test(`Hermes family group: ${mimetype} reaches tools-disabled native analysis`, async t => {
+    const x = await setup(t, async payload => {
+      assert.equal(payload.native_tools, false);
+      const listed = await rpc(payload, 'tools/list');
+      assert.equal(listed.body.result.tools.some(tool => tool.name === 'manageRemoteServer'), false);
+      const attachment = descriptor(payload);
+      assert.equal(attachment.kind, mimetype.startsWith('video/') ? 'video' : 'image');
+      const read = resultOf(await rpc(payload, 'tools/call', {name:'analyzeAttachment',arguments:{attachmentId:attachment.id}}));
+      assert.equal(read.success, true);
+      return success();
+    });
+    await processChat(rotator, 'Liat kelakuan anaknya nich', {store:x.store,
+      chatId:'family@g.us',senderNumber:'628999999999',
+      media:{...image(),mimetype,filename:'family-media'},cascade:['ag/media-test']});
+    assert.equal(x.turns.length, 1); assert.equal(x.analyses.length, 1);
+    const analysis = x.analyses[0];
+    assert.equal(analysis.contents[0].parts[0].inlineData.mimeType, mimetype);
+    assert.equal(analysis.toolConfig.functionCallingConfig.mode, 'NONE');
+    assert.equal(analysis.tools, undefined);
   });
 }
 

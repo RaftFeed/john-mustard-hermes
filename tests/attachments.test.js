@@ -68,6 +68,22 @@ test('audio and document inputs are supported with stable kinds', async () => {
   assert.deepEqual(tools.descriptors.map(d => d.kind), ['audio', 'document']);
 });
 
+test('WhatsApp videos retain their native MIME and visual/audio analysis prompt', async () => {
+  for (const mimetype of ['video/mp4', 'video/webm', 'video/3gpp', 'video/quicktime']) {
+    const tools = make({media:{buffer:Buffer.from('video fixture'),mimetype,filename:'clip.mp4'},
+      analyze:async ({parts}) => {
+        assert.equal(parts[0].inlineData.mimeType, mimetype === 'video/quicktime' ? 'video/mov' : mimetype);
+        assert.match(parts[1].text, /video/i);
+        assert.match(parts[1].text, /suara|audio/i);
+        return 'Observed video scene';
+      }});
+    assert.equal(tools.descriptors[0].kind, 'video');
+    const result = await tools.execute({attachmentId:tools.descriptors[0].id});
+    assert.equal(result.success, true); assert.equal(result.kind, 'video');
+    tools.dispose();
+  }
+});
+
 test('large valid base64 attachments at 5 MiB and the 10 MiB limit decode without recursion', async () => {
   for (const size of [5 * 1024 * 1024, 10 * 1024 * 1024]) {
     const data = Buffer.alloc(size, 42).toString('base64');

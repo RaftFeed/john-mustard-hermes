@@ -117,7 +117,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 
 ## 15. Single Hermes conversation runtime
-- Text, image/document and voice-note turns use Hermes. Attachment analysis is a scoped MCP tool with model tool calling disabled, never a second reasoning engine.
+- Text, image/video/document and voice-note turns use Hermes. Attachment analysis is a scoped MCP tool with model tool calling disabled, never a second reasoning engine. Supported native video MIME types include WhatsApp MP4, WebM and 3GPP; common MOV/AVI/WMV aliases are normalized before analysis.
 - Attachment IDs exist only within their turn. Maximum two attachments, 10 MiB each, two analysis calls and 12000 result characters; no raw media in bridge history or telemetry.
 - Background jobs cannot discover or execute direct messaging. New owner sessions exclude earlier automatically injected chat history while retaining stored/searchable sessions.
 - Runtime settings normalize prior engine selections to Hermes; unavailable bridge configuration fails explicitly. Dashboard has no Legacy selector.

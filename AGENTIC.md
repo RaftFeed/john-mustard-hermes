@@ -107,10 +107,10 @@ archives, leaves built-ins alone, and disables model-based consolidation.
 
 ## Single conversation runtime
 
-All conversation turns use Hermes, including images, documents and voice notes.
+All conversation turns use Hermes, including images, videos, documents and voice notes.
 Hermes reads turn-scoped attachments with `analyzeAttachment` and can then continue
 with its coding tools in the same turn. Analysis does not execute tools itself.
-Supported images, audio, PDF and plain text are limited to 10 MiB each, at most
+Supported images, videos, audio, PDF and plain text are limited to 10 MiB each, at most
 two attachments and two analyses per turn. Unsupported inputs fail explicitly.
 Provider/model failover remains John's callback; there is no legacy agent fallback.
 

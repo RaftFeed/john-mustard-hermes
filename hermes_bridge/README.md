@@ -8,12 +8,12 @@ a short-lived turn bearer, never provider keys.
 
 ## Tools and media
 
-Text, images, documents and voice notes use the same conversation bridge.
+Text, images, videos, documents and voice notes use the same conversation bridge.
 `analyzeAttachment` reads a registered turn attachment through a tools-disabled
 model request, returning untrusted observations/transcription to Hermes. Raw media
 stays in the Node turn closure, not the bridge prompt, session database or logs.
 Attachment IDs cannot be used across turns and expire at completion. Supported
-images/audio/PDF/text are limited to two inputs of 10 MiB each, two analyses per
+images/video/audio/PDF/text are limited to two inputs of 10 MiB each, two analyses per
 turn, 2000 question characters and 12000 output characters.
 
 Basic owner-native mode enables isolated SSH terminal, files, planning and skills.
