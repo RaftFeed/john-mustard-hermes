@@ -69,9 +69,23 @@ test("Progress: family, group and custom preferences avoid inappropriate nicknam
 
 for (const fails of [false, true]) {
   test(`Progress: engine cleans up after provider ${fails ? "failure" : "success"}`, async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    // HTTP integration uses real timers: faking undici's shared clock can move
+    // its timer queue between turns. Capture only the two progress schedules.
+    const timers = new Map();
+    const setTimer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout;
+    t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+      if (delay !== 45000 && delay !== 90000) return setTimer(callback, delay, ...args);
+      const timer = {};
+      timers.set(timer, {delay, fire: () => callback(...args)});
+      return timer;
+    });
+    t.mock.method(globalThis, "clearTimeout", timer => {
+      if (timers.has(timer)) timers.delete(timer);
+      else clearTimer(timer);
+    });
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
+    t.after(release);
     const sent = [];
     let providerEntered;
     const started = new Promise(resolve => { providerEntered = resolve; });
@@ -87,13 +101,17 @@ for (const fails of [false, true]) {
     // Attach rejection handling before unblocking the provider.
     const checked = fails ? assert.rejects(result, {code: "HERMES_TURN_UNCERTAIN"}) : result;
     await started;
-    t.mock.timers.tick(45000);
+    assert.deepEqual([...timers.values()].map(timer => timer.delay), [45000, 90000]);
+    const [first, second] = [...timers.values()];
+    first.fire();
     await new Promise(setImmediate);
     assert.equal(sent.length, 1);
     release();
     const reply = await checked;
     if (!fails) assert.equal(reply, "Pending artinya belum selesai.");
-    t.mock.timers.tick(60000);
+    assert.equal(timers.size, 0, "Both progress timers are canceled at turn completion");
+    // Even an already-queued timer callback cannot emit after cleanup.
+    second.fire();
     await new Promise(setImmediate);
     assert.equal(sent.length, 1);
   });
