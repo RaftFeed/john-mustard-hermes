@@ -67,6 +67,8 @@ These are sandbox executables; the Node application still has zero dependencies.
 Browser, file checkpoints, LSP diagnostics, one delegated child, session search
 and project memory are enabled for owner DM only. Child iterations are bounded;
 all provider calls still pass through John's scoped callback and cascade budget.
+Native delegation is joined within the current HTTP turn so child results arrive
+before the worker exits; durable background work uses the job scheduler below.
 
 `data/agent-state` contains owner SessionDB, per-session memories and checkpoints.
 Each turn receives a fresh temporary callback configuration; no provider keys are

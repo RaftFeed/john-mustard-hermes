@@ -2,6 +2,7 @@
 set -eu
 mkdir -p /run/sshd /workspace/home /skills /state
 chown 1000:1000 /workspace /workspace/home /skills /state
+chmod 700 /state
 # Private, disposable browser profile. No host browser or published CDP port.
 runuser -u agent -- chromium --headless --no-sandbox --disable-dev-shm-usage --disable-gpu \
   --renderer-process-limit=2 --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \

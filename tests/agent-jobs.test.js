@@ -52,3 +52,13 @@ test("pause aborts active wait and retains paused state; fast commands never cal
   assert.match(await executeFastCommand(cmd,{store:s,...context,isOwner:true}),/queued/);
   assert.match(await executeFastCommand(cmd,{store:s,...context,isOwner:false}),/DM owner/);
 });
+test("expired scheduled runs recover outside their cron minute and capacity errors retry",async t=>{
+  const s=store(t);let calls=0;
+  configureAgentJobs(s,async()=>{if (++calls===1) throw Object.assign(new Error("busy"),{failureCode:"BRIDGE_BUSY"});return "recovered";},()=>{});
+  const job=manageAgentJobs(s,{action:"schedule",prompt:"recover schedule",cron:"0 7 * * *",notify:false},context).job;
+  s.db.prepare("UPDATE agent_jobs SET status='running',lease_until=1,due_at=1 WHERE id=?").run(job.id);
+  tickAgentJobs(s,Date.parse("2026-10-29T02:00:00Z"));await settle();
+  assert.equal(manageAgentJobs(s,{action:"status",id:job.id},context).job.status,"recovering");
+  tickAgentJobs(s,Date.now()+20000);await settle();assert.equal(calls,2);
+  assert.equal(manageAgentJobs(s,{action:"status",id:job.id},context).job.status,"queued");
+});

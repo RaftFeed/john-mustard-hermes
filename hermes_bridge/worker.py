@@ -15,6 +15,12 @@ def run(payload):
 
     native = native_enabled(payload)
     advanced = advanced_enabled(payload)
+    if advanced:
+        # This bridge has one bounded HTTP turn, no gateway event loop to deliver
+        # fire-and-forget child results. Join native children before worker exit.
+        # Adapter targets the pinned Hermes revision's model dispatch policy.
+        from tools import delegate_tool
+        delegate_tool._model_background_value = lambda _args, _parent=None: False
     discover_mcp_tools()
     starts, external_tools = {}, []
 

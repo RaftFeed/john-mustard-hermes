@@ -36,6 +36,10 @@ class MockProvider(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         if self.path.endswith("chat/completions"):
+            if any(m.get("role") == "system" and "You name chat sessions" in str(m.get("content", "")) for m in body.get("messages", [])):
+                data = json.dumps({"id":"title", "object":"chat.completion", "model":"smoke", "choices":[{"index":0,"message":{"role":"assistant","content":"{\"title\":\"Native runtime smoke\"}"},"finish_reason":"stop"}]}).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
             index = len(observed)
             observed.append(body)
             if index < len(actions):
@@ -83,21 +87,40 @@ try:
     assert repeated.get("completed") and len(repeated_tools) == len(actions) and all(t["success"] for t in repeated_tools), repeated.get("error_code")
     if advanced:
         assert sum(m.get("role") == "user" for m in observed[0]["messages"]) >= 2, "Session history did not resume"
+        checkpoint_code = f"""
+from pathlib import Path
+from tools.checkpoint_manager import CheckpointManager
+p=Path({project!r});p.mkdir(exist_ok=True)
+f=p/'restore.txt';f.write_text('before')
+m=CheckpointManager(enabled=True);m.new_turn()
+assert m.ensure_checkpoint(str(p)), 'Checkpoint creation failed'
+snapshot=m.list_checkpoints(str(p))[0]['hash']
+f.write_text('after');m.record_agent_write(str(f))
+assert m.restore(str(p),snapshot,safe=True)['success']
+assert f.read_text()=='before', 'Safe restore failed'
+f.write_text('agent');m.record_agent_write(str(f));f.write_text('user edit')
+assert m.restore(str(p),snapshot,safe=True)['success']
+assert f.read_text()=='user edit', 'User edit was clobbered'
+print('CHECKPOINT_RESTORE_OK')
+"""
+        import shlex
         actions[:] = [
             ("browser_exec", {"code": "# Verify sandbox browser\nnew_tab('data:text/html,<title>John Browser Smoke</title><p>ok</p>')\nprint(js('document.title'))\ncapture_screenshot()", "timeout_s": 40}),
             ("session_search", {"query": "Verify isolated coding workspace"}),
-            ("terminal", {"command": "mkdir -p " + project + "; printf 'x: int = \\\"bad\\\"\\n' > " + project + "/bad.py; python /bridge/workspace_admin.py checkpoint --project " + project + "; python /bridge/workspace_admin.py snapshots --project " + project + "; python /bridge/workspace_admin.py diagnostics --project " + project}),
+            ("terminal", {"command": "python -c " + shlex.quote(checkpoint_code) + " && printf 'x: int = 2.5\\n' > " + project + "/bad.py && python /bridge/workspace_admin.py diagnostics --project " + project}),
         ]
         observed.clear()
         checked = bridge.run_worker(payload)
         assert checked.get("completed") and all(t["success"] for t in checked.get("external_tools", [])), checked.get("error_code")
         results = json.dumps(observed[-1]["messages"])
         assert "John Browser Smoke" in results, "Browser failed"
+        assert "CHECKPOINT_RESTORE_OK" in results, "Checkpoint restore failed"
         assert "diagnostics" in results and "pyright" in results, "Language server diagnostics missing"
         actions[:] = [("delegate_task", {"tasks": [{"goal": "Reply native-smoke-ok. Do not use tools."}]})]
         observed.clear()
         delegated = bridge.run_worker(payload)
         assert delegated.get("completed") and any(t["name"] == "delegate_task" and t["success"] for t in delegated.get("external_tools", [])), delegated.get("error_code")
+        assert len(observed) >= 3, "Child did not use scoped provider"
         actions[:] = [("terminal", {"command": "rm -rf -- " + project})]
         observed.clear()
         assert bridge.run_worker(payload).get("completed")
