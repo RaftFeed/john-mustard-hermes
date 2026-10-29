@@ -2,9 +2,9 @@ Native Hermes/Baileys transport: [setup, acceptance, and rollback](WHATSAPP_MIGR
 
 # John Mustard Hermes
 
-This repository preserves John Mustard while migrating text reasoning to Hermes.
-The default engine is still `legacy`. The [owner dashboard](DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read [MIGRATION.md](MIGRATION.md) and the
-[isolated pilot guide](hermes_bridge/README.md) before running this checkout;
+Hermes is the single conversation runtime for text, voice notes, images and documents.
+John provides scoped tools, storage, scheduling and WhatsApp transport. The [owner dashboard](DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read [MIGRATION.md](MIGRATION.md) and the
+[Hermes runtime guide](hermes_bridge/README.md) before running this checkout;
 deployment details below describe the inherited John architecture.
 
 Autonomous Executive AI Assistant for WhatsApp built on Node.js, WAHA, Google Gemini, and isolated compute sandboxes.

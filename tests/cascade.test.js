@@ -1,3 +1,4 @@
+import './helpers/hermes.js';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateContent, clearModelCooldowns, FAST_CASCADE, OPENCODE_POOL, chatFailureMessage } from "../src/llm/cascade.js";
@@ -45,7 +46,7 @@ test("Cascade: genuine gateway authentication failure still blacklists its key",
 
 test("Engine: successive model calls share the original turn deadline", async (t) => {
   setup(t);
-  const { processChat } = await import("../src/llm/engine.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const store = new Storage(":memory:");
   let now = Date.now();
@@ -62,7 +63,7 @@ test("Engine: successive model calls share the original turn deadline", async (t
   });
   await processChat(rotator, "lihat daftar tugas", { store, chatId: "test", cascade: ["ag/test"] });
   assert.equal(calls, 2);
-  assert.deepEqual(timeouts, [25000, 20000]);
+  assert.deepEqual(timeouts, [90000, 25000, 20000], "Bridge timeout and both provider requests share the original turn deadline");
   store.db.close();
 });
 

@@ -80,7 +80,7 @@ services:
       - ENABLE_SELF_UPDATE=${ENABLE_SELF_UPDATE:-false}
       - SELF_UPDATE_REPO=${SELF_UPDATE_REPO:-/home/ubuntu/john-mustard-hermes}
       - SELF_UPDATE_BRANCH=${SELF_UPDATE_BRANCH:-codex/hermes-migration}
-      - CHAT_ENGINE=${CHAT_ENGINE:-legacy}
+      - CHAT_ENGINE=${CHAT_ENGINE:-hermes}
       - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
       - DASHBOARD_ORIGIN=${DASHBOARD_ORIGIN:-}
       - DASHBOARD_SECURE_COOKIE=${DASHBOARD_SECURE_COOKIE:-false}

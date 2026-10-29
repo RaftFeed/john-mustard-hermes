@@ -2,14 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { manageAgentJobs, configureAgentJobs, tickAgentJobs, cronMatches, ownerSessionKey } from "../src/agent-jobs.js";
-import { OWNER_PHONE } from "../src/db.js";
+import { OWNER_PHONE, Storage } from "../src/db.js";
 import { parseFastCommand, executeFastCommand } from "../src/commands.js";
 const context = {chatId:`${OWNER_PHONE}@c.us`,senderNumber:OWNER_PHONE};
 function store(t) {
   const db = new DatabaseSync(":memory:"), settings=new Map();t.after(()=>db.close());
+  db.exec("CREATE TABLE chat_history(id INTEGER PRIMARY KEY, chat_id TEXT, role TEXT, content TEXT, created_at INTEGER)");
   return {db,getSetting:(k,d)=>settings.get(k)||d,setSetting:(k,v)=>settings.set(k,v)};
 }
 const settle = () => new Promise(resolve=>setTimeout(resolve,30));
+test("new owner session bounds automatic history by ID while retaining stored history", t => {
+  const s = new Storage(":memory:"); t.after(() => s.db.close());
+  const insert = s.db.prepare("INSERT INTO chat_history(chat_id,role,content,created_at) VALUES(?,?,?,?)");
+  const now = Date.now();
+  insert.run(context.chatId, "user", "old owner chat", now);
+  insert.run("other@c.us", "user", "other chat", now);
+  const oldKey = ownerSessionKey(s, context.chatId);
+  const jobKey = ownerSessionKey(s, context.chatId, "job");
+  manageAgentJobs(s, {action: "new-session"}, context);
+  const afterId = Number(s.getSetting("agent.history.afterId", "0"));
+  assert.equal(afterId, 2);
+  assert.notEqual(ownerSessionKey(s, context.chatId), oldKey);
+  assert.equal(ownerSessionKey(s, context.chatId, "job"), jobKey);
+  insert.run(context.chatId, "user", "new owner chat", now);
+  assert.deepEqual(s.getRecentChatHistory(context.chatId,25,3600_000,afterId).map(h=>h.content), ["new owner chat"]);
+  assert.deepEqual(s.getRecentChatHistory(context.chatId).map(h=>h.content), ["old owner chat", "new owner chat"]);
+  assert.equal(s.db.prepare("SELECT count(*) AS n FROM chat_history").get().n, 3);
+});
 test("agent jobs isolate owner DM, reject recursion and persist session selection", t=>{
   const s=store(t);
   assert.throws(()=>manageAgentJobs(s,{action:"start",prompt:"x"},{chatId:"123@g.us",senderNumber:OWNER_PHONE}));

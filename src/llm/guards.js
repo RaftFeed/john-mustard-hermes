@@ -310,6 +310,13 @@ export const MUTATION_TOOLS = new Set([
   "sendDirectMessage", "manageLogbook", "manageAgentJobs"
 ]);
 
+export function verifiedRemoteClaim(text, trajectory) {
+  return /\b(server|vps|container|docker|minecraft|layanan|disk|ram|host)\b/i.test(text) &&
+    !/\b(tugas|pengingat|agenda|acara|catatan|logbook|japri|pesan pribadi|todo|reminder)\b/i.test(text) &&
+    trajectory.some(t => t.name === "manageRemoteServer" && t.result?.success === true &&
+      typeof t.result.output === "string" && t.result.output.trim() === text.trim());
+}
+
 export function verifiedNativeMemoryClaim(text, trajectory) {
   return /\b(memori|memory|preferensi)\b/i.test(text) &&
     !/\b(tugas|pengingat|agenda|acara|catatan|logbook|japri|pesan pribadi)\b/i.test(text) &&

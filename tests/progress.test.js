@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { startProgress, formatProgress } from "../src/llm/progress.js";
-import { processChat } from "../src/llm/engine.js";
+import { processChat } from "./helpers/hermes.js";
 
 test("Progress: waits 45 seconds, reports current work and caps at two messages", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -73,7 +73,10 @@ for (const fails of [false, true]) {
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     const sent = [];
+    let providerEntered;
+    const started = new Promise(resolve => { providerEntered = resolve; });
     const result = processChat({ execute: async () => {
+      providerEntered();
       await gate;
       if (fails) throw new Error("provider failed");
       return { candidates: [{ content: { parts: [{ text: "Pending artinya belum selesai." }] } }] };
@@ -82,7 +85,8 @@ for (const fails of [false, true]) {
       onProgress: async (text) => { sent.push(text); }
     });
     // Attach rejection handling before unblocking the provider.
-    const checked = fails ? assert.rejects(result, /provider failed/) : result;
+    const checked = fails ? assert.rejects(result, {code: "HERMES_TURN_UNCERTAIN"}) : result;
+    await started;
     t.mock.timers.tick(45000);
     await new Promise(setImmediate);
     assert.equal(sent.length, 1);

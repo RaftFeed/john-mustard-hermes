@@ -18,7 +18,7 @@ Persistent state:
 - `data/agent-ssh`: dedicated sandbox client and pinned host keys, never GitHub credentials.
 
 John's existing SQLite notes, tasks, reminders and logbooks remain authoritative.
-Native memory is disabled; native task plans and process handles are per turn.
+In basic native mode memory is disabled; advanced mode below enables persistent project memory. Native task plans and process handles are per turn.
 Save work/handover files when a task exceeds the 20-call / 10-minute owner budget.
 The worker is not a durable background job service. Private repositories and
 remote pushes require separately provisioned access; no production credentials
@@ -104,3 +104,17 @@ when matching project files exist. Tests still determine whether code works.
 Weekly skill curator maintenance runs after two idle hours, sharing the owner
 runtime lock. It only archives eligible agent-created skills, retains reversible
 archives, leaves built-ins alone, and disables model-based consolidation.
+
+## Single conversation runtime
+
+All conversation turns use Hermes, including images, documents and voice notes.
+Hermes reads turn-scoped attachments with `analyzeAttachment` and can then continue
+with its coding tools in the same turn. Analysis does not execute tools itself.
+Supported images, audio, PDF and plain text are limited to 10 MiB each, at most
+two attachments and two analyses per turn. Unsupported inputs fail explicitly.
+Provider/model failover remains John's callback; there is no legacy agent fallback.
+
+`#agent new-session` also resets automatically supplied WhatsApp context without
+deleting history. Background jobs cannot send direct messages; their reports use
+the scheduler's notifier to the originating owner DM. VPS administration remains
+an explicitly configured owner-only remote tool, separate from sandbox terminal.

@@ -5,7 +5,7 @@
  * - guards.js: SSRF validation, anti-hallucination, intent classification
  * - cascade.js: Model tiers, cooldowns, Gemini API integration
  * - tools.js: 30+ function definitions and execution dispatcher
- * - engine.js: ReAct loop, mid-turn mailbox steering, multi-turn chat orchestrator
+ * - engine.js: Hermes orchestration, scoped attachment tools, mailbox steering, verified replies
  */
 
 export {

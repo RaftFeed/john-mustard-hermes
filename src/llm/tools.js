@@ -872,10 +872,11 @@ const PRIVATE_GROUP_TOOLS = new Set(["searchVault", "sendVaultFile", "requestFil
   "getPerson", "listPersons", "processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument", "ocrDocument",
   "addBacklog", "listBacklogs", "completeBacklog", "deleteBacklog", "listFeatureRequests", "deleteFeatureRequest", "listSkills", "loadSkill", "listSkillVersions"]);
 
-export function availableToolDeclarations({ chatId = "", senderNumber = "", userText = "" } = {}) {
+export function availableToolDeclarations({ chatId = "", senderNumber = "", userText = "", agentJobId = null } = {}) {
   const group = String(chatId).endsWith("@g.us");
   const ownerDm = !group && isOwner(chatId, senderNumber);
   return TOOLS[0].functionDeclarations.filter(tool => {
+    if (agentJobId && tool.name === "sendDirectMessage") return false;
     if (!ownerDm && (OWNER_DM_TOOLS.has(tool.name) || !CORE_FUNCTION_DECLARATIONS.some(t => t.name === tool.name))) return false;
     if (group && (PRIVATE_GROUP_TOOLS.has(tool.name) || (tool.name === "sendDirectMessage" && !isExplicitPrivateRequest(userText)))) return false;
     return true;
@@ -883,6 +884,9 @@ export function availableToolDeclarations({ chatId = "", senderNumber = "", user
 }
 
 export async function executeTool(name, args, { store, chatId, senderNumber = "", rotator = null, userText = "", preResolvedIndexes = false, searchEngine = "google", deadline, agentJobId = null }) {
+  if (agentJobId && name === "sendDirectMessage") {
+    return { toolResult: { error: "Pengiriman DM dari background job ditolak." }, formattedList: null };
+  }
   let toolResult = {};
   let formattedList = null;
   let stagedMedia = null;

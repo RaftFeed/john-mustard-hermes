@@ -31,7 +31,7 @@ import {
   AUDIO_CASCADE,
   SMART_CASCADE,
   FAST_CASCADE
-} from "../src/llm.js";
+} from "./helpers/hermes.js";
 import { formatOutboundMentions } from "../src/waha.js";
 import { executeTool } from "../src/llm/tools.js";
 import { Storage } from "../src/db.js";
@@ -91,7 +91,7 @@ test("LLM Guards: isVagueCommandWithoutTarget identifies vague commands needing 
 });
 
 test("LLM Engine: tool disambiguation steering guides model for event vs todo keywords", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const originalFetch = globalThis.fetch;
   let capturedPayloadEvent = null;
   let capturedPayloadTodo = null;
@@ -207,7 +207,7 @@ test("LLM Guards: isListRequest only fires on explicit to-do/event list requests
 });
 
 test("LLM Engine: group chat message prefixes active speaker identity", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const originalFetch = globalThis.fetch;
   let capturedPayload = null;
 
@@ -255,7 +255,7 @@ test("LLM Engine: group chat message prefixes active speaker identity", async ()
 });
 
 test("LLM Engine: group chat overrides Lord tone and includes anti-asumsi guardrails", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const originalFetch = globalThis.fetch;
   let capturedPayload = null;
 
@@ -533,14 +533,15 @@ test("LLM Tools: listReminders supports category 'acara' and 'pengingat'", async
   assert.ok(!resAll.formattedList.includes("Rekap harian"));
 });
 
-test("LLM Engine: addTodo short-circuits to a card-style confirmation", async () => {
-  const { processChat } = await import("../src/llm.js");
+test("LLM Engine: Hermes addTodo confirms one mutation with a card", async () => {
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let fetchCallCount = 0;
 
   globalThis.fetch = async () => {
     fetchCallCount++;
+    if (fetchCallCount > 1) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { role: "model", parts: [{ text: "Beres." }] } }] }) };
     return {
       ok: true,
       status: 200,
@@ -568,7 +569,8 @@ test("LLM Engine: addTodo short-circuits to a card-style confirmation", async ()
       senderNumber: "6285236467838"
     });
 
-    assert.strictEqual(fetchCallCount, 1, "Should short-circuit after turn 1 addTodo");
+    assert.strictEqual(fetchCallCount, 2, "Hermes proposes one tool action then provides a final response");
+    assert.strictEqual(store.getTodos("6285236467838").length, 1, "Finalization must not repeat addTodo");
     assert.ok(reply.includes("Udah dicatet ya"));
     assert.ok(reply.includes("*Cek broksum Stockbit*"));
     assert.ok(reply.includes("├── "));
@@ -579,14 +581,15 @@ test("LLM Engine: addTodo short-circuits to a card-style confirmation", async ()
   }
 });
 
-test("LLM Engine: addReminder short-circuits to a card-style confirmation", async () => {
-  const { processChat } = await import("../src/llm.js");
+test("LLM Engine: Hermes addReminder confirms one mutation with a card", async () => {
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let fetchCallCount = 0;
 
   globalThis.fetch = async () => {
     fetchCallCount++;
+    if (fetchCallCount > 1) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { role: "model", parts: [{ text: "Beres." }] } }] }) };
     return {
       ok: true,
       status: 200,
@@ -614,7 +617,8 @@ test("LLM Engine: addReminder short-circuits to a card-style confirmation", asyn
       senderNumber: "6285236467838"
     });
 
-    assert.strictEqual(fetchCallCount, 1, "Should short-circuit after turn 1 addReminder");
+    assert.strictEqual(fetchCallCount, 2, "Hermes proposes one tool action then provides a final response");
+    assert.strictEqual(store.getReminderIndexSnapshot("6285236467838").length, 1, "Finalization must not repeat addReminder");
     assert.ok(reply.includes("Udah dicatet ya"), "Salute header should be present");
     assert.ok(reply.includes("*Rapat Pleno*"), "Card title should be present");
     assert.ok(reply.includes("├── "), "Branch line should be present");
@@ -625,14 +629,15 @@ test("LLM Engine: addReminder short-circuits to a card-style confirmation", asyn
   }
 });
 
-test("LLM Engine: single-turn mutation short-circuits to avoid turn 2 delay", async () => {
-  const { processChat } = await import("../src/llm.js");
+test("LLM Engine: Hermes finalizes a single verified mutation without replay", async () => {
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let fetchCallCount = 0;
 
   globalThis.fetch = async (url, opts) => {
     fetchCallCount++;
+    if (fetchCallCount > 1) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { role: "model", parts: [{ text: "Beres." }] } }] }) };
     return {
       ok: true,
       status: 200,
@@ -662,7 +667,8 @@ test("LLM Engine: single-turn mutation short-circuits to avoid turn 2 delay", as
       senderNumber: "user1"
     });
 
-    assert.strictEqual(fetchCallCount, 1, "Should short-circuit after turn 1 mutation");
+    assert.strictEqual(fetchCallCount, 2, "Hermes proposes one deletion then provides a final response");
+    assert.strictEqual(store.getReminderIndexSnapshot("user1").length, 0, "Deleted item must remain deleted");
     assert.ok(reply.includes("Beres"), "Reply should confirm mutation immediately");
   } finally {
     globalThis.fetch = originalFetch;
@@ -670,7 +676,7 @@ test("LLM Engine: single-turn mutation short-circuits to avoid turn 2 delay", as
 });
 
 test("LLM Engine: mutation reply omits the full remaining list when not requested", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
 
@@ -706,7 +712,7 @@ test("LLM Engine: mutation reply omits the full remaining list when not requeste
 });
 
 test("LLM Engine: does not append the full event list when the user did not ask for it", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let call = 0;
@@ -752,7 +758,7 @@ test("LLM Engine: does not append the full event list when the user did not ask 
 });
 
 test("LLM Engine: appends the full to-do list when the user explicitly asks for it", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let call = 0;
@@ -822,7 +828,7 @@ test("Storage: visual numbers follow the last displayed list (routine tasks hidd
 });
 
 test("LLM Engine: batch '1-4 done' marks the first four tasks, not alternate ones", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
 
@@ -881,7 +887,7 @@ test("LLM Tools: uncompleteTodo reverts a finished task by number and by name", 
 });
 
 test("LLM Engine: uncompleteTodo resolves against the completed list", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
 
@@ -911,7 +917,7 @@ test("LLM Engine: uncompleteTodo resolves against the completed list", async () 
 });
 
 test("LLM Engine: injects quoted message context anchor when user replies to bot or contact", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let capturedPayload = null;
@@ -964,7 +970,7 @@ test("LLM Engine: injects quoted message context anchor when user replies to bot
 });
 
 test("LLM Engine: reply to a task deadline reminder binds the action to that todo", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let capturedPayload = null;
@@ -1005,7 +1011,7 @@ test("LLM Engine: reply to a task deadline reminder binds the action to that tod
 
 test("WAHA & LLM: parseIncoming and processChat resolve WhatsApp LID & pushName to Mami", async () => {
   const { parseIncoming, extractQuotedInfo, formatSenderDisplay } = await import("../src/waha.js");
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
 
   const store = new Storage(":memory:");
@@ -1252,6 +1258,7 @@ test("LLM Engine: Tool guard blocks updateReminder if user said 'ingetin lagi' o
     const body = JSON.parse(opts.body);
     const lastContent = body.contents[body.contents.length - 1];
     capturedToolResult = lastContent.parts?.find((p) => p.functionResponse)?.functionResponse?.response?.result;
+    if (typeof capturedToolResult === "string") capturedToolResult = JSON.parse(capturedToolResult);
 
     return {
       ok: true,
@@ -1303,54 +1310,46 @@ test("LLM Cascade: selectModelCascade routes audio to AUDIO_CASCADE and media to
   assert.strictEqual(defaultCascade, FAST_CASCADE);
 });
 
-test("LLM Engine: audio input injects Indonesian voice note instructions and cleans mimetype", async () => {
+test("LLM Engine: audio tool preserves Indonesian instructions and cleans mimetype", async () => {
   const store = new Storage(":memory:");
   const originalFetch = globalThis.fetch;
   let capturedPayload = null;
-
-  globalThis.fetch = async (url, opts) => {
-    if (opts?.body) {
-      capturedPayload = JSON.parse(opts.body);
+  let analysisPayload = null;
+  let modelCalls = 0;
+  globalThis.fetch = async (_url, opts) => {
+    const payload = JSON.parse(opts.body);
+    const inline = payload.contents?.flatMap(c => c.parts || []).find(p => p.inlineData);
+    if (inline) {
+      analysisPayload = payload;
+      return {ok: true, status: 200, json: async () => ({candidates: [{content: {role: "model", parts: [{text: "Halo John."}]}}]})};
     }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        candidates: [{ content: { parts: [{ text: "Mendengar VN: undur acara. Sip Lord, udah diundur ya." }] } }]
-      })
-    };
+    capturedPayload = payload;
+    modelCalls++;
+    if (modelCalls === 1) {
+      const text = payload.contents.flatMap(c => c.parts || []).map(p => p.text || "").join("\n");
+      const descriptor = /"id":"([^"]+)"/.exec(text);
+      assert.ok(descriptor, "Hermes must receive an attachment descriptor");
+      return {ok: true, status: 200, json: async () => ({candidates: [{content: {role: "model", parts: [{functionCall: {name: "analyzeAttachment", args: {attachmentId: descriptor[1]}}}]}}]})};
+    }
+    return {ok: true, status: 200, json: async () => ({candidates: [{content: {role: "model", parts: [{text: "Mendengar VN: halo John."}]}}]})};
   };
-
   try {
-    const mockRotator = { execute: async (fn) => fn("test-key") };
-    await processChat(mockRotator, "", {
-      store,
-      chatId: "6285236467838",
-      senderNumber: "6285236467838",
-      audio: {
-        buffer: Buffer.from("fake-audio"),
-        mimetype: "audio/ogg; codecs=opus",
-        filename: "audio.ogg"
-      }
+    const reply = await processChat({execute: async fn => fn("test-key")}, "", {
+      store, chatId: "6285236467838", senderNumber: "6285236467838",
+      audio: {buffer: Buffer.from("fake-audio"), mimetype: "audio/ogg; codecs=opus", filename: "audio.ogg"}
     });
-
-    assert.ok(capturedPayload, "Payload must be sent to LLM");
-    const userContent = capturedPayload.contents.find((c) => c.role === "user");
-    assert.ok(userContent, "Must have user content");
-
-    // Verify inlineData clean mimetype (codecs stripped)
-    const inlineData = userContent.parts.find((p) => p.inlineData);
-    assert.ok(inlineData, "Must have inlineData");
-    assert.strictEqual(inlineData.inlineData.mimeType, "audio/ogg");
-
-    // Verify Indonesian audio prompt injection
-    const textPart = userContent.parts.find((p) => p.text?.includes("[INSTRUKSI AUDIO/PESAN SUARA]"));
-    assert.ok(textPart, "Must have audio instructions");
-    assert.ok(textPart.text.includes("Bahasa Indonesia"));
-    assert.ok(textPart.text.includes("Mendengar VN:"));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+    assert.ok(capturedPayload, "Hermes provider must be called");
+    assert.ok(analysisPayload, "Audio must be analyzed by a tool");
+    const parts = analysisPayload.contents.flatMap(c => c.parts || []);
+    assert.equal(parts.find(p => p.inlineData).inlineData.mimeType, "audio/ogg");
+    const instructions = JSON.stringify(analysisPayload);
+    assert.match(instructions, /Bahasa Indonesia/);
+    assert.match(instructions, /tidak jelas/);
+    assert.equal(analysisPayload.toolConfig.functionCallingConfig.mode, "NONE");
+    assert.ok(!analysisPayload.tools?.length, "Transcription must not execute tools");
+    assert.equal(modelCalls, 2, "Hermes stays active before and after audio analysis");
+    assert.match(reply, /Mendengar VN/);
+  } finally { globalThis.fetch = originalFetch; store.db.close(); }
 });
 
 test("LLM Tools: 2-step deletion flow buffers pending deletion draft and executes upon confirmation", async () => {
@@ -1581,7 +1580,7 @@ test("LLM Tools: listVaultFiles, deleteVaultFile with visual index, updateVaultF
 });
 
 test("LLM Engine: daily digest preserves both reminders list and to-do list", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let call = 0;
@@ -1696,8 +1695,10 @@ test("LLM Engine: multi-mutation (update + delete) formats card and deletion lin
 
   const mockRotator = { execute: async (fn) => fn("test-key") };
 
-  // Mock Gemini returning updateTodo (1) and deleteTodo (3) in turn 1
+  // Hermes proposes the batch once and then finalizes from its verified result.
+  let providerCalls = 0;
   globalThis.fetch = async () => {
+    if (++providerCalls > 1) return {ok: true, status: 200, json: async () => ({candidates: [{content: {role: "model", parts: [{text: "Beres."}]}}]})};
     return {
       ok: true,
       status: 200,
@@ -1721,6 +1722,8 @@ test("LLM Engine: multi-mutation (update + delete) formats card and deletion lin
       senderNumber: chatId
     });
 
+    assert.equal(providerCalls, 2, "Batch executes once before Hermes finalizes");
+    assert.equal(store.getTodoById(t3), undefined, "Deleted row must not be recreated or replayed");
     assert.ok(reply.includes("Beres, Lord!"), "Must contain Lord salute");
     assert.ok(reply.includes("Tugas Presentasi"), "Must contain updated task card");
     assert.ok(reply.includes("🗑️ Tugas #"), "Must contain deletion line");
@@ -1927,7 +1930,7 @@ test("LLM Tools: searchAndSendImage tool execution and intent detection", async 
 });
 
 test("LLM Engine: searchAndSendImage merges reply text into single photo message caption", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const store = new Storage(":memory:");
   const chatId = "6285236467838";
@@ -2015,7 +2018,7 @@ test("LLM Engine: searchAndSendImage merges reply text into single photo message
 });
 
 test("LLM Engine: filters leaked thinking and prevents unrequested vault/list dumps", async () => {
-  const { isInternalThoughtText, stripThoughtBlocks, processChat } = await import("../src/llm.js");
+  const { isInternalThoughtText, stripThoughtBlocks, processChat } = await import("./helpers/hermes.js");
   const { Storage, formatVaultList } = await import("../src/db.js");
 
   // 1. Expanded thought checks
@@ -2091,7 +2094,7 @@ Mau convert file yang mana nih ke PDF?`;
 });
 
 test("LLM Engine: prioritizes current user turn and does not merge unreplied user history", async () => {
-  const { processChat } = await import("../src/llm.js");
+  const { processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
   const originalFetch = globalThis.fetch;
   let capturedPayload = null;
@@ -2145,7 +2148,7 @@ test("LLM Engine: prioritizes current user turn and does not merge unreplied use
 });
 
 test("LLM Engine: filters leaked meta developer monologue and uses clean fallback", async () => {
-  const { isInternalThoughtText, stripThoughtBlocks, processChat } = await import("../src/llm.js");
+  const { isInternalThoughtText, stripThoughtBlocks, processChat } = await import("./helpers/hermes.js");
   const { Storage } = await import("../src/db.js");
 
   const leakedMonologue = `Here's the summary, assuming I'm an expert developer reviewing some code:

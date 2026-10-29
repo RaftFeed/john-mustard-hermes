@@ -10,7 +10,7 @@ import { executeFastCommand, parseFastCommand } from '../src/commands.js';
 import { ChatQueue } from '../src/queue.js';
 import { ingestVaultFile } from '../src/vault.js';
 import { runHermesChat } from '../src/llm/hermes-chat.js';
-import { processChat } from '../src/llm.js';
+import { processChat } from './helpers/hermes.js';
 
 const alice = '6281111222233', bob = '6284444555566';
 const groupA = '120363011111111@g.us', groupB = '120363022222222@g.us';

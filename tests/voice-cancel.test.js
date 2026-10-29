@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateContent} from '../src/llm/cascade.js';
-import {processChat} from '../src/llm/engine.js';
+import {processChat} from './helpers/hermes.js';
 import {Storage} from '../src/db.js';
 test('canceled voice model requests never dispatch or retry',async()=>{
  const ctl=new AbortController();ctl.abort();let calls=0;

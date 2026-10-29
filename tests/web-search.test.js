@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { searchInternet, parseSearchPage } from '../src/web-search.js';
 import { executeTool } from '../src/llm/tools.js';
-import { processChat } from '../src/llm/engine.js';
+import { processChat } from './helpers/hermes.js';
 import { clearModelCooldowns } from '../src/llm/cascade.js';
 import { parseSkillFromMarkdown } from '../src/skills_sync.js';
 

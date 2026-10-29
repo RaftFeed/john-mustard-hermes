@@ -7,7 +7,7 @@ import dns from "node:dns/promises";
 import { createServer } from "../src/server.js";
 import { Storage } from "../src/db.js";
 import { activePrompt, externalMcpForTurn } from "../src/dashboard/config.js";
-import { processChat } from "../src/llm/engine.js";
+import { processChat } from "./helpers/hermes.js";
 import { proposeSkill, syncDiskToDb } from "../src/skills_sync.js";
 
 async function setup(t) {
@@ -154,12 +154,15 @@ test('Dashboard MCP: reserved names/private URLs rejected; secret references rea
   assert.equal((await x.request('mcp',{method:'PUT',body:{expected:current.revision,servers:[]}})).status,409);
 });
 
-test('Dashboard monitoring records actual chat turns; engine override takes effect and secrets stay redacted',async t=>{
+test('Dashboard monitoring records actual chat turns; Hermes is the only runtime and secrets stay redacted',async t=>{
   const x=await setup(t);await x.login();
   x.store.setSetting('dashboard.prompt.active','Dashboard persona');
   const reply=await processChat({execute:async()=>({candidates:[{content:{role:'model',parts:[{text:'A test response'}]}}]})},'What is a task?',{store:x.store,chatId:'100@g.us',cascade:['dashboard-test-model']});
   assert.equal(reply,'A test response');
   const activity=(await x.request('activity')).body;assert.equal(activity.runs.length,1);assert.equal(activity.runs[0].chat_id,'100@g.us');
-  assert.equal((await x.request('runtime',{method:'PUT',body:{engine:'legacy'}})).status,200);
+  assert.equal((await x.request('runtime',{method:'PUT',body:{engine:'legacy'}})).status,400);
+  x.store.setSetting('dashboard.engine','legacy');
+  assert.equal((await x.request('runtime')).body.engine,'hermes');
+  assert.equal((await x.request('runtime',{method:'PUT',body:{engine:'hermes'}})).status,400, 'Missing bridge configuration must be rejected');
   assert.equal((await x.request('runtime',{method:'PUT',body:{engine:'not-an-engine'}})).status,400);
 });

@@ -64,7 +64,7 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
     if (method === "GET") {
       if (resource === "overview") {
         const count = sql => db.prepare(sql).get().n;
-        return { engine: store.getSetting("dashboard.engine", process.env.CHAT_ENGINE || "legacy"), uptime: process.uptime(), memory: process.memoryUsage().rss,
+        return { engine: "hermes", uptime: process.uptime(), memory: process.memoryUsage().rss,
           active: activeRuns(), pending: count("SELECT count(*) n FROM todos WHERE done=0 AND deleted_at IS NULL"),
           reminders: count("SELECT count(*) n FROM reminders WHERE status='pending' AND deleted_at IS NULL"),
           errors: count("SELECT count(*) n FROM dashboard_runs WHERE status='error' AND started_at > strftime('%s','now')*1000-86400000"),
@@ -116,7 +116,7 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
       if (resource === "activity") return { active: activeRuns(), runs: db.prepare("SELECT * FROM dashboard_runs WHERE (?='' OR chat_id=? OR chat_id=?) ORDER BY started_at DESC LIMIT 200").all(params.get("scope") || "", params.get("scope") || "", (params.get("scope") || "")+"@c.us"),
         legacy: db.prepare("SELECT id,timestamp,prompt,tools_used,status,error_msg FROM usage_logs ORDER BY id DESC LIMIT 100").all().map(r => ({ ...r, prompt: redactSecrets(r.prompt).slice(0,500), error_msg: redactSecrets(r.error_msg || "").slice(0,300) })),
         audit: db.prepare("SELECT * FROM dashboard_audit ORDER BY id DESC LIMIT 100").all() };
-      if (resource === "runtime") return { engine: store.getSetting("dashboard.engine", process.env.CHAT_ENGINE || "legacy"), hermesConfigured: Boolean(process.env.HERMES_CHAT_URL && process.env.HERMES_CHAT_KEY), node: process.version, uptime: process.uptime(), memory: process.memoryUsage().rss, selfUpdate: process.env.ENABLE_SELF_UPDATE === "true", journal: db.prepare("PRAGMA journal_mode").get().journal_mode };
+      if (resource === "runtime") return { engine: "hermes", hermesConfigured: Boolean(process.env.HERMES_CHAT_URL && process.env.HERMES_CHAT_KEY), node: process.version, uptime: process.uptime(), memory: process.memoryUsage().rss, selfUpdate: process.env.ENABLE_SELF_UPDATE === "true", journal: db.prepare("PRAGMA journal_mode").get().journal_mode };
       throw new DashboardError("Resource tidak ditemukan.", 404);
     }
     if (resource === "logbooks") throw new DashboardError("Logbook di dashboard hanya dapat dibaca.", 405);
@@ -255,7 +255,7 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
       return {ok:true};
     }
     if(resource==="runtime") {
-      if(!["legacy","hermes"].includes(body.engine))throw new DashboardError("Engine tidak valid.");
+      if(body.engine !== "hermes")throw new DashboardError("John hanya menggunakan runtime Hermes.");
       if(body.engine==="hermes" && !(process.env.HERMES_CHAT_URL && process.env.HERMES_CHAT_KEY))throw new DashboardError("Bridge Hermes belum dikonfigurasi.");
       setSetting("dashboard.engine",body.engine);audit("engine.changed",body.engine);return {ok:true};
     }

@@ -4,7 +4,7 @@ import { Storage, OWNER_PHONE } from "../src/db.js";
 import { logbookStatus } from "../src/logbook.js";
 import { parseFastCommand, executeFastCommand } from "../src/commands.js";
 import { executeTool } from "../src/llm/tools.js";
-import { processChat } from "../src/llm.js";
+import { processChat } from "./helpers/hermes.js";
 
 test("Reply style: logbook status uses WIB date/time with no unsolicited usage footer", t => {
   const store = new Storage(":memory:");

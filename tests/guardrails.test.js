@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert";
 import { isPromptInjection, redactSecrets } from "../src/llm/guards.js";
 import { RateLimiter } from "../src/queue.js";
-import { processChat } from "../src/llm.js";
+import { processChat } from "./helpers/hermes.js";
 
 test("Guardrail 1: isPromptInjection detects jailbreak and system overrides", () => {
   // English injection patterns

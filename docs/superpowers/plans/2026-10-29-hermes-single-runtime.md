@@ -334,3 +334,21 @@ description: Gunakan tools John untuk tugas, pengingat, catatan, logbook, lampir
 - Pilihan pelaksanaan setelah review pengguna: inline dengan executing-plans,
   atau subagent per task dengan subagent-driven-development. Tidak membuat
   chat/worktree baru tanpa kebutuhan atau permintaan pengguna.
+
+
+## Catatan pelaksanaan 29 Oktober 2026
+
+- Tasks 1–7 diimplementasikan memakai subagent dengan review silang; verifikasi final dan cutover CI/CD dilakukan root.
+- Test fixtures processChat juga dimigrasikan di cascade, group isolation, guardrails,
+  progress, reply style, security boundaries dan voice cancellation; assertion efek
+  serta otorisasi dipertahankan. Kontrak pure mutation kini dua provider calls dengan
+  side effect tepat sekali; format kartu lama tetap disajikan deterministik.
+- Review menemukan dan memperbaiki regex base64 yang stack overflow untuk input
+  valid besar, budget media yang terpisah dari budget agent, serta caption ambigu
+  yang semula memblokir akses analisis. Caption ambigu hanya mendapat tool analisis.
+- Laporan remote disajikan dari hasil tool, bukan parafrasa model yang bisa mengklaim
+  aksi lain. Kata coding/koding tidak lagi memaksa steering addTodo.
+- Smoke lokal actual pinned AIAgent: teks dan media melalui provider/MCP callbacks
+  lulus dengan model double; media dilanjutkan satu mutasi tanpa replay.
+- Shell validation lulus lokal. Compose validation lulus di VPS; Docker daemon lokal
+  tidak tersedia. Kualitas model nyata dan WhatsApp live bukan klaim smoke fixture.

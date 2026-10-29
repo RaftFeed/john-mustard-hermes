@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { Storage } from "../src/db.js";
 import { parseFastCommand, executeFastCommand } from "../src/commands.js";
 import { executeTool } from "../src/llm/tools.js";
-import { processChat } from "../src/llm.js";
+import { processChat } from "./helpers/hermes.js";
 
 test("Group Isolation: To-Do list is strictly isolated per group without leaking DM todos", () => {
   const store = new Storage(":memory:");

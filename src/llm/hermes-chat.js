@@ -5,9 +5,12 @@ export const NATIVE_TOOL_NAMES = new Set(["terminal", "process_manage", "read_fi
 export function nativeToolsEnabled(ownerDm) { return ownerDm && process.env.HERMES_NATIVE_TOOLS_ENABLED === "true"; }
 
 export function chatEngine(store) {
-  const engine = store?.getSetting?.("dashboard.engine", "") || process.env.CHAT_ENGINE || "legacy";
-  if (!["legacy", "hermes"].includes(engine)) throw new Error("CHAT_ENGINE must be legacy or hermes");
-  return engine;
+  const configured = store?.getSetting?.("dashboard.engine", "") || process.env.CHAT_ENGINE;
+  if (configured && configured !== "hermes" && store?.setSetting) {
+    store.setSetting("dashboard.engine", "hermes");
+    console.warn("[Hermes] Previous engine setting normalized to Hermes.");
+  }
+  return "hermes";
 }
 
 export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline, store, onExternalTool, ownerDm = false, declarations = null, sessionKey = null, signal = null }) {

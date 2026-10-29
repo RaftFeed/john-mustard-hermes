@@ -32,7 +32,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ## 4. ReAct Loop & Multi-Key Cascade
 - File: `src/llm.js`, `src/rotator.js`, `src/llm/*`
-- Alur: Loop ReAct dengan Gemini API, rotasi multi-key round-robin jika kena rate-limit (429/503), anti-hallucination guardrail.
+- Alur: Hermes agent loop melalui provider callback John, rotasi multi-key round-robin jika kena rate-limit (429/503), anti-hallucination guardrail.
 - Kontrak Tabu:
   - Dilarang simpan API key hardcoded.
   - Output mutasi state (tugas/jadwal) wajib diverifikasi guardrail sebelum konfirmasi ke user.
@@ -96,7 +96,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - Dirty tracked files and non-fast-forward updates fail closed. All selected images build before containers switch; health or native smoke failure restores previous code and exact prior container images. SQLite migrations remain defensive; runtime state is never rolled back.
 
 ## 12. Tool availability and turn recovery
-- Legacy and Hermes receive tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.
+- Hermes receives tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.
 - Optional logbook metadata is omitted when unknown; provider enums never contain an empty string.
 - Gemini search uses built-in Google Search through the existing gateway and key rotation. Other models use independent DuckDuckGo web search; Google failures can fall back to the independent route. Search results retain source URLs and empty results never become invented answers.
 - `skills/internet-search/SKILL.md` guides non-Gemini research through `searchWeb` with `engine: web`, then `readUrl` for primary-source verification. Both tools remain available in groups without loading owner skills.
@@ -114,3 +114,11 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - Owner DM can start tasks, bounded multi-turn goals and cron jobs in WIB through manageAgentJobs or deterministic #agent commands. Job/session state persists in SQLite; worker restarts use expiring leases and inspect prior effects before continuing.
 - Paused/cancelled jobs never auto-resume. Uncertain failures require attention; capacity failures retry. One background job at a time; no recursive job creation or recipient override.
 - Advanced tools execute entirely in the unprivileged workspace, including browser Python. Checkpoints use native safe restore, language servers remain sandbox executables, and weekly curator archives only eligible agent skills without LLM consolidation.
+
+
+## 15. Single Hermes conversation runtime
+- Text, image/document and voice-note turns use Hermes. Attachment analysis is a scoped MCP tool with model tool calling disabled, never a second reasoning engine.
+- Attachment IDs exist only within their turn. Maximum two attachments, 10 MiB each, two analysis calls and 12000 result characters; no raw media in bridge history or telemetry.
+- Background jobs cannot discover or execute direct messaging. New owner sessions exclude earlier automatically injected chat history while retaining stored/searchable sessions.
+- Runtime settings normalize prior engine selections to Hermes; unavailable bridge configuration fails explicitly. Dashboard has no Legacy selector.
+- Native tools remain owner-DM only. Verified server reports do not count as proof of personal-data mutations. Fast commands, model/key failover and SQLite ownership stay authoritative.

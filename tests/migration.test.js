@@ -10,6 +10,7 @@ import { processChat } from "../src/llm/engine.js";
 import { chatFailureMessage, clearModelCooldowns } from "../src/llm/cascade.js";
 import { buildSelfUpdatePrompt, selfUpdateTarget, executeFastCommand } from "../src/extensions/hermes.js";
 import { availableToolDeclarations } from "../src/llm/tools.js";
+import { manageAgentJobs } from "../src/agent-jobs.js";
 
 async function listen(t, server) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -106,6 +107,33 @@ async function bridgeSetup(t, action) {
   env(t, { CHAT_ENGINE: "hermes", HERMES_CHAT_URL: bridge, HERMES_CHAT_KEY: "bridge-test-key", JOHN_CALLBACK_URL: callback });
   return { store, callback };
 }
+
+test("Migration engine: new-session excludes old automatic history and background jobs exclude foreground context", async t => {
+  const seen = [];
+  const setup = await bridgeSetup(t, async payload => {
+    seen.push(payload);
+    if (seen.length === 2) {
+      const response = await fetch(`${payload.callback_url}/mcp`, {method: "POST",
+        headers: {"Content-Type": "application/json", Authorization: `Bearer ${payload.turn_token}`},
+        body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/list"})});
+      const body = await response.json();
+      assert.equal(body.result.tools.some(tool => tool.name === "sendDirectMessage"), false);
+    }
+    return {completed: true, final_response: "Context checked"};
+  });
+  const ctx = {chatId: `${OWNER_PHONE}@c.us`, senderNumber: OWNER_PHONE};
+  setup.store.saveChatMessage(ctx.chatId, "user", "OLD_CONTEXT_MARKER");
+  setup.store.saveChatMessage(ctx.chatId, "model", "Old response");
+  manageAgentJobs(setup.store, {action: "new-session"}, ctx);
+  setup.store.saveChatMessage(ctx.chatId, "user", "NEW_CONTEXT_MARKER");
+  setup.store.saveChatMessage(ctx.chatId, "model", "New response");
+  await processChat({}, "Inspect this request", {store: setup.store, ...ctx, cascade: ["mock"]});
+  assert.doesNotMatch(JSON.stringify(seen[0].messages), /OLD_CONTEXT_MARKER/);
+  assert.match(JSON.stringify(seen[0].messages), /NEW_CONTEXT_MARKER/);
+  await processChat({}, "BACKGROUND_REQUEST_MARKER", {store: setup.store, ...ctx, agentJobId: "job-test", cascade: ["mock"]});
+  assert.doesNotMatch(JSON.stringify(seen[1].messages), /OLD_CONTEXT_MARKER|NEW_CONTEXT_MARKER/);
+  assert.match(JSON.stringify(seen[1].messages), /BACKGROUND_REQUEST_MARKER/);
+});
 
 test("Migration engine: Hermes uses the composed John persona and provider cascade, then existing tools and formatter", async t => {
   let seenPrompt, token, callback;
@@ -250,15 +278,29 @@ test("Migration engine: ambiguous request denies mutations; incomplete turns war
   });
 });
 
-test("Migration engine: audio selects the legacy path before contacting Hermes", async t => {
-  env(t, { CHAT_ENGINE: "hermes", HERMES_CHAT_URL: "http://127.0.0.1:1" });
-  let calls = 0;
-  const reply = await processChat({ execute: async () => {
-    calls++;
-    return { candidates: [{ content: { role: "model", parts: [{ text: "Mendengar VN: halo." }] } }] };
-  } }, "audio", { chatId: "100@g.us", audio: { buffer: Buffer.from("test"), mimetype: "audio/ogg" }, cascade: ["migration-audio"] });
+test("Migration engine: audio remains on Hermes and analysis is an authenticated tool", async t => {
+  let analysisCalls = 0;
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async (url, options) => String(url).includes("/v1beta/models/")
+    ? Response.json({candidates: [{content: {role: "model", parts: [{text: "Halo."}]}}]})
+    : originalFetch(url, options);
+  const setup = await bridgeSetup(t, async payload => {
+    // Parse the actual metadata text, rather than relying on escaped JSON serialization.
+    const text = payload.messages.map(m => m.content).join("\n");
+    const id = /"id":"([^"]+)"/.exec(text)?.[1];
+    assert.ok(id, "Hermes receives attachment metadata");
+    const result = resultOf(await rpc(payload.callback_url, payload.turn_token, "analyzeAttachment", {attachmentId: id}));
+    assert.equal(result.success, true);
+    assert.match(result.text, /Halo/);
+    return {completed: true, final_response: "Mendengar VN: halo."};
+  });
+  const reply = await processChat({execute: async fn => {
+    analysisCalls++;
+    return fn("test-only");
+  }}, "audio", {store: setup.store, chatId: "100@g.us", audio: {buffer: Buffer.from("test"), mimetype: "audio/ogg"}, cascade: ["migration-audio"]});
   assert.match(reply, /Mendengar VN/);
-  assert.equal(calls, 1);
+  assert.equal(analysisCalls, 1, "Only the requested media analysis uses a provider call");
 });
 
 test("Migration deploy: defaults are disabled, targets are validated, branch is configurable", async t => {

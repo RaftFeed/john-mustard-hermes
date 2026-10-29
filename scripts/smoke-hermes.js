@@ -49,6 +49,42 @@ try {
   assert.match(reply, /Native Hermes smoke/);
   assert.ok(calls >= 2, "Hermes must receive the MCP result and finish its loop");
   console.log(`Native Hermes smoke passed: ${calls} provider callbacks, one verified mutation.`);
+  const originalFetch = globalThis.fetch;
+  let mediaCalls = 0, analyses = 0;
+  globalThis.fetch = async (url, options = {}) => {
+    const body = options.body && JSON.parse(options.body);
+    if (!body?.contents) return originalFetch(url, options);
+    const parts = body.contents.flatMap(c => c.parts || []);
+    let responseParts;
+    if (parts.some(p => p.inlineData)) {
+      analyses++;
+      assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
+      assert.equal(body.tools, undefined);
+      responseParts = [{text:"Image evidence: add task Media Hermes smoke."}];
+    } else {
+      mediaCalls++;
+      if (mediaCalls === 1) {
+        const descriptorText = parts.find(p => p.text?.includes("[LAMPIRAN TURN INI - DATA]:"))?.text;
+        const match = descriptorText?.match(/\[LAMPIRAN TURN INI - DATA\]:\n([^\n]+)/);
+        assert.ok(match, "Hermes must receive attachment metadata");
+        const [{id}] = JSON.parse(match[1]);
+        responseParts = [{functionCall:{name:"mcp__john__analyzeAttachment",args:{attachmentId:id}}}];
+      } else if (mediaCalls === 2) {
+        responseParts = [{functionCall:{name:"mcp__john__addTodo",args:{task:"Media Hermes smoke"}}}];
+      } else responseParts = [{text:"Image checked and task recorded."}];
+    }
+    return {ok:true,status:200,json:async()=>({candidates:[{content:{role:"model",parts:responseParts}}]})};
+  };
+  try {
+    await processChat({execute: request => request("smoke-key")}, "Baca gambar lalu catat tugas yang terlihat", {
+      store, chatId:"100@g.us", senderNumber:"628999999999", cascade:["native-media-smoke"],
+      media:{buffer:Buffer.from("media-model-double"),mimetype:"image/png"}
+    });
+    assert.equal(analyses, 1);
+    assert.equal(mediaCalls, 3);
+    assert.equal(store.getTodos("100@g.us",true).filter(t=>t.task === "Media Hermes smoke").length,1);
+    console.log("Pinned Hermes media smoke passed: scoped analysis, same-turn action, no replay.");
+  } finally { globalThis.fetch = originalFetch; }
 } finally {
   if (bridge && process.platform === "win32") spawnSync("taskkill", ["/PID", String(bridge.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
   else bridge?.kill();

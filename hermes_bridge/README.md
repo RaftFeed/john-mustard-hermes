@@ -1,63 +1,47 @@
 # Hermes conversation bridge
 
-This is separate from the existing VPS administration endpoint (`HERMES_API_URL`).
-It runs pinned upstream Hermes in a fresh Python process for each text turn.
-John prepares the exact existing prompt and history, authorizes MCP tools, executes
-the existing tool guardrails, formats the reply, and keeps its database and scheduler.
+Hermes is the only conversation runtime for John. Node prepares scoped context,
+serves tools through authenticated MCP, formats verified results and retains the
+existing database, scheduler and WhatsApp transport. Model selection, API-key
+rotation and provider fallback remain in John's callback; workers receive only
+a short-lived turn bearer, never provider keys.
 
-The worker receives only a short-lived turn bearer. It calls John's private MCP
-and provider callbacks; real provider keys and model failover stay in John's
-`KeyRotator` and cascade. External MCP servers explicitly configured by the owner are also passed to the worker, with their tool allowlist and temporary config. No Hermes built-in shell, browser, cron, or memory toolset
-is enabled. New capabilities should be explicitly added after parity testing.
+## Tools and media
 
-Personality comes from the existing prompt loader and its active-speaker, custom
-tone, group, skills, whitelist, and quoted-message context. A second SOUL.md is
-intentionally not maintained: the worker disables loading host identity and memory
-and receives John's composed prompt for each turn.
+Text, images, documents and voice notes use the same conversation bridge.
+`analyzeAttachment` reads a registered turn attachment through a tools-disabled
+model request, returning untrusted observations/transcription to Hermes. Raw media
+stays in the Node turn closure, not the bridge prompt, session database or logs.
+Attachment IDs cannot be used across turns and expire at completion. Supported
+images/audio/PDF/text are limited to two inputs of 10 MiB each, two analyses per
+turn, 2000 question characters and 12000 output characters.
 
-## Isolated Docker pilot
+Basic owner-native mode enables isolated SSH terminal, files, planning and skills.
+Advanced owner mode runs the pinned agent inside the unprivileged workspace with
+browser, persistent sessions/project memory and bounded delegation. Groups and
+non-owner DMs do not receive these capabilities. See ../AGENTIC.md for setup.
 
-1. Create a new `.env` from `.env.example` in this checkout and fill fresh test
-   credentials. Generate `HERMES_CHAT_KEY` with
-   `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-2. Use a separate test WhatsApp account and fresh data directories. Do not copy the
-   original `.env`, WAHA sessions, data, or vault. The Compose project is
-   `john-mustard-hermes`, with local host ports 3100 (WAHA), 4600 (John),
-   21128 (9Router), and 8742 (optional administration tunnel).
-3. With `CHAT_ENGINE=legacy`, run `docker compose --profile hermes up -d --build`.
-   The bridge has no published host port. Check its logs for startup errors and
-   verify the ordinary legacy flow before changing the engine.
-4. Set `CHAT_ENGINE=hermes`, recreate the bot, and test text conversations. Audio,
-   stickers/images, and documents deliberately select the existing legacy engine
-   before any request starts. They are not yet migrated.
-5. To roll back text reasoning, select Legacy in the dashboard; if no dashboard override has been set, set `CHAT_ENGINE=legacy` and recreate only the bot.
-   Do not replay a turn whose mutation status is uncertain.
+The administration endpoint `HERMES_API_URL` is a separate owner-only tool backend,
+not a chat engine selection. It does not grant the native workspace host access.
+Personal tasks, reminders, notes and logbook remain authoritative in John SQLite.
 
-MCP supports stateless JSON responses at `/mcp` and the existing SSE endpoints.
-Only discovery is public; execution requires an active bearer created by John's
-chat handler. Tokens expire at the turn deadline and are revoked on completion.
-They cannot be used with another SSE session. Calls within a turn are serialized.
+## Configuration and recovery
 
-## Validation limits
+Configure `HERMES_CHAT_URL`, `HERMES_CHAT_KEY` and `JOHN_CALLBACK_URL` privately.
+Missing bridge configuration fails explicitly. Old engine settings are normalized
+to Hermes; dashboard shows one runtime and configuration status, not a health claim.
+Rollback uses the previous verified code/image through normal CI/CD. Do not replay
+a turn whose effects are uncertain. There is no automatic legacy engine fallback.
 
-The source interface is pinned in `migration/hermes-runtime.json`. The native
-Windows smoke test passed using Python 3.14.8 and actual AIAgent: two provider
-callbacks, one MCP mutation, and a final response. Only the model was replaced by
-a double; no WhatsApp account was connected. Provider callbacks support both JSON
-and buffered SSE responses, as requested by native Hermes.
+MCP execution requires an active turn bearer with caller-scoped declarations.
+Tokens expire at the deadline, are revoked at completion and cannot cross SSE
+sessions. Calls within a turn are serialized. Background jobs cannot send DMs;
+reports go through John's notifier to the originating owner.
 
-To rerun after installing pinned Hermes with `pip install -e '.[mcp]'` in a
-separate Python 3.14 environment, run:
+## Verification
 
-```powershell
-node scripts/smoke-hermes.js .runtime/venv/Scripts/python.exe
-```
-
-The live container smoke test is pending until Docker is available. Actual model
-behavior and WhatsApp parity still need an isolated test account. Do not cut over
-production until those tests and the scenarios in MIGRATION.md pass.
-
-The worker has a fresh session each turn; John supplies existing chat history.
-Mailbox messages are returned as steering with the next tool result, or remain
-queued for the next turn when no tool executes. Self-update/deploy is disabled by
-default, and its scripts verify the migration repository remote and target branch.
+`npm test` covers Node behavior, runner and bridge tests. `scripts/smoke-hermes.js`
+uses actual pinned AIAgent with a model double. `scripts/test-agentic-runtime.py`
+runs in the provisioned bridge and checks native/advanced workspace capabilities.
+Model-double checks do not establish live model transcription quality or WhatsApp
+parity. Record executed results separately from live-provider/transport acceptance.

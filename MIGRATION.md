@@ -5,7 +5,9 @@
 Hermes akan mengambil alih agent loop agar capabilities bisa diperluas. Tools,
 personality, data ownership, dan perilaku WhatsApp John tetap menjadi kontrak.
 Tahap 1 menyiapkan repo terpisah dan baseline. Implementasi berikutnya menyediakan
-pilot Hermes untuk teks; engine default tetap legacy sampai validasi runtime selesai.
+pilot Hermes untuk teks. Status sekarang: Hermes menjadi runtime tunggal untuk teks
+dan media; lihat AGENTIC.md dan hermes_bridge/README.md. Bagian baseline di bawah
+mencatat tahap migrasi terdahulu.
 
 Repo sumber: https://github.com/RaftFeed/john-mustard
 Repo tujuan: https://github.com/RaftFeed/john-mustard-hermes (private).
@@ -74,13 +76,12 @@ Scheduler John tetap satu-satunya pengirim reminder selama migrasi.
 - MCP memakai bearer sementara, antrean serial per turn, binding sesi SSE, dan
   revokasi setelah selesai. Provider callback memakai bearer yang sama dan tetap
   melewati cascade serta rotasi key John.
-- `CHAT_ENGINE=hermes` memilih worker Python terpisah per turn untuk teks.
-  Preprocessing persona, tool guardrails, dan final formatter dipakai bersama engine
-  legacy. Snapshot nomor item dibekukan agar beberapa mutasi tidak bergeser target.
+- Hermes menggunakan worker Python terpisah per turn untuk teks dan media.
+  Preprocessing persona, tool guardrails, dan final formatter tetap milik John. Snapshot nomor item dibekukan agar beberapa mutasi tidak bergeser target.
 - Persona dikirim dari prompt John yang sudah digabung dengan konteks dinamis.
   Tidak dibuat salinan SOUL.md kedua yang bisa berbeda dari prompt aktif.
-- Audio dan media masih memilih legacy sebelum request dimulai. Ini batas pilot,
-  bukan migrasi penuh. Tidak ada perpindahan otomatis ke legacy setelah Hermes gagal.
+- Audio dan media dibaca lewat analyzeAttachment dalam sesi Hermes yang sama.
+  Tidak ada perpindahan otomatis ke engine legacy setelah Hermes gagal.
 
 ## Pekerjaan tersisa sebelum cutover
 

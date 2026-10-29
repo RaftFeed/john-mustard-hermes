@@ -2,10 +2,12 @@ import { generateContent } from "./cascade.js";
 import { geminiPayloadToOpenAI } from "./adapter.js";
 
 // Keep all provider calls on John's existing key rotation and model cascade.
-export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5, onModel = null) {
+export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5, onModel = null, budget = null, signal = null) {
   let calls = 0;
   return async function provide(request) {
-    if (++calls > maxCalls || Date.now() >= deadline) throw new Error("Turn budget exhausted");
+    signal?.throwIfAborted();
+    calls = budget ? ++budget.calls : calls + 1;
+    if (calls > maxCalls || Date.now() >= deadline) throw new Error("Turn budget exhausted");
     if (request.stream || !Array.isArray(request.messages)) throw new Error("Only non-streaming chat is supported");
     const names = new Map();
     const contents = [];
@@ -37,15 +39,16 @@ export function createHermesProvider(rotator, cascade, deadline, maxCalls = 5, o
     }
     // Reserve the last provider call for a final answer from verified results.
     const finalize = calls >= maxCalls || deadline - Date.now() < 15_000;
-    const mode = finalize || request.tool_choice === "none" ? "NONE" : request.tool_choice === "required" ? "ANY" : "AUTO";
+    const mode = finalize || !request.tools?.length || request.tool_choice === "none" ? "NONE" : request.tool_choice === "required" ? "ANY" : "AUTO";
     const response = await generateContent(rotator, {
       systemInstruction: { parts: [{ text: system.join("\n\n") }] }, contents,
       tools: [{ functionDeclarations: (request.tools || []).map(t => ({
         name: t.function.name, description: t.function.description, parameters: t.function.parameters
       })) }], toolConfig: { functionCallingConfig: { mode } }
-    }, cascade, { deadline, onModel });
+    }, cascade, { deadline, onModel, signal });
+    signal?.throwIfAborted();
     const candidate = response.candidates?.[0]?.content;
-    const content = candidate && { ...candidate, parts: candidate.parts?.filter(p => !p.thought) };
+    const content = candidate && { ...candidate, role: "model", parts: candidate.parts?.filter(p => !p.thought) };
     const message = content ? geminiPayloadToOpenAI("", { contents: [content] }).messages[0] : null;
     if (!message) throw new Error("Empty provider response");
     const usage = response.usageMetadata || {};

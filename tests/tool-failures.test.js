@@ -71,7 +71,7 @@ test('Hermes provider reserves its last call and short remaining budget for fina
     modes.push(payload.toolConfig.functionCallingConfig.mode);
     return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'Verified answer' }] } }] }));
   });
-  const request = { messages: [{ role: 'user', content: 'test' }], tools: [], tool_choice: 'required' };
+  const request = { messages: [{ role: 'user', content: 'test' }], tools: [{type: 'function', function: {name: 'listTodos', description: 'List scoped tasks', parameters: {type: 'object', properties: {}}}}], tool_choice: 'required' };
   const provider = createHermesProvider(rotator, ['tool-failure-finalize'], Date.now() + 90_000, 2);
   await provider(request); await provider(request);
   assert.deepEqual(modes, ['ANY', 'NONE']);

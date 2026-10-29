@@ -390,7 +390,7 @@ export class Storage {
   }
 
   // ponytail: rolling 1-hour context window, capped at limit messages
-  getRecentChatHistory(chatId, limit = 25, maxIdleMs = 3600_000) {
+  getRecentChatHistory(chatId, limit = 25, maxIdleMs = 3600_000, afterId = 0) {
     const scope = getUserTodoScope(chatId, this);
     const chatIds = (scope.chatIds && scope.chatIds.length > 0) ? scope.chatIds : [chatId];
     const placeholders = chatIds.map(() => "?").join(", ");
@@ -410,8 +410,8 @@ export class Storage {
 
     const cutoff = Date.now() - maxIdleMs;
     const rows = this.db.prepare(
-      `SELECT role, content FROM chat_history WHERE chat_id IN (${placeholders}) AND created_at >= ? ORDER BY id DESC LIMIT ?`
-    ).all(...chatIds, cutoff, limit);
+      `SELECT role, content FROM chat_history WHERE chat_id IN (${placeholders}) AND created_at >= ? AND id > ? ORDER BY id DESC LIMIT ?`
+    ).all(...chatIds, cutoff, afterId, limit);
     return rows.reverse();
   }
 

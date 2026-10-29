@@ -40,7 +40,14 @@ export function manageAgentJobs(store, args, { chatId, senderNumber = "", agentJ
   const db = database(store), now = Date.now(), action = args.action || "list";
   if (action === "new-session") {
     if (agentJobId) throw new Error("Job tidak boleh mengganti sesi chat owner.");
-    store.setSetting("agent.session", randomUUID()); return { success: true, message: "Sesi baru aktif; sesi lama tetap dapat dicari." };
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const afterId = db.prepare("SELECT COALESCE(MAX(id),0) AS after_id FROM chat_history").get().after_id;
+      store.setSetting("agent.history.afterId", String(afterId));
+      store.setSetting("agent.session", randomUUID());
+      db.exec("COMMIT");
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+    return { success: true, message: "Sesi baru aktif; sesi lama tetap dapat dicari." };
   }
   if (["start", "goal", "schedule"].includes(action)) {
     if (agentJobId) throw new Error("Job tidak boleh membuat job lain.");
