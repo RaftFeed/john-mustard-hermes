@@ -115,7 +115,7 @@ export function formatHermesResponse(res) {
 export const toolDeclarations = [
   {
     name: "manageRemoteServer",
-    description: "Jalankan perintah administrasi atau diagnosa server VPS / Minecraft via Hermes Agent (cek log docker, restart container, cek disk/load). Khusus owner. WAJIB dan HANYA panggil jika pengguna secara eksplisit menyebut kata 'hermes' atau 'vps'.",
+    description: "Jalankan permintaan administrasi atau diagnosa server host / VPS / Minecraft via Hermes Agent (cek log docker, restart container, cek disk/load). Khusus owner. Pilih berdasarkan maksud permintaan pengguna, tanpa mewajibkan kata kunci 'hermes' atau 'vps'. Untuk status sederhana gunakan checkServerHealth atau checkMinecraftServer; untuk coding biasa gunakan workspace native. Jalankan hanya tindakan yang diminta, jangan memperluas akses atau tugas.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -131,22 +131,13 @@ export const toolDeclarations = [
 
 export async function executeTool(name, args, ctx) {
   if (name !== "manageRemoteServer") return undefined;
-  const { isOwner, chatId, senderNumber, userText } = ctx;
+  const { isOwner, chatId, senderNumber } = ctx;
   const ownerNum = ctx.OWNER_PHONE || OWNER_PHONE || "6285236467838";
 
   const ownerCheck = typeof isOwner === "function" ? isOwner(chatId, senderNumber) : Boolean(isOwner);
   if (!ownerCheck) {
     return {
       toolResult: { error: `Fitur manageRemoteServer hanya khusus untuk nomor owner (+${ownerNum}).` },
-      formattedList: null
-    };
-  }
-
-  if (userText && !/\b(?:hermes|vps)\b/i.test(userText)) {
-    return {
-      toolResult: {
-        error: "Tool manageRemoteServer HANYA boleh dipanggil jika pengguna secara eksplisit menyebut kata 'hermes' atau 'vps' dalam pesan. Untuk server biasa, gunakan checkServerHealth atau checkMinecraftServer."
-      },
       formattedList: null
     };
   }

@@ -176,13 +176,37 @@ test("Hermes: manageRemoteServer tool executes for owner", async () => {
   }
 });
 
-test("Hermes: manageRemoteServer rejects when userText does not mention hermes or vps", async () => {
-  const rejectedRes = await executeTool("manageRemoteServer", { instruction: "cek disk" }, {
-    chatId: `${OWNER_PHONE}@c.us`,
-    senderNumber: OWNER_PHONE,
-    userText: "tolong bersihkan server dong"
-  });
-  assert.strictEqual(rejectedRes.toolResult.error.includes("HANYA boleh dipanggil jika pengguna secara eksplisit menyebut kata 'hermes' atau 'vps'"), true);
+test("Hermes: owner server requests need no engine keyword; non-owners never reach remote", async () => {
+  const originalFetch = globalThis.fetch;
+  const previousUrl = process.env.HERMES_API_URL;
+  process.env.HERMES_API_URL = "http://localhost:9999/v1";
+  const instructions = [];
+  globalThis.fetch = async (_url, options) => {
+    instructions.push(JSON.parse(options.body).messages[1].content);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: "Verified remote result" } }] }) };
+  };
+  try {
+    for (const userText of ["tolong bersihkan server dong", "cek disk server", "restart container Minecraft", "cek docker logs mc-paper-geyser --tail 50"]) {
+      const result = await executeTool("manageRemoteServer", { instruction: userText }, {
+        chatId: `${OWNER_PHONE}@c.us`, senderNumber: OWNER_PHONE, userText
+      });
+      assert.equal(result.toolResult.success, true);
+      assert.equal(result.toolResult.output, "Verified remote result");
+      assert.equal(instructions.at(-1), userText);
+    }
+    const before = instructions.length;
+    for (const userText of ["restart container Minecraft", "hermes restart vps"]) {
+      const denied = await executeTool("manageRemoteServer", { instruction: userText }, {
+        chatId: "guest@c.us", senderNumber: "628999999999", userText
+      });
+      assert.ok(denied.toolResult.error.includes("khusus untuk nomor owner"));
+    }
+    assert.equal(instructions.length, before);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousUrl === undefined) delete process.env.HERMES_API_URL;
+    else process.env.HERMES_API_URL = previousUrl;
+  }
 });
 
 

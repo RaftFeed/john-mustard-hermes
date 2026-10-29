@@ -108,6 +108,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - Native terminal/process, file read/write/patch/search, planning and skill management are allowlisted. Advanced opt-in adds owner sandbox browser, delegation, session search and project memory. Groups and other users keep their previous scope and budgets.
 - Owner-native turns allow up to 20 provider calls / 10 minutes. Advanced sessions and memory persist in isolated agent-state storage; existing John notes remain authoritative personal memory. Process handles remain bounded to workers.
 - Skill-factory and agentic-coding are seeded once; new native skills and assets persist. External publication requires the user's requested scope. See AGENTIC.md for setup and operational limits.
+- Owner host-administration requests use manageRemoteServer by intent, without requiring the words Hermes or VPS. Owner authorization and remote operator configuration remain required; ordinary coding stays in the native workspace.
 
 ## 14. Durable owner agent jobs
 - Owner DM can start tasks, bounded multi-turn goals and cron jobs in WIB through manageAgentJobs or deterministic #agent commands. Job/session state persists in SQLite; worker restarts use expiring leases and inspect prior effects before continuing.
