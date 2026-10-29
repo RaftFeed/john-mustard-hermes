@@ -1,3 +1,4 @@
+import { manageAgentJobs } from "./agent-jobs.js";
 import os from "node:os";
 import path from "node:path";
 import { exportLogbook, logbookStatus, syncLogbook, isLogbookOwner, createLogbook, selectLogbook, listLogbooks, LOGBOOK_HELP } from "./logbook.js";
@@ -27,6 +28,8 @@ function formatUptime(seconds) {
 
 function parseSingleFastCommand(text = "") {
   const trimmed = text.trim();
+  const agent = trimmed.match(/^#agent(?:\s+(list|status|start|goal|schedule|pause|resume|cancel|new-session)(?:\s+([\s\S]+))?)?$/i);
+  if (agent) return {type:"agent",action:(agent[1] || "list").toLowerCase(),value:agent[2] || ""};
   const newLogbook = trimmed.match(/^#logbook\s+new\s+(.+)$/i);
   if (newLogbook) return { type: "logbook", action: "new", name: newLogbook[1].trim() };
   const useLogbook = trimmed.match(/^#logbook\s+use\s+(\d+)$/i);
@@ -607,6 +610,16 @@ export async function executeFastCommand(cmd, ctx = {}) {
   };
 
   switch (cmd.type) {
+    case "agent": {
+      if (!isOwner || groupChat) return "Agent hanya tersedia di DM owner.";
+      const args = {action:cmd.action};
+      if (["start","goal"].includes(cmd.action)) args.prompt=cmd.value;
+      else if (cmd.action === "schedule") {
+        const [cron,...prompt]=cmd.value.split("|"); args.cron=cron.trim();args.prompt=prompt.join("|").trim();
+      } else args.id=cmd.value.trim();
+      try { return JSON.stringify(manageAgentJobs(store,args,{chatId,senderNumber}),null,2); }
+      catch(error) { return error.message; }
+    }
     case "logbook": {
       if (!isOwner || !isLogbookOwner(chatId, OWNER_PHONE)) return "Logbook hanya tersedia di DM owner.";
       if (cmd.action === "help" || cmd.action === "tutorial") return LOGBOOK_HELP;

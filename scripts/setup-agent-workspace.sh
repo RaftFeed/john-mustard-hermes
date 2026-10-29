@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-mkdir -p data/agent-ssh data/agent-workspace data/agent-skills
+mkdir -p data/agent-ssh data/agent-workspace data/agent-skills data/agent-state
 if [ ! -f data/agent-ssh/client ]; then
   ssh-keygen -q -t ed25519 -N '' -f data/agent-ssh/client
 fi

@@ -307,7 +307,7 @@ export const MUTATION_TOOLS = new Set([
   "processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument",
   "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
   "addPerson", "deletePerson",
-  "sendDirectMessage", "manageLogbook"
+  "sendDirectMessage", "manageLogbook", "manageAgentJobs"
 ]);
 
 export function detectUnexecutedMutationClaim(text = "", toolsCalled = []) {

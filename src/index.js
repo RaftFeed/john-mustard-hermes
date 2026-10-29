@@ -1,3 +1,4 @@
+import { configureAgentJobs } from "./agent-jobs.js";
 import fs from "node:fs";
 import http from "node:http";
 import { createVoiceCalls, handleVoiceTurn } from "./voice-calls.js";
@@ -39,6 +40,8 @@ try {
 
 const rotator = new KeyRotator(keys.length > 0 ? keys : ["dummy_key"], { store });
 const rateLimiter = new RateLimiter(Number(process.env.RATE_LIMIT_MAX || 15), 60_000);
+
+configureAgentJobs(store, (text, options) => processChat(rotator, text, {store, senderNumber:OWNER_PHONE, ...options}), sendText);
 
 // Jalankan runner pengingat (cek tiap 15 detik)
 startScheduler(store, { rotator });

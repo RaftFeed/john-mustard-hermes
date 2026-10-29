@@ -1,5 +1,6 @@
 """Run inside hermes-chat after provisioning the SSH sandbox; no real LLM or WhatsApp traffic."""
 import json
+import os
 import shutil
 import sys
 import threading
@@ -60,9 +61,10 @@ class MockProvider(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
 
-httpd = ThreadingHTTPServer(("127.0.0.1", 0), MockProvider)
+advanced = os.environ.get("HERMES_ADVANCED_TOOLS_ENABLED") == "true"
+httpd = ThreadingHTTPServer(("0.0.0.0" if advanced else "127.0.0.1", 0), MockProvider)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
-payload = {"native_tools": True, "callback_url": "http://127.0.0.1:" + str(httpd.server_port), "turn_token": "a" * 64,
+payload = {"native_tools": True, "session_key": uuid.uuid4().hex, "callback_url": "http://" + ("hermes-chat" if advanced else "127.0.0.1") + ":" + str(httpd.server_port), "turn_token": "a" * 64,
            "system_prompt": "Execute the requested workspace verification tools.",
            "messages": [{"role": "user", "content": "Verify the isolated coding workspace."}], "timeout_seconds": 180}
 try:
@@ -79,6 +81,26 @@ try:
     repeated = bridge.run_worker(payload)
     repeated_tools = repeated.get("external_tools", [])
     assert repeated.get("completed") and len(repeated_tools) == len(actions) and all(t["success"] for t in repeated_tools), repeated.get("error_code")
+    if advanced:
+        assert sum(m.get("role") == "user" for m in observed[0]["messages"]) >= 2, "Session history did not resume"
+        actions[:] = [
+            ("browser_exec", {"code": "# Verify sandbox browser\nnew_tab('data:text/html,<title>John Browser Smoke</title><p>ok</p>')\nprint(js('document.title'))\ncapture_screenshot()", "timeout_s": 40}),
+            ("session_search", {"query": "Verify isolated coding workspace"}),
+            ("terminal", {"command": "mkdir -p " + project + "; printf 'x: int = \\\"bad\\\"\\n' > " + project + "/bad.py; python /bridge/workspace_admin.py checkpoint --project " + project + "; python /bridge/workspace_admin.py snapshots --project " + project + "; python /bridge/workspace_admin.py diagnostics --project " + project}),
+        ]
+        observed.clear()
+        checked = bridge.run_worker(payload)
+        assert checked.get("completed") and all(t["success"] for t in checked.get("external_tools", [])), checked.get("error_code")
+        results = json.dumps(observed[-1]["messages"])
+        assert "John Browser Smoke" in results, "Browser failed"
+        assert "diagnostics" in results and "pyright" in results, "Language server diagnostics missing"
+        actions[:] = [("delegate_task", {"tasks": [{"goal": "Reply native-smoke-ok. Do not use tools."}]})]
+        observed.clear()
+        delegated = bridge.run_worker(payload)
+        assert delegated.get("completed") and any(t["name"] == "delegate_task" and t["success"] for t in delegated.get("external_tools", [])), delegated.get("error_code")
+        actions[:] = [("terminal", {"command": "rm -rf -- " + project})]
+        observed.clear()
+        assert bridge.run_worker(payload).get("completed")
     print(json.dumps({"native_coding": "passed", "node_test": "passed", "git_commit": "passed", "skill_persistence": "passed", "workspace": project}))
 finally:
     httpd.shutdown(); httpd.server_close()

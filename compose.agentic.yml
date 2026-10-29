@@ -4,6 +4,7 @@ services:
   hermes-chat:
     environment:
       - HERMES_NATIVE_TOOLS_ENABLED=true
+      - HERMES_ADVANCED_TOOLS_ENABLED=${HERMES_ADVANCED_TOOLS_ENABLED:-false}
       - HERMES_AGENT_SKILLS_DIR=/skills
       - TERMINAL_SSH_HOST=agent-workspace
       - TERMINAL_SSH_PORT=2222
@@ -15,17 +16,21 @@ services:
       - ./data/agent-ssh/client:/home/bridge/.ssh/id_ed25519:ro
       - ./data/agent-ssh/known_hosts:/home/bridge/.ssh/known_hosts:ro
   agent-workspace:
-    build: ./agent_workspace
+    build:
+      context: .
+      dockerfile: agent_workspace/Dockerfile
     profiles: ["agentic"]
     restart: unless-stopped
     read_only: true
     mem_limit: 1g
     cpus: 1.0
-    pids_limit: 128
+    pids_limit: 256
     security_opt: ["no-new-privileges:true"]
     volumes:
       - ./data/agent-workspace:/workspace
       - ./data/agent-skills:/skills
+      - ./data/agent-state:/state
+      - ./skills:/john-skills:ro
       - ./data/agent-ssh/client.pub:/etc/ssh/agent.pub:ro
       - ./data/agent-ssh/host:/etc/ssh/private/host:ro
     tmpfs:

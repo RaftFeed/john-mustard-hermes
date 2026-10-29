@@ -53,3 +53,51 @@ workspace/skills files remain in place.
 Existing versions are preserved. Native skill changes persist across bridge
 restarts. Native tool telemetry records only tool name, success and duration;
 arguments and outputs are not copied into the activity table.
+# Advanced owner runtime
+
+Set `HERMES_ADVANCED_TOOLS_ENABLED=true` in the VPS `.env` with the agentic
+Compose overlay after rebuilding both workspace and bridge. Owner turns then run
+the pinned Hermes runtime **inside the SSH workspace** with a local terminal.
+Groups keep the ephemeral bridge runtime. Browser Python never executes in the
+shared bridge. No production secrets or checkout are mounted in the workspace.
+
+The workspace now includes headless Chromium (private loopback CDP, dedicated
+profile), TypeScript 5.9.3, typescript-language-server 6.0.2 and pyright 1.1.414.
+These are sandbox executables; the Node application still has zero dependencies.
+Browser, file checkpoints, LSP diagnostics, one delegated child, session search
+and project memory are enabled for owner DM only. Child iterations are bounded;
+all provider calls still pass through John's scoped callback and cascade budget.
+
+`data/agent-state` contains owner SessionDB, per-session memories and checkpoints.
+Each turn receives a fresh temporary callback configuration; no provider keys are
+stored there. Workspace contents and owner transcripts are readable by the owner
+agent. Back up this directory together with workspace and skills as private data.
+`#agent new-session` starts fresh context; old sessions remain searchable.
+
+Durable jobs use the existing John SQLite database and scheduler:
+
+- `#agent start <instruction>`: one background turn.
+- `#agent goal <instruction>`: up to three turns by default (tool maximum 12).
+- `#agent schedule 0 7 * * * | <instruction>`: recurring 07:00 WIB job.
+- `#agent list`, `#agent status <id>`: deterministic status, no model call.
+- `#agent pause <id>`, `#agent resume <id>`, `#agent cancel <id>`.
+
+Natural language uses owner-only `manageAgentJobs`. Jobs cannot recursively create
+jobs. Only one background job runs at once; owner chat may temporarily occupy the
+native worker. Jobs retry capacity errors, but uncertain failures require review.
+Expired leases recover after restart with an explicit instruction to inspect prior
+effects before continuing. Cancellation requests terminate the owner worker and
+revoke its MCP lease; already completed actions are not undone and an independently
+spawned shell process may take its own timeout to exit. Resume after checking state.
+No schedules are created automatically. Reports go only to the originating owner
+DM; `notify:false` disables final job reports.
+
+Hermes automatically checkpoints native file edits. Manual commands inside a turn:
+`python /bridge/workspace_admin.py checkpoint|snapshots|diagnostics --project /workspace/repo`.
+Restore with `restore --project /workspace/repo --snapshot HASH`; native safe restore
+preserves detected user edits and can report conflicts. Diagnostics run tsc/pyright
+when matching project files exist. Tests still determine whether code works.
+
+Weekly skill curator maintenance runs after two idle hours, sharing the owner
+runtime lock. It only archives eligible agent-created skills, retains reversible
+archives, leaves built-ins alone, and disables model-based consolidation.

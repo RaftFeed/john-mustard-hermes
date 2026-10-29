@@ -105,6 +105,11 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ## 13. Owner-native coding workspace
 - Explicit opt-in native Hermes tools are available only for authenticated owner DM turns. Terminal/file tools use a separate unprivileged SSH sandbox with persistent workspace and skills, no production data or Docker socket mounts.
-- Native terminal/process, file read/write/patch/search, planning and skill management are allowlisted. Other native tools remain excluded. Groups and other users keep their previous scope and budgets.
-- Owner-native turns allow up to 20 provider calls / 10 minutes. Native memory, task plans and process handles are not durable across worker exits; existing John notes remain the memory source and workspace handovers retain coding progress.
+- Native terminal/process, file read/write/patch/search, planning and skill management are allowlisted. Advanced opt-in adds owner sandbox browser, delegation, session search and project memory. Groups and other users keep their previous scope and budgets.
+- Owner-native turns allow up to 20 provider calls / 10 minutes. Advanced sessions and memory persist in isolated agent-state storage; existing John notes remain authoritative personal memory. Process handles remain bounded to workers.
 - Skill-factory and agentic-coding are seeded once; new native skills and assets persist. External publication requires the user's requested scope. See AGENTIC.md for setup and operational limits.
+
+## 14. Durable owner agent jobs
+- Owner DM can start tasks, bounded multi-turn goals and cron jobs in WIB through manageAgentJobs or deterministic #agent commands. Job/session state persists in SQLite; worker restarts use expiring leases and inspect prior effects before continuing.
+- Paused/cancelled jobs never auto-resume. Uncertain failures require attention; capacity failures retry. One background job at a time; no recursive job creation or recipient override.
+- Advanced tools execute entirely in the unprivileged workspace, including browser Python. Checkpoints use native safe restore, language servers remain sandbox executables, and weekly curator archives only eligible agent skills without LLM consolidation.

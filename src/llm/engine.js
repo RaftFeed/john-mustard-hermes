@@ -1,3 +1,4 @@
+import { ownerSessionKey } from "../agent-jobs.js";
 import { activePrompt } from "../dashboard/config.js";
 import { beginRun } from "../monitor.js";
 import { chatEngine, runHermesChat, nativeToolsEnabled } from "./hermes-chat.js";
@@ -169,7 +170,7 @@ export async function processChat(rotator, userText, options = {}) {
   finally { run.finish(error); }
 }
 
-async function processChatTurn(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onToolResult = null, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null, signal = null, isActive = null } = {}) {
+async function processChatTurn(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onToolResult = null, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null, signal = null, isActive = null, agentJobId = null, sessionKey = null } = {}) {
   const checkActive = () => { signal?.throwIfAborted(); if (isActive && !isActive()) throw new Error('Call ended'); };
   checkActive();
   const isGroupChat = String(chatId).endsWith("@g.us");
@@ -628,7 +629,8 @@ ${isBotQuoted
         (args.newEventAtIso || args.newRemindAtIso) &&
         !hasExplicitRescheduleIntent(userText);
 
-      const isMutation = MUTATION_TOOLS.has(name) && (name !== "manageLogbook" || ["update", "new", "use"].includes(args.action));
+      const isMutation = MUTATION_TOOLS.has(name) && (name !== "manageLogbook" || ["update", "new", "use"].includes(args.action)) &&
+        (name !== "manageAgentJobs" || !["list", "status"].includes(args.action));
       if (isMutation && totalMutations >= MAX_MUTATIONS_PER_TURN) {
         resultObj = {
           toolResult: {
@@ -652,7 +654,7 @@ ${isBotQuoted
           if (isMutation) totalMutations++;
           progressTool = name;
           checkActive();
-          resultObj = await executeTool(name, args, { store, chatId, senderNumber, rotator, userText, preResolvedIndexes, searchEngine, deadline });
+          resultObj = await executeTool(name, args, { store, chatId, senderNumber, rotator, userText, preResolvedIndexes, searchEngine, deadline, agentJobId });
           if (resultObj.stagedMedia) {
             if (stagedMedia?.tempPath && stagedMedia.tempPath !== resultObj.stagedMedia.tempPath) {
               try { fs.unlinkSync(stagedMedia.tempPath); } catch {}
@@ -706,7 +708,7 @@ ${isBotQuoted
       completed: todos?.some(t => Number(t.done) === 1) ? todos : store?.getTodos?.(scope, true, null, true),
       reminders: store?.getReminderIndexSnapshot?.(scope) };
     try {
-      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline, store, declarations, ownerDm: !isGroupChat && isOwner(chatId, senderNumber),
+      const reply = await runHermesChat({ systemPrompt: finalSystemPrompt, contents, deadline, store, declarations, signal, sessionKey: sessionKey || ownerSessionKey(store, chatId), ownerDm: !isGroupChat && isOwner(chatId, senderNumber),
         onExternalTool(detail) { toolsCalled.push(detail.name); onToolCall?.(detail.name); onToolResult?.(detail); executedTrajectory.push({name:detail.name,args:{},result:{success:detail.success,external:true}}); },
         allowTools: toolConfig?.functionCallingConfig?.mode !== "NONE",
         provider: createHermesProvider(rotator, activeCascade, deadline, MAX_STEPS, onModel),

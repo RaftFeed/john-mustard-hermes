@@ -11,7 +11,8 @@ while IFS= read -r path || [ -n "$path" ]; do
   case "$path" in
     docker-compose.yml|compose.*.yml|.github/workflows/deploy.yml|scripts/ci-*.sh)
       bridge=true; workspace=true ;;
-    hermes_bridge/*|.dockerignore|scripts/test-agentic-runtime.py) bridge=true ;;
+    hermes_bridge/*|.dockerignore) bridge=true; workspace=true ;;
+    scripts/test-agentic-runtime.py) bridge=true ;;
     agent_workspace/*) workspace=true ;;
   esac
 done

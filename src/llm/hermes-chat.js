@@ -1,7 +1,7 @@
 import { externalMcpForTurn } from "../dashboard/config.js";
 import { mcpAccess } from "../mcp.js";
 
-export const NATIVE_TOOL_NAMES = new Set(["terminal", "process_manage", "read_file", "write_file", "patch", "search_files", "todo_list", "skills_list", "skill_view", "skill_manage"]);
+export const NATIVE_TOOL_NAMES = new Set(["terminal", "process_manage", "read_file", "write_file", "patch", "search_files", "todo_list", "skills_list", "skill_view", "skill_manage", "browser_exec", "delegate_task", "session_search", "memory"]);
 export function nativeToolsEnabled(ownerDm) { return ownerDm && process.env.HERMES_NATIVE_TOOLS_ENABLED === "true"; }
 
 export function chatEngine(store) {
@@ -10,7 +10,7 @@ export function chatEngine(store) {
   return engine;
 }
 
-export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline, store, onExternalTool, ownerDm = false, declarations = null }) {
+export async function runHermesChat({ systemPrompt, contents, execute, provider, allowTools, deadline, store, onExternalTool, ownerDm = false, declarations = null, sessionKey = null, signal = null }) {
   const bridge = process.env.HERMES_CHAT_URL;
   const apiKey = process.env.HERMES_CHAT_KEY;
   const callback = process.env.JOHN_CALLBACK_URL;
@@ -24,11 +24,11 @@ export async function runHermesChat({ systemPrompt, contents, execute, provider,
     const response = await fetch(`${bridge.replace(/\/$/, "")}/turn`, {
       method: "POST", redirect: "error",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ system_prompt: systemPrompt, messages, native_tools: native,
+      body: JSON.stringify({ system_prompt: systemPrompt, messages, native_tools: native, session_key: native ? sessionKey : undefined,
         external_servers: externalServers, callback_url: callback, turn_token: lease.token, timeout_seconds: Math.max(1, Math.floor((deadline - Date.now()) / 1000) - 2) }),
-      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now()))
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : AbortSignal.timeout(Math.max(1, deadline - Date.now()))
     });
-    if (!response.ok) throw Object.assign(new Error("Hermes bridge rejected the turn"), { failureCode: "BRIDGE_HTTP" });
+    if (!response.ok) throw Object.assign(new Error("Hermes bridge rejected the turn"), { failureCode: response.status === 503 ? "BRIDGE_BUSY" : "BRIDGE_HTTP" });
     const result = await response.json();
     for(const tool of (result.external_tools || []).slice(0,100)) {
       if((native && NATIVE_TOOL_NAMES.has(tool.name)) || externalServers.some(s=>String(tool.name).startsWith(`mcp__${s.name}__`))) {
@@ -47,6 +47,11 @@ export async function runHermesChat({ systemPrompt, contents, execute, provider,
     console.warn(`[Hermes] turn failed code=${error.failureCode}`);
     throw error;
   } finally {
+    if (native && signal?.aborted) {
+      try { await fetch(`${bridge.replace(/\/$/, "")}/cancel`, {method:"POST",redirect:"error",
+        headers:{"Content-Type":"application/json",Authorization:`Bearer ${apiKey}`},
+        body:JSON.stringify({turn_token:lease.token}),signal:AbortSignal.timeout(10000)}); } catch {}
+    }
     await lease.revoke();
   }
 }

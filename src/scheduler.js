@@ -1,3 +1,4 @@
+import { tickAgentJobs } from "./agent-jobs.js";
 import { sendText } from "./waha.js";
 import { processChat } from "./llm.js";
 import { syncLogbook } from "./logbook.js";
@@ -190,6 +191,7 @@ export function scheduleNearHorizonReminder(store, reminder, { rotator = null, t
 }
 
 export async function tickScheduler(store, { rotator = null, textSender = sendText } = {}) {
+  tickAgentJobs(store);
   if (store?.db && store.getSetting?.("logbook_dirty") === "1" && (process.env.LOGBOOK_FOLDER_ID || process.env.LOGBOOK_SHEET_ID) &&
       Date.now() - (logbookRetryAt.get(store) || 0) >= 60000) {
     logbookRetryAt.set(store, Date.now());

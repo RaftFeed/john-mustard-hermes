@@ -66,7 +66,7 @@ health() {
 
 verify_native() {
   if [[ " $selection " == *hermes-chat* ]] || [[ " $selection " == *agent-workspace* ]]; then
-    compose exec -T hermes-chat python -m unittest discover -s /bridge -p 'test_*.py' || return 1
+    compose exec -T -e HERMES_ADVANCED_TOOLS_ENABLED=false hermes-chat python -m unittest discover -s /bridge -p 'test_*.py' || return 1
     if [ "$native" = true ]; then compose exec -T hermes-chat python - < scripts/test-agentic-runtime.py || return 1; fi
   fi
 }

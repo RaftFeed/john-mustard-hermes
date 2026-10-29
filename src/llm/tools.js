@@ -1,3 +1,4 @@
+import { manageAgentJobs } from "../agent-jobs.js";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -43,6 +44,7 @@ import { formatRowsToMarkdown } from "./formatters.js";
 import { ingestVaultFile } from "../vault.js";
 
 export const CORE_FUNCTION_DECLARATIONS = [
+      {name: "manageAgentJobs", description: "Owner DM: pekerjaan agent persisten, goal multi-turn, jadwal cron WIB. Buat hanya jika diminta user. pause/cancel menghentikan penantian; periksa efek workspace sebelum resume. new-session memulai konteks baru. Job hanya boleh mengubah dirinya sendiri.", parameters: {type:"OBJECT", properties:{action:{type:"STRING",enum:["start","goal","schedule","list","status","pause","resume","cancel","complete","new-session"]},id:{type:"STRING"},prompt:{type:"STRING"},cron:{type:"STRING",description:"Lima kolom cron numerik, WIB"},maxTurns:{type:"NUMBER"},notify:{type:"BOOLEAN"},report:{type:"STRING"}},required:["action"]}},
       {
         name: "manageLogbook",
         description: "Lihat atau lengkapi/koreksi draft logbook kegiatan dari foto. Khusus DM owner. Ambil ID dari draft yang tersimpan/list. Jangan mengarang tanggal, jam, lokasi, tipe atau kategori yang tidak diberikan pengguna; biarkan kosong dan tanyakan. Penyimpanan lokal tetap sukses saat Sheets gagal.",
@@ -864,7 +866,7 @@ export const TOOLS = [
   }
 ];
 
-const OWNER_DM_TOOLS = new Set(["saveSkill", "deleteSkill", "updateSkill", "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
+const OWNER_DM_TOOLS = new Set(["manageAgentJobs", "saveSkill", "deleteSkill", "updateSkill", "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
   "addPerson", "updatePerson", "deletePerson", "setDailyDigest", "executePython", "manageLogbook", "checkServerHealth"]);
 const PRIVATE_GROUP_TOOLS = new Set(["searchVault", "sendVaultFile", "requestFileAccess", "grantFileAccess", "listVaultFiles", "deleteVaultFile", "updateVaultFile", "createVaultFile",
   "getPerson", "listPersons", "processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument", "ocrDocument",
@@ -880,17 +882,21 @@ export function availableToolDeclarations({ chatId = "", senderNumber = "", user
   });
 }
 
-export async function executeTool(name, args, { store, chatId, senderNumber = "", rotator = null, userText = "", preResolvedIndexes = false, searchEngine = "google", deadline }) {
+export async function executeTool(name, args, { store, chatId, senderNumber = "", rotator = null, userText = "", preResolvedIndexes = false, searchEngine = "google", deadline, agentJobId = null }) {
   let toolResult = {};
   let formattedList = null;
   let stagedMedia = null;
   const callerId = senderNumber || chatId;
   const isGroup = String(chatId).endsWith("@g.us");
   const ownerDm = !isGroup && isOwner(chatId, senderNumber);
-  const settingsTools = new Set(["saveSkill", "deleteSkill", "updateSkill", "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
+  const settingsTools = new Set(["manageAgentJobs", "saveSkill", "deleteSkill", "updateSkill", "proposeSkill", "approveSkill", "rejectSkill", "rollbackSkill",
     "addPerson", "updatePerson", "deletePerson", "setDailyDigest", "executePython"]);
   if ((!ownerDm && settingsTools.has(name)) || (isGroup && ["processPdf", "mergePdf", "splitPdf", "compressPdf", "convertDocument", "ocrDocument"].includes(name))) {
     return { toolResult: { error: "Pengaturan dan operasi sistem hanya dapat diubah owner melalui DM. Gunakan submitFeatureRequest untuk usulan fitur." }, formattedList: null };
+  }
+  if (name === "manageAgentJobs") {
+    try { return {toolResult: manageAgentJobs(store,args,{chatId,senderNumber,agentJobId}),formattedList:null}; }
+    catch { return {toolResult:{error:"Job ditolak: periksa aksi, jadwal, ID, dan akses owner DM."},formattedList:null}; }
   }
   if (name === "manageLogbook") {
     if (!isLogbookOwner(chatId, OWNER_PHONE)) return { toolResult: { error: "Logbook hanya tersedia di DM owner." }, formattedList: null };

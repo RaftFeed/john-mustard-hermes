@@ -10,15 +10,39 @@ import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from native_tools import native_enabled
+from native_tools import native_enabled, advanced_enabled
 
 SLOTS = threading.BoundedSemaphore(4)
 OWNER_SLOT = threading.BoundedSemaphore(1)
 
 
+def cancel_owner(token):
+    if os.environ.get("HERMES_ADVANCED_TOOLS_ENABLED") != "true": return
+    subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
+        "-p", os.environ.get("TERMINAL_SSH_PORT", "2222"), "-i", os.environ["TERMINAL_SSH_KEY"],
+        os.environ.get("TERMINAL_SSH_USER", "agent") + "@" + os.environ["TERMINAL_SSH_HOST"],
+        "python /bridge/cancel_owner.py " + token], timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run_worker(payload):
     native = native_enabled(payload)
     timeout = min(598 if native else 88, max(1, float(payload.get("timeout_seconds", 85))))
+    if advanced_enabled(payload):
+        # Advanced tools execute Python locally: run the entire owner agent in
+        # the credential-free workspace, never inside the shared bridge.
+        command = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                   "-o", "ConnectTimeout=8", "-p", os.environ.get("TERMINAL_SSH_PORT", "2222"),
+                   "-i", os.environ["TERMINAL_SSH_KEY"],
+                   os.environ.get("TERMINAL_SSH_USER", "agent") + "@" + os.environ["TERMINAL_SSH_HOST"],
+                   "timeout -k 5 " + str(int(timeout)) + " python /bridge/owner_entry.py"]
+        try:
+            result = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, timeout=timeout + 6)
+            if result.returncode: return {"completed": False, "failed": True, "error_code": "WORKER_EXIT"}
+            return json.loads(result.stdout)
+        except subprocess.TimeoutExpired:
+            return {"completed": False, "failed": True, "error_code": "WORKER_TIMEOUT"}
+        except (ValueError, OSError):
+            return {"completed": False, "failed": True, "error_code": "WORKER_OUTPUT"}
     with tempfile.TemporaryDirectory(prefix="john-hermes-") as home:
         env = os.environ.copy()
         env["HERMES_HOME"] = home
@@ -140,13 +164,18 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         if not key or not hmac.compare_digest(auth.encode(), ("Bearer " + key).encode()):
             return self.reply(401, {"error": "Unauthorized"})
-        if self.path != "/turn":
+        if self.path not in ("/turn", "/cancel"):
             return self.reply(404, {"error": "Not found"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 2_097_152:
                 return self.reply(413, {"error": "Invalid request size"})
             payload = json.loads(self.rfile.read(size))
+            if self.path == "/cancel":
+                token = payload.get("turn_token", "")
+                if len(token) != 64 or any(c not in "0123456789abcdef" for c in token): raise ValueError()
+                cancel_owner(token)
+                return self.reply(200, {"cancel_requested": True})
             # Callback destination is operator-configured, never chosen by chat content.
             callback = os.environ.get("JOHN_CALLBACK_URL", "")
             if not callback or payload.get("callback_url") != callback:
