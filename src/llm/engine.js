@@ -1,6 +1,6 @@
 import { activePrompt } from "../dashboard/config.js";
 import { beginRun } from "../monitor.js";
-import { chatEngine, runHermesChat } from "./hermes-chat.js";
+import { chatEngine, runHermesChat, nativeToolsEnabled } from "./hermes-chat.js";
 import { createHermesProvider } from "./hermes-provider.js";
 import { startProgress } from "./progress.js";
 import { MUTATION_TOOLS } from "./guards.js";
@@ -172,8 +172,9 @@ export async function processChat(rotator, userText, options = {}) {
 async function processChatTurn(rotator, userText, { store, chatId, senderNumber = "", senderName = "", onProgress = null, onToolCall, onToolResult = null, onTrajectory = null, audio = null, media = null, mailbox = null, cascade = null, quoted = null, signal = null, isActive = null } = {}) {
   const checkActive = () => { signal?.throwIfAborted(); if (isActive && !isActive()) throw new Error('Call ended'); };
   checkActive();
-  const deadline = Date.now() + 90000;
   const isGroupChat = String(chatId).endsWith("@g.us");
+  const nativeOwner = !isGroupChat && !audio && !media && chatEngine(store) === "hermes" && nativeToolsEnabled(isOwner(chatId, senderNumber));
+  const deadline = Date.now() + (nativeOwner ? 600_000 : 90_000);
   const declarations = availableToolDeclarations({ chatId, senderNumber, userText });
 
   if (userText && typeof userText === "string") {
@@ -536,7 +537,7 @@ ${isBotQuoted
       ? lastFormattedList
       : null;
   };
-  const MAX_STEPS = isActionIntent(userText) && !userText.includes("?") ? 3 : 5;
+  const MAX_STEPS = nativeOwner ? 20 : isActionIntent(userText) && !userText.includes("?") ? 3 : 5;
   const MAX_MUTATIONS_PER_TURN = 5;
   let totalMutations = 0;
   let turns = 0;
@@ -959,7 +960,11 @@ ${isBotQuoted
   finalReply = sanitizeLatexForWhatsApp(finalReply);
   finalReply = formatForWhatsApp(finalReply);
 
-  if (detectUnexecutedMutationClaim(finalReply, successfulMutations)) {
+  const verifiedWorkspaceAction = nativeOwner && executedTrajectory.some(t => t.result?.external && t.result.success &&
+    ["terminal", "write_file", "patch", "skill_manage"].includes(t.name)) &&
+    /\b(kode|file|skill|repo|script|program|tes|test|commit|workspace)\b/i.test(finalReply) &&
+    !/\b(tugas|pengingat|agenda|acara|catatan|logbook|japri|pesan pribadi)\b/i.test(finalReply);
+  if (detectUnexecutedMutationClaim(finalReply, successfulMutations) && !verifiedWorkspaceAction) {
     finalReply = isAmbiguousSchedule
       ? "Mau diundur ke jam berapa jadwalnya?"
       : (isGroupChat

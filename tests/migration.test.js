@@ -146,6 +146,22 @@ test("Migration engine: failed Hermes response preserves verified mutation witho
   assert.equal(setup.store.getTodos("100@g.us", true).length, 1);
 });
 
+test('Migration native: owner coding budget and verified workspace response do not change group budget', async t => {
+  env(t, { HERMES_NATIVE_TOOLS_ENABLED: 'true' });
+  const setup = await bridgeSetup(t, async payload => {
+    const owner = payload.native_tools;
+    assert.ok(owner ? payload.timeout_seconds > 500 : payload.timeout_seconds <= 88);
+    return { completed: true, final_response: 'File program berhasil dibuat dan dites di workspace.',
+      external_tools: owner ? [{ name: 'write_file', success: true, durationMs: 10 }] : [] };
+  });
+  const owner = await processChat(null, 'buat program kecil di workspace', { store: setup.store,
+    chatId: OWNER_PHONE + '@c.us', senderNumber: OWNER_PHONE });
+  assert.match(owner, /File program/);
+  const group = await processChat(null, 'buat program kecil di workspace', { store: setup.store,
+    chatId: '100@g.us', senderNumber: OWNER_PHONE });
+  assert.doesNotMatch(group, /File program berhasil/);
+});
+
 test("Migration MCP: scoped discovery and execution both reject hidden tools", async t => {
   const access = createMcpAccess();
   const base = await listen(t, createServer(() => {}, { mcp: access }));

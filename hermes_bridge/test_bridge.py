@@ -5,10 +5,13 @@ from pathlib import Path
 import sys
 import types
 import threading
+import tempfile
 import unittest
 import urllib.error
 import urllib.request
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 
 def load(name, filename):
@@ -23,6 +26,58 @@ worker = load("john_bridge_worker", "worker.py")
 
 
 class BridgeTests(unittest.TestCase):
+    def test_owner_workspace_config_is_temporary_and_uses_only_sandbox_ssh(self):
+        with tempfile.TemporaryDirectory() as skills:
+            seen = {}
+
+            def start(args, **kwargs):
+                env = kwargs["env"]
+                home = Path(env["HERMES_HOME"])
+                config = json.loads((home / "config.yaml").read_text())
+                seen.update(env=env, home=home)
+                self.assertEqual(config["terminal"]["backend"], "ssh")
+                self.assertEqual(config["terminal"]["env_passthrough"], [])
+                self.assertFalse(config["memory"]["memory_enabled"])
+                self.assertEqual((home / "skills").resolve(), Path(skills).resolve())
+                self.assertNotIn("OPENAI_API_KEY", env)
+                self.assertNotIn("HERMES_CHAT_KEY", env)
+                self.assertEqual(env["TERMINAL_SSH_HOST"], "sandbox")
+                self.assertEqual(env["TERMINAL_ENV"], "ssh")
+                self.assertNotIn("TERMINAL_ENV_PASSTHROUGH", env)
+                Path(args[-1]).write_text(json.dumps({"completed": True}))
+                return types.SimpleNamespace(returncode=0, communicate=lambda *_a, **_k: None)
+
+            with patch.dict(os.environ, {"HERMES_NATIVE_TOOLS_ENABLED": "true", "HERMES_AGENT_SKILLS_DIR": skills,
+                                        "TERMINAL_SSH_HOST": "sandbox", "TERMINAL_SSH_KEY": "/sandbox-only-key",
+                                        "TERMINAL_ENV_PASSTHROUGH": "OPENAI_API_KEY", "OPENAI_API_KEY": "secret"}), \
+                    patch.object(server.subprocess, "Popen", start):
+                result = server.run_worker({"native_tools": True, "callback_url": "http://john:4500", "turn_token": "a" * 64})
+            self.assertTrue(result["completed"])
+            self.assertFalse(seen["home"].exists())
+
+    def test_native_tool_allowlist_needs_both_operator_and_trusted_turn(self):
+        for enabled, requested in [(False, True), (True, False), (True, True)]:
+            seen = {}
+
+            class Agent:
+                def __init__(self, **kwargs):
+                    seen.update(kwargs)
+                    self.tools = [{"function": {"name": n}} for n in ["terminal", "write_file", "skill_manage", "shell", "memory", "delegate_task", "mcp__john__addTodo"]]
+
+                def run_conversation(self, **kwargs):
+                    seen["tools"] = [t["function"]["name"] for t in self.tools]
+                    return {"completed": True, "final_response": "ok"}
+
+            native = types.ModuleType("run_agent"); native.AIAgent = Agent
+            discovery = types.ModuleType("tools.mcp_tool_discovery"); discovery.discover_mcp_tools = lambda: None
+            with patch.dict(os.environ, {"HERMES_NATIVE_TOOLS_ENABLED": "true" if enabled else "false"}), \
+                    patch.dict(sys.modules, {"run_agent": native, "tools.mcp_tool_discovery": discovery}):
+                worker.run({"native_tools": requested, "callback_url": "http://john:4500", "turn_token": "a" * 64,
+                            "system_prompt": "safe", "messages": [{"role": "user", "content": "test"}]})
+            expected = ["terminal", "write_file", "skill_manage", "mcp__john__addTodo"] if enabled and requested else ["mcp__john__addTodo"]
+            self.assertEqual(seen["tools"], expected)
+            self.assertEqual(seen["max_iterations"], 20 if enabled and requested else 5)
+
     def test_http_authorization_and_callback_are_bound_to_operator_configuration(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)

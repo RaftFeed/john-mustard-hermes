@@ -3,18 +3,22 @@ import hmac
 import json
 import os
 import signal
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from native_tools import native_enabled
 
 SLOTS = threading.BoundedSemaphore(4)
+OWNER_SLOT = threading.BoundedSemaphore(1)
 
 
 def run_worker(payload):
-    timeout = min(88, max(1, float(payload.get("timeout_seconds", 85))))
+    native = native_enabled(payload)
+    timeout = min(598 if native else 88, max(1, float(payload.get("timeout_seconds", 85))))
     with tempfile.TemporaryDirectory(prefix="john-hermes-") as home:
         env = os.environ.copy()
         env["HERMES_HOME"] = home
@@ -22,10 +26,32 @@ def run_worker(payload):
         for key in list(env):
             if any(word in key for word in ("API_KEY", "TOKEN", "SECRET", "PASSWORD")) or key in ("HERMES_CHAT_KEY", "NINEROUTER_KEY", "GEMINI_KEYS"):
                 del env[key]
+            elif key.startswith("TERMINAL_"):
+                del env[key]
+        # Only the dedicated sandbox SSH connection is available to native tools.
+        if native:
+            env.update({key: os.environ[key] for key in ("TERMINAL_SSH_HOST", "TERMINAL_SSH_PORT", "TERMINAL_SSH_USER", "TERMINAL_SSH_KEY") if key in os.environ})
+            if not env.get("TERMINAL_SSH_HOST") or not env.get("TERMINAL_SSH_KEY"):
+                return {"completed": False, "failed": True, "error_code": "WORKSPACE_UNAVAILABLE"}
+            env.update(TERMINAL_ENV="ssh", TERMINAL_CWD="/workspace", TERMINAL_TIMEOUT="120", HERMES_SESSION_PLATFORM="api_server")
+            skills = Path(os.environ.get("HERMES_AGENT_SKILLS_DIR", "/skills"))
+            if not skills.is_dir():
+                return {"completed": False, "failed": True, "error_code": "WORKSPACE_UNAVAILABLE"}
+            for source in Path(__file__).with_name("bundled_skills").glob("*"):
+                target = skills / source.name
+                if source.is_dir() and not target.exists():
+                    shutil.copytree(source, target)
+            Path(home, "skills").symlink_to(skills, target_is_directory=True)
         config = {"tools": {"tool_search": {"enabled": "off"}}, "mcp_servers": {"john": {
             "url": payload["callback_url"].rstrip("/") + "/mcp",
             "headers": {"Authorization": "Bearer " + payload["turn_token"]},
         }}}
+        config["memory"] = {"memory_enabled": False, "user_profile_enabled": False}
+        if native:
+            config["terminal"] = {"backend": "ssh", "cwd": "/workspace", "env_passthrough": []}
+            config["skills"] = {"external_dirs": ["/john-skills"]}
+            # Only the isolated unprivileged sandbox runs shell commands. No interactive CLI approval loop.
+            config["approvals"] = {"mode": "off"}
         for server in payload.get("external_servers", []):
             name = server["name"]
             if name == "john" or not name.replace("_", "").isalnum():
@@ -97,12 +123,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
             if not isinstance(payload.get("messages"), list) or not payload["messages"]:
                 raise ValueError()
-            if not SLOTS.acquire(blocking=False):
+            slots = OWNER_SLOT if native_enabled(payload) else SLOTS
+            if not slots.acquire(blocking=False):
                 return self.reply(503, {"error": "Worker capacity reached"})
             try:
                 result = run_worker(payload)
             finally:
-                SLOTS.release()
+                slots.release()
             self.reply(200, result)
         except (ValueError, TypeError, KeyError):
             self.reply(400, {"error": "Invalid turn"})

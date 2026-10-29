@@ -102,3 +102,9 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - `skills/internet-search/SKILL.md` guides non-Gemini research through `searchWeb` with `engine: web`, then `readUrl` for primary-source verification. Both tools remain available in groups without loading owner skills.
 - Missing scoped notes return `found: false`. A completed response with failed tools is recorded as `warning`, distinct from a successful turn or fatal error.
 - Hermes reserves its last provider call for final text. Incomplete turns can finalize verified local results or send an already staged image once, without replaying tools. Worker failures expose stable diagnostic codes, never exception text or credentials.
+
+## 13. Owner-native coding workspace
+- Explicit opt-in native Hermes tools are available only for authenticated owner DM turns. Terminal/file tools use a separate unprivileged SSH sandbox with persistent workspace and skills, no production data or Docker socket mounts.
+- Native terminal/process, file read/write/patch/search, planning and skill management are allowlisted. Other native tools remain excluded. Groups and other users keep their previous scope and budgets.
+- Owner-native turns allow up to 20 provider calls / 10 minutes. Native memory, task plans and process handles are not durable across worker exits; existing John notes remain the memory source and workspace handovers retain coding progress.
+- Skill-factory and agentic-coding are seeded once; new native skills and assets persist. External publication requires the user's requested scope. See AGENTIC.md for setup and operational limits.

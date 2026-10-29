@@ -34,7 +34,10 @@ jobs:
       - name: Test all native and Python flows
         run: npm test
       - name: Validate deployment scripts
-        run: bash -n scripts/ci-receive.sh scripts/ci-deploy.sh
+        run: |
+          for script in scripts/ci-receive.sh scripts/ci-deploy.sh scripts/setup-agent-workspace.sh agent_workspace/entrypoint.sh; do
+            bash -n "$script"
+          done
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -158,6 +158,28 @@ test('Security: external MCP connections are absent by default outside owner DM'
   assert.deepEqual(request.external_servers, []);
 });
 
+test('Security: native tool lease flags and telemetry are restricted to enabled owner DMs', async t => {
+  const keys = ['HERMES_CHAT_URL', 'HERMES_CHAT_KEY', 'JOHN_CALLBACK_URL', 'HERMES_NATIVE_TOOLS_ENABLED'];
+  const prior = keys.map(k => process.env[k]);
+  t.after(() => keys.forEach((k, i) => prior[i] === undefined ? delete process.env[k] : process.env[k] = prior[i]));
+  process.env.HERMES_CHAT_URL = 'http://bridge.test'; process.env.HERMES_CHAT_KEY = 'test-only';
+  process.env.JOHN_CALLBACK_URL = 'http://john.test'; process.env.HERMES_NATIVE_TOOLS_ENABLED = 'true';
+  let request;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    request = JSON.parse(options.body);
+    return Response.json({ completed: true, final_response: 'ok', external_tools: [
+      { name: 'terminal', success: true, durationMs: 10 }, { name: 'shell', success: true, durationMs: 1 }
+    ] });
+  });
+  const options = { systemPrompt: 'safe', contents: [], execute() {}, provider() {}, deadline: Date.now() + 10_000 };
+  for (const [ownerDm, allowTools] of [[false, true], [true, false], [true, true]]) {
+    const tools = [];
+    await runHermesChat({ ...options, ownerDm, allowTools, onExternalTool: detail => tools.push(detail.name) });
+    assert.equal(request.native_tools, ownerDm && allowTools);
+    assert.deepEqual(tools, ownerDm && allowTools ? ['terminal'] : []);
+  }
+});
+
 test('Security: group prompts exclude owner overrides, private skills, personal tone and other chat history', async t => {
   const store = openStore(t);
   store.setSetting('dashboard.prompt.active', 'OWNER_OVERRIDE_SECRET');

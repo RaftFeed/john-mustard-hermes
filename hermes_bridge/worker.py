@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import uuid
 import time
+from native_tools import native_enabled, NATIVE_TOOLS, NATIVE_TOOLSETS, OWNER_GUIDANCE
 
 
 def run(payload):
@@ -12,6 +13,7 @@ def run(payload):
     from run_agent import AIAgent
     from tools.mcp_tool_discovery import discover_mcp_tools
 
+    native = native_enabled(payload)
     discover_mcp_tools()
     starts, external_tools = {}, []
 
@@ -26,7 +28,8 @@ def run(payload):
                 output = json.loads(output)
             except ValueError:
                 output = {}
-        failed = isinstance(output, dict) and (output.get("error") or output.get("isError"))
+        failed = isinstance(output, dict) and (output.get("error") or output.get("isError") or output.get("success") is False
+                                               or output.get("exit_code") not in (None, 0))
         external_tools.append({"name": name, "success": not bool(failed),
                                "durationMs": round((time.monotonic() - starts.get(call_id, time.monotonic())) * 1000)})
 
@@ -34,17 +37,17 @@ def run(payload):
         base_url=payload["callback_url"].rstrip("/") + "/hermes/provider/v1",
         api_key=payload["turn_token"],
         provider="custom", api_mode="chat_completions", model="john-cascade",
-        enabled_toolsets=["mcp-john"] + ["mcp-" + s["name"] for s in payload.get("external_servers", [])],
-        ephemeral_system_prompt=payload["system_prompt"] + "\nTools John pada transport ini memakai prefix mcp__john__; misalnya addTodo tersedia sebagai mcp__john__addTodo. Gunakan schema tools yang tersedia.",
+        enabled_toolsets=["mcp-john"] + ["mcp-" + s["name"] for s in payload.get("external_servers", [])] + (NATIVE_TOOLSETS if native else []),
+        ephemeral_system_prompt=payload["system_prompt"] + "\nTools John pada transport ini memakai prefix mcp__john__; misalnya addTodo tersedia sebagai mcp__john__addTodo. Gunakan schema tools yang tersedia." + (OWNER_GUIDANCE if native else ""),
         skip_context_files=True, skip_memory=True, skip_background_review=True,
-        load_soul_identity=False, max_iterations=5,
+        load_soul_identity=False, max_iterations=20 if native else 5,
         request_overrides={"stream": False},
         session_id=str(uuid.uuid4()), quiet_mode=True,
         tool_start_callback=tool_start, tool_complete_callback=tool_complete,
     )
-    # Keep optional Hermes context-engine tools outside this compatibility pilot.
+    # Native tools require both operator enablement and a trusted owner turn.
     prefixes = tuple("mcp__" + name + "__" for name in ["john"] + [s["name"] for s in payload.get("external_servers", [])])
-    agent.tools = [tool for tool in agent.tools if tool["function"]["name"].startswith(prefixes)]
+    agent.tools = [tool for tool in agent.tools if tool["function"]["name"].startswith(prefixes) or (native and tool["function"]["name"] in NATIVE_TOOLS)]
     for server in payload.get("external_servers", []):
         if server.get("allowedTools") is not None:
             from tools.mcp_tool_schema import mcp_prefixed_tool_name
