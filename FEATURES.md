@@ -92,8 +92,8 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 ## 11. Main branch CI/CD (Hermes)
 - Push to main runs npm test and shell validation before deployment. PRs run tests only.
 - A dedicated forced-command SSH key accepts only a commit-addressed Git bundle; VPS needs no GitHub credential.
-- Deploys only john-mustard-hermes-bot under /home/ubuntu/john-mustard-hermes; shared provider, runner, WhatsApp sessions, .env, data and vault remain in place.
-- Dirty tracked files and non-fast-forward updates fail closed. Health failure restores the previous code and rebuilds the bot. SQLite migrations remain defensive; runtime state is never rolled back.
+- Deploys bot plus changed Hermes bridge / opted-in coding sandbox under /home/ubuntu/john-mustard-hermes. Shared provider, runner, WhatsApp transport/sessions, .env, data and vault remain in place.
+- Dirty tracked files and non-fast-forward updates fail closed. All selected images build before containers switch; health or native smoke failure restores previous code and exact prior container images. SQLite migrations remain defensive; runtime state is never rolled back.
 
 ## 12. Tool availability and turn recovery
 - Legacy and Hermes receive tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.

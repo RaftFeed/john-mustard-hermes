@@ -35,9 +35,11 @@ jobs:
         run: npm test
       - name: Validate deployment scripts
         run: |
-          for script in scripts/ci-receive.sh scripts/ci-deploy.sh scripts/setup-agent-workspace.sh agent_workspace/entrypoint.sh; do
+          for script in scripts/ci-receive.sh scripts/ci-deploy.sh scripts/ci-services.sh scripts/setup-agent-workspace.sh agent_workspace/entrypoint.sh; do
             bash -n "$script"
           done
+      - name: Validate managed Compose definitions
+        run: docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml -f compose.vps-shared.yml -f compose.agentic.yml --profile agentic config --quiet
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

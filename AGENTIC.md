@@ -42,8 +42,12 @@ login UID differs from the container's UID 1000. It never prints private keys.
 Set `HERMES_NATIVE_TOOLS_ENABLED=true` in the bot's private runtime environment
 and recreate the bot through the normal CI/CD path. The bridge also requires
 the explicit opt-in overlay above. Keep that overlay on future bridge rebuilds.
-Normal CI/CD continues to recreate only the bot. To disable native access, unset
-the bot flag and recreate it; existing workspace/skills files remain in place.
+Setup records the opt-in in `data/agentic.enabled`. CI/CD always updates the bot
+and also rebuilds the bridge/sandbox when their source or Compose/deploy files
+change. Native rebuilds run SSH health, bridge tests and a coding/skill smoke
+test. The dedicated keys must already exist; CI never provisions credentials.
+To disable native access, unset the bot flag and recreate it; existing
+workspace/skills files remain in place.
 
 `skill-factory` and `agentic-coding` are seeded once into the native skill store.
 Existing versions are preserved. Native skill changes persist across bridge

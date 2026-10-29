@@ -73,10 +73,12 @@ try:
     assert "NATIVE_TESTS_OK" in json.dumps(observed[-1]["messages"]), "Node test did not execute"
     assert Path("/skills", skill_name, "SKILL.md").is_file(), "Skill did not persist"
     # A second worker must discover and read the skill created by the first.
-    actions[:] = [("skill_view", {"name": skill_name}), ("read_file", {"path": project + "/add.cjs"})]
+    actions[:] = [("skill_view", {"name": skill_name}), ("read_file", {"path": project + "/add.cjs"}),
+                  ("terminal", {"command": "rm -rf -- " + project})]
     observed.clear()
     repeated = bridge.run_worker(payload)
-    assert repeated.get("completed") and all(t["success"] for t in repeated.get("external_tools", [])), repeated.get("error_code")
+    repeated_tools = repeated.get("external_tools", [])
+    assert repeated.get("completed") and len(repeated_tools) == len(actions) and all(t["success"] for t in repeated_tools), repeated.get("error_code")
     print(json.dumps({"native_coding": "passed", "node_test": "passed", "git_commit": "passed", "skill_persistence": "passed", "workspace": project}))
 finally:
     httpd.shutdown(); httpd.server_close()

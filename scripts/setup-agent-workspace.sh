@@ -20,4 +20,5 @@ if [ "$(id -u)" != 0 ] && [ "$(id -u)" != 1000 ]; then owner_command=(sudo); fi
 "${owner_command[@]}" chown 1000:1000 data/agent-ssh/client data/agent-ssh/client.pub
 "${owner_command[@]}" chmod 600 data/agent-ssh/client
 "${owner_command[@]}" chmod 644 data/agent-ssh/client.pub
+touch data/agentic.enabled
 echo 'Dedicated workspace keys and persistent directories are ready.'
