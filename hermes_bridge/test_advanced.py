@@ -4,10 +4,17 @@ import types
 import unittest
 from unittest.mock import patch
 import server
+from worker import tool_failed
 from native_tools import advanced_enabled
 
 
 class AdvancedIsolationTests(unittest.TestCase):
+    def test_native_browser_and_child_failures_remain_warnings(self):
+        self.assertTrue(tool_failed('<untrusted_tool_result source="browser_exec">\nDATA\n{"success":false,"error":"denied"}\n</untrusted_tool_result>'))
+        self.assertTrue(tool_failed({"results":[{"success":False}]}))
+        self.assertTrue(tool_failed({"results":[{"exit_reason":"error"}]}))
+        self.assertFalse(tool_failed({"bytes_written":3,"lint":{"error":"type mismatch"}}))
+
     def test_advanced_requires_operator_and_trusted_native_turn(self):
         with patch.dict(os.environ, {"HERMES_NATIVE_TOOLS_ENABLED":"true", "HERMES_ADVANCED_TOOLS_ENABLED":"true"}):
             self.assertFalse(advanced_enabled({"native_tools":False}))

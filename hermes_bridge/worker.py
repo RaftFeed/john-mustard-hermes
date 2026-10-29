@@ -8,6 +8,22 @@ import time
 from native_tools import native_enabled, advanced_enabled, NATIVE_TOOLS, NATIVE_TOOLSETS, ADVANCED_TOOLS, OWNER_GUIDANCE, ADVANCED_GUIDANCE
 
 
+def tool_failed(output):
+    if isinstance(output, str):
+        try:
+            if output.startswith("<untrusted_tool_result"):
+                output, _ = json.JSONDecoder().raw_decode(output[output.index("{"):])
+            else: output = json.loads(output)
+        except (ValueError, TypeError): return False
+    if not isinstance(output, dict): return False
+    children = output.get("results")
+    children = children if isinstance(children, list) else []
+    return bool(output.get("error") or output.get("isError") or output.get("success") is False
+                or output.get("exit_code") not in (None, 0) or output.get("status") in ("error", "failed")
+                or output.get("exit_reason") in ("error", "max_iterations")
+                or any(tool_failed(item) for item in children if isinstance(item, dict)))
+
+
 def run(payload):
     # HERMES_HOME is set by the parent before this import.
     from run_agent import AIAgent
@@ -30,13 +46,7 @@ def run(payload):
     def tool_complete(call_id, name, _args, output):
         if name.startswith("mcp__john__"):
             return
-        if isinstance(output, str):
-            try:
-                output = json.loads(output)
-            except ValueError:
-                output = {}
-        failed = isinstance(output, dict) and (output.get("error") or output.get("isError") or output.get("success") is False
-                                               or output.get("exit_code") not in (None, 0))
+        failed = tool_failed(output)
         external_tools.append({"name": name, "success": not bool(failed),
                                "durationMs": round((time.monotonic() - starts.get(call_id, time.monotonic())) * 1000)})
 

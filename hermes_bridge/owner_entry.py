@@ -18,7 +18,9 @@ def prepare_home(payload, home, state):
     profile = state / "profiles" / session
     profile.mkdir(parents=True, exist_ok=True)
     for name in ["memories", "lsp", "checkpoints", "sessions"]:
-        target = (state if name == "checkpoints" else profile) / name
+        # Owner executions share a lock: stable owner memory has no concurrent
+        # writers, while session transcripts/LSP bookkeeping remain distinct.
+        target = (state if name in ("checkpoints", "memories") else profile) / name
         target.mkdir(exist_ok=True)
         (home / name).symlink_to(target, target_is_directory=True)
     (home / "skills").symlink_to(Path("/skills"), target_is_directory=True)

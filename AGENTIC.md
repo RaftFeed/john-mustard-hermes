@@ -70,7 +70,7 @@ all provider calls still pass through John's scoped callback and cascade budget.
 Native delegation is joined within the current HTTP turn so child results arrive
 before the worker exits; durable background work uses the job scheduler below.
 
-`data/agent-state` contains owner SessionDB, per-session memories and checkpoints.
+`data/agent-state` contains owner SessionDB, shared owner memories and checkpoints.
 Each turn receives a fresh temporary callback configuration; no provider keys are
 stored there. Workspace contents and owner transcripts are readable by the owner
 agent. Back up this directory together with workspace and skills as private data.
