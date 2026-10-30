@@ -15,7 +15,7 @@ TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {
 SCHEMAS = [
     schema('john_tasks', 'Persistent personal tasks with deadlines, distinct from the native session todo_list planner. '
            'Use actual record IDs returned by list/add. Caller scope is resolved by Hermes, never from arguments.',
-           ['list', 'add', 'update', 'delete'],
+           ['list', 'add', 'update', 'delete', 'reconcile'],
            {'id': ID, **{key: value for key, value in TASK_FIELDS.items() if key != 'done'},
             'changes': {'type': 'object', 'properties': TASK_FIELDS, 'additionalProperties': False}}),
     schema('john_notes', 'Read and persist John notes in the current authenticated chat scope.',

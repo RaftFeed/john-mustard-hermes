@@ -10,7 +10,7 @@ from .schemas import SCHEMAS
 from .store import Store, now_ms, record_id
 
 
-def execute(name, args, *, read_session=None, read_config=None):
+def execute(name, args, *, read_session=None, read_config=None, dispatch_native=None):
     if read_session is None:
         # Explicitly documented in the upstream plugin guide, "Current session":
         # use this task-local API rather than ambient os.environ for caller identity.
@@ -35,6 +35,15 @@ def execute(name, args, *, read_session=None, read_config=None):
         store = Store(database)
         try:
             result = dispatch(store, caller, name, args, read_config, read_session)
+            if name == 'john_tasks' and args['action'] != 'list':
+                if not caller.owner:
+                    result['native_reminders'] = {'ok': True, 'enabled': False}
+                elif dispatch_native is None:
+                    result['native_reminders'] = {'ok': False, 'error': 'Native cron tidak terhubung dalam konteks ini.'}
+                else:
+                    from hermes_constants import get_hermes_home
+                    from .jobs import TaskCron
+                    result['native_reminders'] = TaskCron(store, get_hermes_home(), dispatch_native).sync_task(caller, result)
         finally:
             store.close()
         return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
@@ -68,6 +77,13 @@ def dispatch(store, caller, name, args, read_config, read_session):
             return store.add_task(caller, **fields)
         if action == 'delete':
             return store.update_task(caller, args.get('id'), {'deleted_at': now_ms()})
+        if action == 'reconcile':
+            clause, aliases = store._scope(caller)
+            row = store.db.execute(f'SELECT * FROM todos WHERE id=? AND {clause}',
+                                    (record_id(args.get('id')), *aliases)).fetchone()
+            if row is None:
+                raise LookupError('Tugas tidak ditemukan dalam scope sesi ini.')
+            return dict(row)
         return store.update_task(caller, args.get('id'), args.get('changes'))
     if name == 'john_notes':
         if action == 'list':
@@ -141,7 +157,7 @@ def register_tools(ctx):
         name = definition['name']
 
         def handler(args, _name=name):
-            return execute(_name, args)
+            return execute(_name, args, dispatch_native=ctx.dispatch_tool)
 
         ctx.register_tool(name=name, toolset='john', schema=definition, handler=handler,
                           description=definition['description'])

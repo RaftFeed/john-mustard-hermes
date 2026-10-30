@@ -1,9 +1,7 @@
 """One-way Sheets monitoring copy; local SQLite and evidence remain authoritative."""
 
-from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import re
 import time
@@ -13,6 +11,7 @@ import urllib.request
 import uuid
 
 from .logbook import COLUMNS, missing
+from .locks import exclusive_lock
 
 ID_PATTERN = re.compile(r'^[a-zA-Z0-9_-]+$')
 
@@ -124,31 +123,6 @@ class GoogleClient:
         return f'https://docs.google.com/spreadsheets/d/{ident}/edit'
 
 
-@contextmanager
-def sync_lock(database):
-    path = Path(database).with_suffix('.sheets.lock')
-    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-    with os.fdopen(descriptor, 'r+b') as stream:
-        if os.name == 'nt':
-            import msvcrt
-            if path.stat().st_size == 0:
-                stream.write(b'0')
-                stream.flush()
-            stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        try:
-            yield
-        finally:
-            if os.name == 'nt':
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(stream, fcntl.LOCK_UN)
-
-
 def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
     caller.require_owner()
     store = logbook.store
@@ -161,7 +135,7 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
                 for book in logbook.books(caller)]
 
     try:
-        with sync_lock(database):
+        with exclusive_lock(Path(database).with_suffix('.sheets.lock')):
             initial = snapshot()
             if folder_id and not store.get_setting('logbook_instance_id'):
                 store.set_setting('logbook_instance_id', str(uuid.uuid4()))
