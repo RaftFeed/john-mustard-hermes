@@ -18,7 +18,7 @@ Implement a Python plugin through the documented Hermes plugin API. It owns only
 
 Preserve existing SQLite schema and WAL, prepared statements, vault files, logbook identifiers and sync retry state. Establish the exact Python read/write mapping against src/db.js before implementation. Do not silently copy chat history into Hermes state.db or treat bounded MEMORY.md as a database migration target. Only one production writer and one reminder/sync scheduler may operate at a time.
 
-Retain deterministic fast commands without LLM calls. Before implementation, verify upstream plugin hooks support the existing # prefix; native slash commands alone do not satisfy compatibility. If the hook is insufficient, document the smallest upstream extension or deliberate command migration for owner review rather than retaining the full JS bot.
+The owner approved retiring the legacy # command layer after native contract testing. Integrate John business operations directly as Hermes plugin tools, callable through ordinary conversation; use native slash commands only when useful and without an obligatory /john wrapper. Replace overlapping generic commands with upstream built-ins. Do not patch upstream core or retain a JS proxy merely to preserve the old prefix.
 
 ## Security boundary
 
@@ -37,7 +37,7 @@ Before cutover, verify upstream per-chat routing, profile/session memory boundar
 
 ## Acceptance
 
-Exactly one active consumer per WhatsApp account. Ordinary owner chat needs no hermes/vps keyword. Upstream owns the agent loop and generic tools. John plugins preserve persisted business data and deterministic commands. Native media works end to end or reports the actual limitation. Owner/group isolation is demonstrated with negative tests. Existing npm test stays green throughout transition; add meaningful plugin and migration checks without weakening existing tests. Update AI_RULES.md and FEATURES.md to reflect the accepted architecture when implementation changes those contracts.
+Exactly one active consumer per WhatsApp account. Ordinary owner chat needs no hermes/vps keyword. Upstream owns the agent loop and generic tools. John plugins preserve persisted business data; legacy # commands are retired as approved. Native media works end to end or reports the actual limitation. Owner/group isolation is demonstrated with negative tests. Existing npm test stays green throughout transition; add meaningful plugin and migration checks without weakening existing tests. Update AI_RULES.md and FEATURES.md to reflect the accepted architecture when implementation changes those contracts.
 
 ## Official references
 
@@ -51,4 +51,4 @@ Exactly one active consumer per WhatsApp account. Ordinary owner chat needs no h
 
 ## Review gates still open
 
-Written-spec approval precedes the implementation plan under the applied brainstorming skill. Exact native owner/group isolation and # command hook support remain implementation-planning investigations, not established capabilities. This document authorizes no destructive data conversion or production switch by itself.
+The owner approved the written spec and selected inline plan execution. Contract probes verified profile routing, credential/tool lookup scoping, and the fail-open # incompatibility; the owner then approved direct native integration and retirement of obsolete commands. OS sandbox and end-to-end owner/group isolation remain acceptance checks. This document authorizes no destructive data conversion.

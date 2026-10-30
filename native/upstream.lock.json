@@ -1,0 +1,23 @@
+{
+  "repository": "https://github.com/NousResearch/hermes-agent",
+  "revision": "4e724ccad491be155fb7cbb8e64eaaee059bf80d",
+  "status": "contract-probe-only; not approved for native production cutover",
+  "python": "3.14",
+  "bridge": "official upstream whatsapp bridge at the same revision",
+  "contract_sha256": {
+    "gateway/profile_routing.py": "e66a477ad47a07343580a3bc662c2bb61025ff797a3175b8f1c5b9397a986666",
+    "gateway/platforms/event.py": "629770dd61c610bde1a62c6735e2a0ccf04df0399731cc40c40b33d30c8480e8",
+    "gateway/run_inbound_hooks.py": "620d53c2e7dc6958d92c461a691aa5f743a86c258a785ccc352511429b2acd5d",
+    "gateway/run_inbound_consumer.py": "792de0590d946b1dc1b3232af0e00c53988ba5cd1bee44b28195326e71a58489",
+    "gateway/run_inbound.py": "e1148cc822a69802c60c07c03afea08a3661975e6d16d57798673e1e87937d60",
+    "hermes_cli/plugins_dispatch.py": "a3960ec7a3c4ebfa4053f3019dcb67b73de5df384bfa4c0a8484a7815972833c",
+    "gateway/run.py": "a98407aeb888003a2dcb75287291ecc33c8509a24ff8ef6576c00bca4e28de9c",
+    "gateway/session.py": "ed560fb1b416e1bc111ed9c1e20945238fc2632c60121852a428b4ec02b60d5c",
+    "gateway/config.py": "81eafc6a1f56d0185685bc4683fd859b23aa4d4a759e4fabbf018feab9bd1f2f",
+    "hermes_cli/plugins.py": "09d2ecf9298118b156cd092190235507169fada6f0ea9ec32b6b61a5747e0549",
+    "hermes_cli/plugin_command_dispatch.py": "4edddae7ee09357f99b1dd610d90fd3aeb737fe971e98283c5d465b05e3623cc",
+    "agent/secret_scope.py": "dce64ce99a6966836108e202e1db41c4be97bd3dad41a79e357f39b8d7e90dec",
+    "tools/registry.py": "48c3875138ac9e1875349ed2900d6940f51dfff050d655d6fb17a1dafe30f5e7",
+    "hermes_constants.py": "870ad9935a62968636d6a14d160c0269dfbefd8091ab3cb71be78b30bef6360f"
+  }
+}

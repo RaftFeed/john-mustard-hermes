@@ -15,7 +15,7 @@
 - Never run two gateways with the same WhatsApp credentials concurrently.
 - Preserve existing SQLite schema and WAL, prepared statements, vault files, logbook identifiers and sync retry state.
 - Only one production writer and one reminder/sync scheduler may operate at a time.
-- Retain deterministic fast commands without LLM calls.
+- Owner-approved amendment: retire legacy # commands; integrate business operations directly into Hermes plugin tools and use built-in generic commands.
 - Group sessions must not receive owner terminal access, credentials, personal records, memory, or private media.
 - Existing npm test stays green throughout transition; add meaningful plugin and migration checks without weakening existing tests.
 - Preserve unrelated `runner/Dockerfile` edits and untracked user work. Stage exact task-owned paths. Commit and push verified logical changes.
@@ -169,3 +169,25 @@ with sqlite3.connect(source_path) as source, sqlite3.connect(backup_path) as tar
 The plan covers every approved spec section. Task 1 is an explicit stop gate for two unresolved native contracts; implementation must not assume success or silently weaken them. Tasks 2–6 prepare a candidate without replacing production. Task 7 changes production only after acceptance. Task 8 removes obsolete code after successful cutover.
 
 Select execution method after reviewing this written plan: subagent-driven execution with review between tasks, or inline execution with checkpoints. The chosen execution skill controls task execution; this document itself does not record that choice.
+
+### Execution record, 2026-10-30
+
+The owner selected inline execution. Task 1 is in progress; Tasks 2–8 have not
+started. Twenty-three pinned-source probes now reproduce routing, missing-profile
+denial, routed hook scope, credential/tool lookup isolation and command fallback
+on Windows and an isolated Linux runtime. See `native/README.md` for the tested
+boundaries and exact reproduction commands.
+
+The Task 1 stop gate was reached: native hook failures allow `#` messages to
+reach the agent. A native `/john` command passes the tested missing-handler and
+handler-error cases without an agent call. The owner has been asked to choose
+native slash commands or a narrowly scoped upstream prefix change. No command
+compatibility change, product plugin, live consumer switch or service retirement
+has been implemented. OS sandbox, cron/delegation and busy-command acceptance
+checks remain open; Task 1 must not be marked complete yet.
+
+The owner subsequently resolved this gate: integrate directly into Hermes and
+remove obsolete commands. Retire the # layer rather than preserve it through a
+proxy or core patch; no mandatory /john namespace. Tasks 1 and 3 command-parity
+requirements are superseded by this amendment. Continue data/plugin work while
+retaining the remaining isolation and candidate acceptance gates before cutover.
