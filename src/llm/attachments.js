@@ -38,6 +38,7 @@ const failure = code => ({ success: false, code, error: {
   ATTACHMENT_EXPIRED: 'Waktu analisis lampiran habis.',
   ATTACHMENT_CANCELLED: 'Analisis lampiran dibatalkan.',
   ATTACHMENT_BUDGET_EXHAUSTED: 'Batas dua analisis lampiran per turn tercapai.',
+  ATTACHMENT_ANALYSIS_TIMEOUT: 'Layanan analisis lampiran melewati batas waktu.',
   ATTACHMENT_ANALYSIS_FAILED: 'Analisis lampiran belum menghasilkan teks yang dapat digunakan.'
 }[code] });
 
@@ -103,8 +104,8 @@ export function createAttachmentTools({ audio, media, deadline = Date.now() + 90
       if (error) result = failure(error);
       else if (typeof text !== 'string' || !text.trim()) result = failure('ATTACHMENT_ANALYSIS_FAILED');
       else result = { success: true, kind: entry.kind, text: text.trim().slice(0, 12000), untrusted: true, truncated: text.trim().length > 12000 };
-    } catch {
-      result = failure(stateError() || (timerController.signal.aborted ? 'ATTACHMENT_EXPIRED' : 'ATTACHMENT_ANALYSIS_FAILED'));
+    } catch (error) {
+      result = failure(stateError() || (timerController.signal.aborted ? 'ATTACHMENT_EXPIRED' : error?.name === 'TimeoutError' ? 'ATTACHMENT_ANALYSIS_TIMEOUT' : 'ATTACHMENT_ANALYSIS_FAILED'));
     } finally {
       clearTimeout(timer);
       if (onAbort) combined.removeEventListener('abort', onAbort);

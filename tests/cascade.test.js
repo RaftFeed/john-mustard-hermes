@@ -10,6 +10,16 @@ const nativeReply = { candidates: [{ content: { parts: [{ text: "OK" }] } }] };
 const openAIReply = { choices: [{ message: { content: "OK" }, finish_reason: "stop" }] };
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
+test('multimodal analysis has a bounded 60-second attempt while text keeps 25 seconds', async t => {
+  setup(t);
+  const timeouts = [];
+  t.mock.method(AbortSignal, 'timeout', ms => {timeouts.push(ms); return new AbortController().signal;});
+  t.mock.method(globalThis, 'fetch', async () => response(nativeReply));
+  await generateContent(rotator, {contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/ogg',data:'dGVzdA=='}}]}]}, ['ag/media-timeout']);
+  await generateContent(rotator, payload, ['ag/text-timeout']);
+  assert.deepEqual(timeouts, [60000,25000]);
+});
+
 test("Cascade: upstream IP block skips the provider pool without killing gateway keys", async (t) => {
   setup(t);
   const keys = new KeyRotator(["gateway-key"]);

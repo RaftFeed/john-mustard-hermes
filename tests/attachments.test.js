@@ -68,6 +68,14 @@ test('audio and document inputs are supported with stable kinds', async () => {
   assert.deepEqual(tools.descriptors.map(d => d.kind), ['audio', 'document']);
 });
 
+test('provider timeout is reported distinctly without exposing its exception', async () => {
+  const tools = make({analyze: async () => {throw new DOMException('private provider details', 'TimeoutError');}});
+  const result = await tools.execute({attachmentId:tools.descriptors[0].id});
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'ATTACHMENT_ANALYSIS_TIMEOUT');
+  assert.doesNotMatch(JSON.stringify(result), /private provider/);
+});
+
 test('WhatsApp videos retain their native MIME and visual/audio analysis prompt', async () => {
   for (const mimetype of ['video/mp4', 'video/webm', 'video/3gpp', 'video/quicktime']) {
     const tools = make({media:{buffer:Buffer.from('video fixture'),mimetype,filename:'clip.mp4'},

@@ -110,6 +110,9 @@ archives, leaves built-ins alone, and disables model-based consolidation.
 All conversation turns use Hermes, including images, videos, documents and voice notes.
 Hermes reads turn-scoped attachments with `analyzeAttachment` and can then continue
 with its coding tools in the same turn. Analysis does not execute tools itself.
+The current attachment is read before reasoning starts, and its observations or
+transcription enter the newest context. Analysis failures are reported explicitly;
+the agent does not search the host for a replacement viewer or expired media file.
 Supported images, videos, audio, PDF and plain text are limited to 10 MiB each, at most
 two attachments and two analyses per turn. Unsupported inputs fail explicitly.
 Provider/model failover remains John's callback; there is no legacy agent fallback.

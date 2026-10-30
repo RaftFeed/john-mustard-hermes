@@ -119,6 +119,7 @@ async function callModel(rotator, model, payload, deadline, signal) {
       if (!baseUrl) throw new Error("Nous Portal proxy belum dikonfigurasi.");
       const upstreamModel = isNous ? model.slice(5) : model;
       const url = native ? `${baseUrl}/v1beta/models/${model}:generateContent` : `${baseUrl}${isNous ? "" : "/v1"}/chat/completions`;
+      const attemptMs = Math.min(payload.contents?.some(c => c.parts?.some(p => p.inlineData)) ? 60000 : 25000, remaining);
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -127,7 +128,7 @@ async function callModel(rotator, model, payload, deadline, signal) {
           ...(!isNous ? { "x-goog-api-key": key } : {})
         },
         body: JSON.stringify(native ? payload : geminiPayloadToOpenAI(upstreamModel, payload)),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.min(25000, remaining))]) : AbortSignal.timeout(Math.min(25000, remaining))
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(attemptMs)]) : AbortSignal.timeout(attemptMs)
       });
       if (!res.ok) {
         const err = new Error(await res.text());
