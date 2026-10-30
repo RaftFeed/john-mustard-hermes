@@ -1,6 +1,7 @@
 # Native Hermes migration: contract probes
 
-This directory currently contains compatibility tests, not a replacement bot.
+This directory contains compatibility tests and candidate business-data modules,
+not a replacement bot.
 Production still uses the existing hybrid runtime. Do not start a second live
 WhatsApp consumer from these files.
 
@@ -81,3 +82,25 @@ extension `src/extensions/hermes.js` still exposes `manageRemoteServer` via
 
 The upstream lock is for contract reproduction only. It is not a completed
 security review or approval of that revision for native production deployment.
+
+## Candidate data layer and backups
+
+`plugins/john/store.py` opens an existing database in read/write mode without
+creating an empty replacement or changing its schema. Scope comes from
+`identity.py`, which validates the authenticated WhatsApp session and explicit
+owner aliases. Database paths and owner configuration are operator settings,
+not model tool arguments. This code is not yet installed in the live gateway.
+
+Backup commands (use private paths outside Git):
+
+```sh
+python native/scripts/backup.py --database /private/bot.db --vault /private/vault --destination /private/backups/new-snapshot
+python native/scripts/verify_backup.py /private/backups/new-snapshot
+```
+
+SQLite backup captures committed WAL state. The vault is copied with a SHA-256
+manifest; source symlinks are refused. A final cutover backup additionally
+requires draining the writer/scheduler so the database and vault correspond to
+the same application state. A failure may leave an incomplete destination;
+do not restore a directory whose manifest verification fails. Configuration,
+OAuth credentials and WhatsApp session backup are separate operational steps.
