@@ -1,0 +1,195 @@
+"""One-way Sheets monitoring copy; local SQLite and evidence remain authoritative."""
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+from .logbook import COLUMNS, missing
+
+ID_PATTERN = re.compile(r'^[a-zA-Z0-9_-]+$')
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        raise ValueError('Redirect Google tidak diizinkan.')
+
+
+def google_request(method, url, body=None, headers=None):
+    target = urllib.parse.urlsplit(url)
+    if target.scheme != 'https' or target.hostname not in {
+            'oauth2.googleapis.com', 'sheets.googleapis.com', 'www.googleapis.com'} or target.username:
+        raise ValueError('Endpoint Google tidak diizinkan.')
+    headers = dict(headers or {})
+    if isinstance(body, dict):
+        body = json.dumps(body).encode()
+        headers['Content-Type'] = 'application/json'
+    if isinstance(body, str):
+        body = body.encode()
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
+            data = response.read(10 * 1024 * 1024 + 1)
+            if len(data) > 10 * 1024 * 1024:
+                raise ValueError('Respons Google terlalu besar.')
+            return json.loads(data) if data else {}
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f'Google HTTP {error.code}') from None
+
+
+class GoogleClient:
+    def __init__(self, credentials, *, request=google_request):
+        self.credentials, self.request, self._token = credentials, request, None
+
+    def token(self):
+        if self._token:
+            return self._token
+        credentials = self.credentials
+        if credentials.get('type') == 'authorized_user':
+            values = {'grant_type': 'refresh_token', 'client_id': credentials['client_id'],
+                      'client_secret': credentials['client_secret'], 'refresh_token': credentials['refresh_token']}
+        elif credentials.get('type') == 'service_account':
+            # PyJWT[crypto] is already a pinned Hermes core dependency.
+            import jwt
+            now = int(time.time())
+            assertion = jwt.encode({'iss': credentials['client_email'],
+                                    'scope': 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file',
+                                    'aud': 'https://oauth2.googleapis.com/token', 'iat': now, 'exp': now + 3600},
+                                   credentials['private_key'], algorithm='RS256')
+            values = {'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion}
+        else:
+            raise ValueError('Jenis kredensial Google tidak didukung.')
+        result = self.request('POST', 'https://oauth2.googleapis.com/token', urllib.parse.urlencode(values),
+                              {'Content-Type': 'application/x-www-form-urlencoded'})
+        self._token = result.get('access_token')
+        if not self._token:
+            raise ValueError('Google tidak mengembalikan access token.')
+        return self._token
+
+    def headers(self):
+        return {'Authorization': 'Bearer ' + self.token()}
+
+    def ensure_book(self, book, folder, key):
+        if book.get('spreadsheet_id'):
+            return book['spreadsheet_id']
+        if not ID_PATTERN.fullmatch(folder or '') or not re.fullmatch(r'[a-zA-Z0-9:_-]+', key):
+            raise ValueError('ID folder atau buku tidak valid.')
+        query = f"'{folder}' in parents and trashed = false and appProperties has {{ key='johnLogbook' and value='{key}' }}"
+        params = urllib.parse.urlencode({'q': query, 'fields': 'files(id)', 'pageSize': '2'})
+        found = self.request('GET', 'https://www.googleapis.com/drive/v3/files?' + params, headers=self.headers()).get('files', [])
+        if len(found) > 1:
+            raise ValueError('Ada duplikat spreadsheet; perlu pemeriksaan manual.')
+        if found:
+            return found[0]['id']
+        result = self.request('POST', 'https://www.googleapis.com/drive/v3/files?fields=id',
+                              {'name': 'Logbook - ' + book['name'], 'mimeType': 'application/vnd.google-apps.spreadsheet',
+                               'parents': [folder], 'appProperties': {'johnLogbook': key}}, self.headers())
+        ident = result.get('id', '')
+        if not ID_PATTERN.fullmatch(ident):
+            raise ValueError('Google tidak mengembalikan ID spreadsheet.')
+        return ident
+
+    def write_sheet(self, ident, values, tab='Logbook'):
+        if not ID_PATTERN.fullmatch(ident or ''):
+            raise ValueError('ID spreadsheet tidak valid.')
+        base = f'https://sheets.googleapis.com/v4/spreadsheets/{ident}'
+        metadata = self.request('GET', base + '?fields=sheets.properties(title,sheetId,gridProperties)', headers=self.headers())
+        sheets = [item.get('properties', {}) for item in metadata.get('sheets', [])]
+        if tab is None:
+            tab = sheets[0].get('title', 'Logbook') if sheets else 'Logbook'
+        existing = next((item for item in sheets if item.get('title') == tab), None)
+        requests = []
+        if existing is None:
+            requests.append({'addSheet': {'properties': {'title': tab,
+                             'gridProperties': {'rowCount': max(1000, len(values)), 'columnCount': 10}}}})
+        else:
+            grid = existing.get('gridProperties', {})
+            for dimension, current, needed in [('ROWS', grid.get('rowCount', 0), len(values)),
+                                                ('COLUMNS', grid.get('columnCount', 0), 10)]:
+                if needed > current:
+                    requests.append({'appendDimension': {'sheetId': existing['sheetId'], 'dimension': dimension,
+                                                         'length': needed - current}})
+        if requests:
+            self.request('POST', base + ':batchUpdate', {'requests': requests}, self.headers())
+        cell_range = "'" + tab.replace("'", "''") + f"'!A1:J{len(values)}"
+        url = base + '/values/' + urllib.parse.quote(cell_range, safe='') + '?valueInputOption=RAW'
+        self.request('PUT', url, {'majorDimension': 'ROWS', 'values': values}, self.headers())
+        return f'https://docs.google.com/spreadsheets/d/{ident}/edit'
+
+
+@contextmanager
+def sync_lock(database):
+    path = Path(database).with_suffix('.sheets.lock')
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(descriptor, 'r+b') as stream:
+        if os.name == 'nt':
+            import msvcrt
+            if path.stat().st_size == 0:
+                stream.write(b'0')
+                stream.flush()
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            yield
+        finally:
+            if os.name == 'nt':
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
+    caller.require_owner()
+    store = logbook.store
+    if not folder_id and not sheet_id:
+        return {'synced': False, 'reason': 'Google Sheets belum dikonfigurasi.'}
+    database = store.db.execute('PRAGMA database_list').fetchone()[2]
+
+    def snapshot():
+        return [(book['id'], book['name'], [(row['id'], row['revision']) for row in logbook.entries(caller, book['id'])])
+                for book in logbook.books(caller)]
+
+    try:
+        with sync_lock(database):
+            initial = snapshot()
+            if folder_id and not store.get_setting('logbook_instance_id'):
+                store.set_setting('logbook_instance_id', str(uuid.uuid4()))
+            for book in logbook.books(caller):
+                rows = logbook.entries(caller, book['id'])
+                values = [list(COLUMNS) + ['id', 'status']]
+                for row in rows:
+                    evidence = logbook.vault.get(caller, row['vault_id'])
+                    extension = {'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf'}[evidence['mimetype']]
+                    values.append([f"files/{row['id']}{extension}" if key == 'file' else row.get(key, '') for key in COLUMNS]
+                                  + [str(row['id']), 'draft: ' + ', '.join(row['missing']) if row['missing'] else 'siap ekspor'])
+                if folder_id:
+                    ident = client.ensure_book(book, folder_id, f"{store.get_setting('logbook_instance_id')}:{book['id']}")
+                    with store.db:
+                        store.db.execute('UPDATE logbook_books SET spreadsheet_id=? WHERE id=?', (ident, book['id']))
+                    client.write_sheet(ident, values, tab=None)
+                else:
+                    tab = f"Logbook {book['id']} - " + re.sub(r'[\[\]:*?/\\]', '_', book['name'])
+                    client.write_sheet(sheet_id, values, tab=tab)
+            with store.db:
+                store.db.execute('BEGIN IMMEDIATE')
+                unchanged = initial == snapshot()
+                store.set_setting('logbook_dirty', '0' if unchanged else '1')
+            store.set_setting('logbook_sync_error', '')
+            store.set_setting('logbook_synced_at', datetime.now(timezone.utc).isoformat())
+            ident = logbook.active(caller)['spreadsheet_id'] if folder_id else sheet_id
+            return {'synced': unchanged, 'url': f'https://docs.google.com/spreadsheets/d/{ident}/edit'}
+    except Exception:
+        store.set_setting('logbook_dirty', '1')
+        store.set_setting('logbook_sync_error', 'Sinkronisasi belum berhasil; data lokal aman.')
+        return {'synced': False, 'reason': 'Sinkronisasi belum berhasil; data lokal aman dan akan dicoba kembali.'}

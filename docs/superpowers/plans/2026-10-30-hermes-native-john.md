@@ -191,3 +191,12 @@ remove obsolete commands. Retire the # layer rather than preserve it through a
 proxy or core patch; no mandatory /john namespace. Tasks 1 and 3 command-parity
 requirements are superseded by this amendment. Continue data/plugin work while
 retaining the remaining isolation and candidate acceptance gates before cutover.
+
+Candidate data access, backup/verification and real Hermes plugin registration
+are implemented. Six business tools now cover tasks, notes, contacts, historical
+agenda, vault and logbooks; the native pre-dispatch hook persists owner photo
+evidence before analysis. Logbook export and one-way Sheets parity tests pass.
+The full native suite has 65 passing tests and upstream plugin validation passes
+all mandatory checks. Generic media/provider, scheduling migration, sandbox
+acceptance, deployment and production cutover are still outstanding. See
+`native/FEATURE_MAP.md`; do not infer completion from the presence of plugin code.

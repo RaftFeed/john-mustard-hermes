@@ -6,3 +6,7 @@ provides_tools:
   - john_notes
   - john_contacts
   - john_agenda
+  - john_vault
+  - john_logbook
+provides_hooks:
+  - pre_gateway_dispatch

@@ -25,4 +25,14 @@ SCHEMAS = [
     schema('john_agenda', 'Read or complete existing John reminders/events. Use native cronjob_manage to create new '
            'scheduled work. Existing John rows remain available for migration and historical lookup.',
            ['list', 'complete', 'delete'], {'id': ID}),
+    schema('john_vault', 'Owner-only persistent document/evidence vault. List records or resolve an actual file '
+           'for native analysis or sending. Never guess IDs or paths.', ['list', 'get'], {'id': ID}),
+    schema('john_logbook', 'Owner-only activity logbooks, original evidence, CSV export and one-way Sheets sync. '
+           'Draft evidence before analysis. Fill date/time/location/type/category only from explicit user data; '
+           'leave unknown fields empty. Update the existing draft ID instead of creating another.',
+           ['status', 'books', 'new', 'use', 'list', 'draft', 'update', 'enable', 'disable', 'export', 'sync'],
+           {'id': ID, 'name': STRING, 'path': STRING,
+            'changes': {'type': 'object', 'properties': {key: STRING for key in
+                        ['tanggal', 'mulai', 'selesai', 'keterangan', 'tipe', 'lokasi', 'berita']},
+                        'additionalProperties': False}}),
 ]

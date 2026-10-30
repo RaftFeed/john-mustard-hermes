@@ -1,6 +1,6 @@
 # Native Hermes migration: contract probes
 
-This directory contains compatibility tests and candidate business-data modules,
+This directory contains compatibility tests and a candidate native John plugin,
 not a replacement bot.
 Production still uses the existing hybrid runtime. Do not start a second live
 WhatsApp consumer from these files.
@@ -90,6 +90,14 @@ creating an empty replacement or changing its schema. Scope comes from
 `identity.py`, which validates the authenticated WhatsApp session and explicit
 owner aliases. Database paths and owner configuration are operator settings,
 not model tool arguments. This code is not yet installed in the live gateway.
+
+The plugin now registers six business tools and an inbound evidence hook through
+Hermes' native `register(ctx)` API. Logbooks retain book IDs, revision state,
+original evidence and complete-only CSV/archive export. The Google client uses
+fixed endpoints, rejects redirects, preserves per-book spreadsheet IDs, and
+keeps dirty state after failed or outdated syncs. All required upstream plugin
+validation checks pass; see `FEATURE_MAP.md` for the documented identity API
+warning and the remaining runtime migration boundaries.
 
 Backup commands (use private paths outside Git):
 

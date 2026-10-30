@@ -1,0 +1,56 @@
+"""Persist owner logbook photo evidence before native agent/media analysis."""
+
+import re
+
+from .identity import resolve_caller
+from .logbook import Logbook
+from .store import Store
+from .tools import configured_vault
+
+
+def capture_photo(event, *, read_config):
+    source = event.source
+    if not source or source.chat_type != 'dm' or getattr(source.platform, 'value', '') != 'whatsapp':
+        return None
+    if getattr(event.message_type, 'value', '') != 'photo' or not event.media_urls:
+        return None
+    values = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': source.chat_id,
+              'HERMES_SESSION_CHAT_TYPE': source.chat_type, 'HERMES_SESSION_USER_ID': source.user_id}
+    try:
+        caller = resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '')
+        if not caller.owner:
+            return None
+    except (ValueError, PermissionError):
+        return None
+    requested = bool(re.search(r'\blogbook\b', event.text or '', re.IGNORECASE))
+    try:
+        store = Store(read_config('JOHN_DB_PATH', ''))
+        try:
+            if not requested and store.get_setting('logbook_enabled') != '1':
+                return None
+            requested = True  # automatic capture failures also need an honest status
+            logbook = Logbook(store, configured_vault(store, read_config))
+            drafts = []
+            for index, path in enumerate(event.media_urls):
+                message_id = str(event.message_id or '')
+                if index:
+                    message_id += f':{index}'
+                drafts.append(logbook.draft(caller, path, message_id))
+        finally:
+            store.close()
+        details = ', '.join(f"Draft ID {row['id']}" for row in drafts)
+        return {'action': 'rewrite', 'text': (event.text or '') +
+                f'\n[John logbook: {details}; bukti asli dan draft sudah tersimpan. '
+                'Gunakan john_logbook update pada ID tersebut. Jangan membuat entri lain. '
+                'Deskripsi harus faktual; tanggal, jam, tipe, lokasi dan kategori hanya dari data eksplisit '
+                'pengguna. Biarkan metadata yang belum diketahui kosong dan tanyakan sekaligus.]'}
+    except Exception:
+        if requested:
+            return {'action': 'rewrite', 'text': (event.text or '') +
+                    '\n[John logbook: draft belum tersimpan; jangan mengklaim penyimpanan atau sinkronisasi berhasil.]'}
+        return None
+
+
+def pre_gateway_dispatch(event, **kwargs):
+    from agent.secret_scope import get_secret
+    return capture_photo(event, read_config=get_secret)

@@ -1,0 +1,168 @@
+"""John logbooks on the existing schema, independent of agent/model orchestration."""
+
+import csv
+from datetime import datetime
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import tarfile
+
+from .store import record_id, text, now_ms
+from .vault import LIMIT
+
+COLUMNS = ('tanggal', 'mulai', 'selesai', 'keterangan', 'file', 'tipe', 'lokasi', 'berita')
+FIELDS = tuple(field for field in COLUMNS if field != 'file')
+
+
+def missing(data):
+    return [field for field in FIELDS if not str(data.get(field) or '').strip()]
+
+
+def validate(data):
+    for key, value in data.items():
+        if key not in FIELDS:
+            raise ValueError('Kolom logbook tidak dikenal.')
+        text(value, key, maximum=4000, empty=True)
+    if data.get('tanggal'):
+        if not re.fullmatch(r'\d{2}/\d{2}/\d{4}', data['tanggal']):
+            raise ValueError('Tanggal harus DD/MM/YYYY.')
+        datetime.strptime(data['tanggal'], '%d/%m/%Y')
+    for key in ('mulai', 'selesai'):
+        if data.get(key) and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', data[key]):
+            raise ValueError('Jam harus HH:MM.')
+    if data.get('mulai') and data.get('selesai') and data['selesai'] <= data['mulai']:
+        raise ValueError('Jam selesai harus setelah mulai pada hari yang sama.')
+
+
+class Logbook:
+    def __init__(self, store, vault):
+        self.store, self.vault = store, vault
+
+    def _dirty(self):
+        self.store.db.execute('INSERT INTO bot_settings(key,value,updated_at) VALUES (?,?,?) '
+                              'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
+                              ('logbook_dirty', '1', now_ms()))
+
+    def books(self, caller):
+        caller.require_owner()
+        return self.store._rows('SELECT * FROM logbook_books ORDER BY id')
+
+    def active(self, caller):
+        caller.require_owner()
+        ident = int(self.store.get_setting('logbook_active', '1'))
+        row = self.store.db.execute('SELECT * FROM logbook_books WHERE id=?', (ident,)).fetchone()
+        if row is None:
+            raise LookupError('Logbook aktif tidak ditemukan.')
+        return dict(row)
+
+    def select(self, caller, ident):
+        caller.require_owner()
+        if self.store.db.execute('SELECT id FROM logbook_books WHERE id=?', (record_id(ident),)).fetchone() is None:
+            raise LookupError('Logbook tidak ditemukan.')
+        self.store.set_setting('logbook_active', str(ident))
+        return self.active(caller)
+
+    def create_book(self, caller, name):
+        caller.require_owner()
+        name = text(name, 'Nama logbook', maximum=80)
+        with self.store.db:
+            self.store.db.execute('INSERT OR IGNORE INTO logbook_books(name) VALUES (?)', (name,))
+            ident = self.store.db.execute('SELECT id FROM logbook_books WHERE name=?', (name,)).fetchone()[0]
+            self._dirty()
+        return self.select(caller, ident)
+
+    def entries(self, caller, book_id=None):
+        caller.require_owner()
+        ident = self.active(caller)['id'] if book_id is None else record_id(book_id)
+        result = []
+        for row in self.store._rows('SELECT * FROM logbook_entries WHERE book_id=? ORDER BY id', (ident,)):
+            data = json.loads(row.pop('data'))
+            result.append({**row, **data, 'missing': missing(data)})
+        return result
+
+    def draft(self, caller, source_path, message_id):
+        caller.require_owner()
+        message_id = text(message_id, 'ID pesan', maximum=1000)
+        source_path = Path(source_path).resolve(strict=True)
+        if source_path.stat().st_size > LIMIT:
+            raise ValueError('Bukti melebihi 40 MB.')
+        # Read through the vault allowlist before hashing untrusted paths.
+        if not any(source_path.is_relative_to(root) for root in self.vault.cache_roots):
+            raise PermissionError('Bukti harus berasal dari cache media yang diizinkan.')
+        data = source_path.read_bytes()
+        book_id = self.active(caller)['id']
+        keys = [f'{book_id}:' + hashlib.sha256(alias.encode() + message_id.encode() + data).hexdigest()
+                for alias in caller.aliases]
+        with self.store.db:
+            self.store.db.execute('BEGIN IMMEDIATE')
+            existing = self.store.db.execute(f"SELECT id FROM logbook_entries WHERE source IN ({','.join('?' for _ in keys)})",
+                                              keys).fetchone()
+            if existing:
+                ident = existing[0]
+            else:
+                evidence = self.vault.ingest(caller, source_path)
+                if evidence['mimetype'] not in {'image/jpeg', 'image/png', 'application/pdf'}:
+                    raise ValueError('Bukti logbook harus JPG, PNG, atau PDF.')
+                canonical_key = f'{book_id}:' + hashlib.sha256(caller.chat_id.encode() + message_id.encode() + data).hexdigest()
+                ident = self.store.db.execute('INSERT INTO logbook_entries(source,book_id,vault_id,data) VALUES (?,?,?,?)',
+                                               (canonical_key, book_id, evidence['id'],
+                                                json.dumps({field: '' for field in FIELDS}))).lastrowid
+            self._dirty()
+        return next(row for row in self.entries(caller) if row['id'] == ident)
+
+    def update(self, caller, ident, patch):
+        caller.require_owner()
+        ident = record_id(ident)
+        if not isinstance(patch, dict) or not patch or patch.keys() - set(FIELDS):
+            raise ValueError('Kolom pembaruan logbook tidak valid.')
+        book_id = self.active(caller)['id']
+        with self.store.db:
+            row = self.store.db.execute('SELECT data FROM logbook_entries WHERE id=? AND book_id=?',
+                                         (ident, book_id)).fetchone()
+            if row is None:
+                raise LookupError('Entri tidak ditemukan dalam logbook aktif.')
+            data = {**json.loads(row[0]), **patch}
+            validate(data)
+            self.store.db.execute('UPDATE logbook_entries SET data=?,revision=revision+1 WHERE id=? AND book_id=?',
+                                  (json.dumps(data, ensure_ascii=False), ident, book_id))
+            self._dirty()
+        return next(row for row in self.entries(caller) if row['id'] == ident)
+
+    def export(self, caller, destination):
+        caller.require_owner()
+        rows = [row for row in self.entries(caller) if not row['missing']]
+        if not rows:
+            raise ValueError('Belum ada entri lengkap untuk diekspor.')
+        buffer = io.StringIO(newline='')
+        writer = csv.writer(buffer, lineterminator='\r\n')
+        writer.writerow(COLUMNS)
+        attachments = []
+        total = 0
+        for row in rows:
+            evidence = self.vault.get(caller, row['vault_id'])
+            extension = {'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf'}.get(evidence['mimetype'])
+            if not extension:
+                raise ValueError('Jenis bukti tidak didukung.')
+            archive_name = f"files/{row['id']}{extension}"
+            values = [archive_name if key == 'file' else row[key] for key in COLUMNS]
+            writer.writerow(["'" + value if re.match(r'^\s*[=+@-]', value) else value for value in values])
+            path = Path(evidence['path'])
+            total += path.stat().st_size
+            if total > LIMIT:
+                raise ValueError('Ekspor melebihi 40 MB.')
+            attachments.append((archive_name, path))
+        payload = buffer.getvalue().encode('utf-8')
+        if total + len(payload) > LIMIT:
+            raise ValueError('Ekspor melebihi 40 MB.')
+        destination = Path(destination)
+        # Exclusive output prevents a model-requested export overwriting existing evidence.
+        with destination.open('xb') as stream, tarfile.open(fileobj=stream, mode='w:gz') as archive:
+            info = tarfile.TarInfo('data.csv')
+            info.size, info.mode = len(payload), 0o600
+            archive.addfile(info, io.BytesIO(payload))
+            for name, path in attachments:
+                archive.add(path, arcname=name, recursive=False)
+        destination.chmod(0o600)
+        return {'entries': len(rows), 'path': str(destination)}
