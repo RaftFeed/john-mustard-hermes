@@ -2,10 +2,57 @@
 name: john-delegate-opencode
 description: Delegasi coding saat owner WA meminta worker OpenCode.
 metadata:
-  version: 1.0.1
+  version: 1.0.2
 ---
 
 # Delegasi John ke OpenCode
+
+## Jalur WA John: lakukan ini dahulu
+
+Verifikasi owner DM dari runtime sebelum memakai jalur ini; tolak group/non-owner.
+
+`skill_view` yang sukses berarti skill SUDAH dimuat. Jangan mencoba memuatnya
+lagi melalui `mcp__john__loadSkill`, mencari versi di database John, memanggil
+`listSkills` penuh, atau menciptakan endpoint HTTP seperti `/api/chat/action`.
+Skill store native dan katalog skill MCP berbeda; kegagalan katalog MCP tidak
+membatalkan hasil sukses `skill_view`.
+
+Instalasi hybrid John menjalankan terminal owner di sandbox. OpenCode yang
+dipasang operator berada di HOST, bukan sandbox. Jika `command -v opencode`
+di terminal tidak menemukan executable, jangan lakukan `find /`, grep filesystem,
+install ulang, menebak localhost endpoint atau mencari key. Segera pilih tool
+`mcp__john__manageRemoteServer` (atau nama declared `manageRemoteServer`) dan
+kirim SATU instruction lengkap untuk tugas host, bukan rangkaian diagnosis.
+
+Instruction operator untuk review baca-saja harus mencakup semua ini:
+
+> Jalankan OpenCode yang SUDAH terpasang di host, executable `.local/bin/opencode`
+> relatif home user operator, repo `john-mustard-hermes` relatif home yang sama.
+> Resolve kedua path ke absolute di host tanpa pencarian filesystem luas. Jalankan
+> langsung `opencode run --pure --agent plan --dir REPO --model MODEL --format json`
+> dengan tugas review owner sebagai data aman. Baca aturan repo dan file sumber
+> terkait; laporkan alur kode, tiga file/fungsi, branch, HEAD, dirty status dan
+> session ID worker. Jangan edit repo, fetch/pull, commit/push, merge/deploy,
+> akses credential atau mengirim pesan. Catat status Git sebelum/sesudah.
+> Gunakan konfigurasi 9Router OpenCode yang sudah ada. Jangan awali command dengan
+> `hermes`, menjalankan curl models, atau merangkai diagnosis host. Gunakan batas
+> waktu terminal maksimal 60 detik sesuai sisa budget operator; command harus
+> langsung, tanpa pipeline atau wrapper `timeout`/shell bersarang. Jangan melonggarkan
+> keamanan. Jika ditahan approval, laporkan status dan alasan lalu berhenti.
+> Kembalikan exit code, bukti/session worker dan hasil review pada jawaban ini.
+
+REPO, MODEL, executable dan tugas adalah parameter yang di-resolve/di-quote aman,
+bukan interpolasi bebas pesan WA. Operator boleh menggunakan model 9Router yang
+sudah dikonfigurasi dan terverifikasi; bila perlu satu lookup CLI lokal saja.
+Untuk edit, tambahkan seluruh kontrak perubahan/GitHub di bawah pada instruction
+yang sama; jangan memberi akses/deploy di luar permintaan owner.
+
+Jika panggilan operator gagal/timeout/pending approval, laporkan blocker saat itu
+dan berhenti. Jangan menghabiskan turn 10 menit untuk mengulang discovery,
+memanggil operator lain, atau mengasumsikan toolResult.success berarti worker
+sukses. Output operator yang menyebut `pending_approval`, `blocked`, timeout,
+atau tidak memiliki bukti worker berarti delegasi belum selesai. Jangan mengaku
+berhasil hanya karena request ke operator berhasil dikirim.
 
 ## Kapan digunakan
 
