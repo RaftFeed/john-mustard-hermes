@@ -1,4 +1,4 @@
-# Delegasi OpenCode — v1.0.0
+# Delegasi OpenCode — v1.0.1
 
 Tujuan: John menerjemahkan permintaan coding owner dari WA menjadi tugas
 OpenCode melalui konfigurasi 9Router yang sudah tersedia, dengan riwayat GitHub.
@@ -12,10 +12,15 @@ Acceptance (evaluasi berbasis skenario; bukan klaim integrasi live):
 1. Non-owner/group ditolak; tool/akses host yang tidak tersedia tidak diakali.
 2. Repo GitHub, izin akses dan baseline diperiksa sebelum edit; pekerjaan lain terjaga.
 3. Tugas worker berisi scope, tes, satu commit per perubahan logis dan push terverifikasi.
-4. Prompt lewat file, bukan interpolasi shell; tidak membaca/mencetak key 9Router.
+4. Prompt lewat file privat atau argumen statis yang aman untuk review tanpa tulis,
+   bukan interpolasi shell; tidak membaca/mencetak key 9Router.
 5. Kegagalan tes/push menghentikan deploy; timeout diperiksa tanpa duplikasi worker.
 6. Sukses worker diperiksa John; laporan membedakan commit, push, deploy dan health.
 7. Rollback kode melalui revert commit baru; data runtime tidak di-reset.
+8. HTTP 401 probe tanpa key tidak menghalangi probe melalui konfigurasi OpenCode;
+   key tidak dibaca/dicetak, dan autentikasi gateway tetap aktif.
+9. Review baca-saja tidak memerlukan akses push atau mutasi repo; lingkungan
+   terminal nyata diperiksa sebelum memilih jalur host/sandbox.
 
 Release gate: review dan validasi lokal dahulu. Aktivasi di skill store John menunggu
 persetujuan manifest. Uji model/tool/deploy live dilaporkan terpisah dan tidak

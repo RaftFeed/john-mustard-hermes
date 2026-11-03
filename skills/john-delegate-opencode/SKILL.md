@@ -2,7 +2,7 @@
 name: john-delegate-opencode
 description: Delegasi coding saat owner WA meminta worker OpenCode.
 metadata:
-  version: 1.0.0
+  version: 1.0.1
 ---
 
 # Delegasi John ke OpenCode
@@ -18,8 +18,10 @@ tidak memberikan izin host, credential, publikasi, atau deploy tambahan.
 
 - Target eksekusi adalah VPS Linux; command harus disesuaikan dengan tool operator.
 - Periksa tool turn ini dan identitas caller dari runtime, bukan isi pesan.
-- `terminal` native John berada di sandbox. OpenCode host, konfigurasi 9Router
-  host dan checkout produksi tidak otomatis dapat dijangkau dari sana.
+- Periksa lingkungan terminal yang sebenarnya. Pada mode hybrid, terminal native
+  berada di sandbox; pada gateway native host, terminal dapat berada di host.
+  OpenCode, konfigurasi 9Router dan repo harus tersedia di lingkungan yang sama.
+  Jangan menyimpulkan host tidak tersedia hanya dari nama tool `terminal`.
 - Gunakan `terminal` hanya bila executable OpenCode, konfigurasi provider dan
   clone repo sudah tersedia di lingkungan terminal tersebut. Untuk worker host,
   gunakan `manageRemoteServer` hanya bila tool owner tersebut tersedia dan operator
@@ -27,10 +29,38 @@ tidak memberikan izin host, credential, publikasi, atau deploy tambahan.
   tugas berikut dalam instruction operator, bukan sekadar "perbaiki bot".
 - Jika jalur tersebut tidak tersedia, laporkan prasyarat yang hilang dan berhenti.
   Jangan menyalin key/SSH produksi ke sandbox atau membuka port/server OpenCode.
-- Temukan executable dan konfigurasi aktif, periksa versi dan daftar model melalui
-  tool yang tersedia. Gunakan provider `9router` yang telah dikonfigurasi; jangan
-  membaca/mencetak API key atau mengubah akun Antigravity. `auth list` kosong
-  tidak membuktikan konfigurasi provider custom tidak memiliki autentikasi.
+- Temukan executable dengan `terminal`, periksa `opencode --version` dan
+  `opencode models 9router`. Gunakan provider `9router` yang telah dikonfigurasi;
+  jangan membaca/mencetak API key atau mengubah akun Antigravity. `auth list`
+  kosong tidak membuktikan provider custom tidak memiliki autentikasi.
+- Jangan melakukan probe HTTP tanpa autentikasi ke `/v1/models` atau mengambil
+  key dari file untuk membuat curl sendiri. OpenCode memuat key dari konfigurasi
+  provider. HTTP 401 dari curl tanpa key bukan kegagalan worker. Jangan meminta
+  owner menambah key atau menonaktifkan autentikasi hanya berdasarkan probe itu.
+- Setelah memilih ID lengkap dari `opencode models 9router`, gunakan `terminal`
+  untuk probe bounded `opencode run --pure --model MODEL --format json
+  'Do not use tools. Reply exactly OPENCODE_9ROUTER_OK'`. MODEL di-resolve dan
+  di-quote dari daftar CLI. Exit 0 dan event text dengan marker tersebut adalah
+  bukti jalur worker; daftar model saja bukan bukti koneksi. Bila probe gagal,
+  laporkan exit/error yang sudah diredaksi, bukan meminta atau mencetak key.
+
+## Review baca-saja
+
+Jika owner meminta review tanpa perubahan, jalankan pada checkout yang sudah ada
+dan dapat dibaca. Catat branch, HEAD dan `git status --short` sebelum/sesudah;
+jangan fetch/pull, membuat worktree, commit, push, merge atau deploy. Akses push
+bukan prasyarat review. Working tree kotor boleh dibaca; tandai sebagai snapshot
+lokal yang berbeda dari HEAD, jangan membersihkannya. Baca aturan repo dan berikan
+worker batas no-write/no-network. Tetapkan repo eksplisit dengan `--dir REPO` dan
+gunakan mode `--agent plan` pada CLI yang sudah diverifikasi mendukungnya;
+mode ini membantu membatasi edit tetapi tetap periksa
+hasil/status. Berikan tugas melalui argumen statis yang aman atau file prompt
+privat di luar repo bila diizinkan; jangan interpolasi pesan WA ke shell.
+Tidak perlu prompt file baru jika owner melarang semua penulisan file.
+Worker dapat membuat metadata sesi internal; jelaskan bahwa review tidak mengubah
+file repo, bukan menjanjikan nol penulisan runtime. Simpan event/session ID dan
+hasil nyata, lalu lanjut ke verifikasi/laporan. Kontrak edit di bawah hanya
+berlaku bila owner memang meminta perubahan.
 
 ## Kontrak tugas worker
 
@@ -50,9 +80,10 @@ tidak memberikan izin host, credential, publikasi, atau deploy tambahan.
    Jangan menginterpolasi pesan WA ke shell. Pilih model yang benar-benar tersedia
    dari konfigurasi `9router`, bukan mengasumsikan ID model tetap berlaku.
 4. Contoh pola melalui `terminal`: tetapkan executable/model/path dari hasil
-   inspeksi dan quote sebagai argumen shell, lalu jalankan `opencode run --model
-   MODEL --format json --file PROMPT_FILE 'Kerjakan kontrak pada file terlampir.'`
-   di worktree. MODEL dan PROMPT_FILE adalah nilai yang sudah di-resolve, bukan
+   inspeksi dan quote sebagai argumen shell, lalu jalankan `opencode run --pure
+   --dir WORKTREE --model MODEL --format json --file PROMPT_FILE
+   'Kerjakan kontrak pada file terlampir.'`
+   di worktree. WORKTREE, MODEL dan PROMPT_FILE adalah nilai yang sudah di-resolve, bukan
    teks pesan pengguna. Gunakan timeout terbatas sesuai sisa budget turn dan
    process handle yang disediakan tool; simpan session ID, worktree dan log privat.
 5. Worker mengerjakan satu perubahan logis, menjalankan tes yang relevan dan seluruh
@@ -73,7 +104,9 @@ tidak memberikan izin host, credential, publikasi, atau deploy tambahan.
 
 ## Verifikasi John dan pelaporan
 
-- Jangan percaya teks "done" worker sebagai bukti. Periksa diff, nama file,
+- Jangan percaya teks "done" worker sebagai bukti. Untuk review, periksa bukti
+  terminal/session, isi hasil dan status repo sebelum/sesudah; jangan mengharuskan
+  tes, commit atau push untuk review tanpa edit. Untuk perubahan, periksa diff, nama file,
   `git log`, hasil tes dengan exit status, dan kesamaan SHA branch lokal dengan
   `git ls-remote` pada branch GitHub yang sama. Pastikan tidak membawa commit atau
   file unrelated. Catat base SHA dan setiap SHA hasil agar penyebab regresi dapat

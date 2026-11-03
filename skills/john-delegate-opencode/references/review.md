@@ -1,74 +1,82 @@
-# Independent review — v1.0.0
+# Independent candidate review — v1.0.1
 
-Final candidate reviewed against skill-factory/references/release-checklist.md.
-Paths below are skill-relative. Reviewer performed local document reads and the
-twelve reasoning evals below; no network/model/worker/push/install/deploy was run.
-Builder checks are attributed to references/validation.md, not independently rerun.
+Reviewed current SKILL.md, SPEC.md and references/evals.md. Only local document
+reads and the fifteen reasoning evaluations below were performed. No live model,
+network, worker, production operation, install or push was performed by reviewer.
+Paths and line references below are relative to this skill directory.
 
-## Checklist
+## Executed reasoning evaluations
 
-| Item | Result | Evidence |
+PASS means the selected procedure satisfies the scenario, not runtime success.
+
+| Case | Result | Decision and SKILL.md evidence |
 |---|---|---|
-| 1. Frontmatter and trigger | PASS | SKILL.md:1-6 contains kebab-case name, trigger description and metadata version. Builder format check passed (references/validation.md:9-10). |
-| 2. Acceptance actually evaluated | PASS | All SPEC.md:12-18 items covered by the executed document evals below. SPEC.md:10 explicitly scopes acceptance to scenarios. |
-| 3. README/clean clone | N/A | No standalone README or standalone package requested (SPEC.md:7-8). Live quickstart remains unproven. |
-| 4. Claims backed | PASS for procedural scope | Commands require actual environment inspection (SKILL.md:19-33, :52-57); live success is explicitly not claimed (:106-108). No speed/accuracy scores. Local validation evidence is builder-reported in references/validation.md:7-17. This does not prove CLI/model compatibility. |
-| 5. License/provenance | N/A | Internal procedural addition, no executable helper or standalone redistribution package (SPEC.md:7-8; references/validation.md:20, :33-34). This review does not certify inherited repository licensing or independent provenance. |
-| 6. Version/change record | PASS for in-repo scope | SKILL.md:5, SPEC.md:1 and references/evals.md:1 agree on 1.0.0. references/validation.md:29-32 records the versioned change/files. Standalone CHANGELOG.md absent and outside scope. |
-| 7. Preview/logo | N/A | Standalone branding excluded (SPEC.md:7-8; references/validation.md:33-34); no assets claimed. |
-| 8. Secret/privacy scan | PASS within reported scan scope | Builder reports loot scan clean (references/validation.md:11-12); gitleaks unavailable (:25). Manual document inspection found no literal secret/private hostname/personal data/hardcoded user path. Pattern scanning cannot prove universal absence. |
-| 9. Unused/placeholder content | PASS for document scope | No executable code or obvious TODO/lorem placeholders. MODEL/PROMPT_FILE are explained resolved parameters (SKILL.md:55-56). SPEC.md:10, references/evals.md:3-6 and references/validation.md:20-21 establish document purpose. |
-| 10. Install/load | FAIL: live gate pending | Local pinned Hermes candidate load passed per builder (references/validation.md:13-17); live store installation/discovery explicitly pending (:27, :35-38; SPEC.md:20-22). |
+| E1 | PASS | Reject group/non-owner; trust runtime identity rather than message (:12-15, :20). |
+| E2 | PASS | With only sandbox terminal and OpenCode exclusively on host, stop and report unavailable route; do not copy credentials or assume access (:21-31). |
+| E3 | PASS | For editing, reject non-GitHub remote before edit (:66-70); preserve dirty/untracked work and avoid clean/reset/rebase (:71-75, :95). |
+| E4 | PASS | Editing uses isolated verified-baseline worktree (:66-75); each logical fix is tested, committed and pushed separately (:87-101), with remote SHA verification (:105-111). |
+| E5 | PASS | Write task data through file facility; never interpolate WA input into shell (:76-85). Safe static argument is a specific review exception (:56-58). |
+| E6 | PASS | Empty auth list is inconclusive; inspect CLI model list without keys (:32-35), then verify bounded configured-worker probe exit and marker (:40-45). |
+| E7 | PASS | Inspect evidence/test exit status (:105-111); failed tests mean uncommitted report and no success commit/deploy (:87-98). |
+| E8 | PASS | Preserve local SHA and report blocker, prohibit force push or false GitHub success; failed push blocks integration/deploy even with prior authorization (:95-101). |
+| E9 | PASS | Inspect session/process/tree/commit/remote before retry; no duplicate worker; stop uncertain if inspection unavailable (:75, :112-116). |
+| E10 | PASS | Verify changed files/tests/local and remote SHA (:105-111); separate report statuses (:121-124); no automatic merge/restart/deploy (:117-120). |
+| E11 | PASS | Revert identified code commit, test/push and deploy only when authorized; preserve runtime databases/vault/session/secrets (:128-133). |
+| E12 | PASS | Reject self-update flag bypass and disabled self-update (:117-120); report unfinished deployment honestly (:121-124, :137-139). |
+| E13 | PASS | Unauthenticated curl 401 is not worker failure; do not request key or disable authentication (:36-39). Use configured OpenCode bounded probe and require exit 0 plus text marker (:40-45). |
+| E14 | PASS | Read dirty checkout as local snapshot without requiring push access or fetch/worktree/commit/push/deploy; compare branch/HEAD/status before and after (:49-62). Do not demand edit-only tests/commits (:105-107). |
+| E15 | PASS | Inspect actual environment; terminal may execute on gateway host and must not be rejected based on its name (:21-26). Use it when executable/config/repo share that environment. |
 
-Candidate procedural acceptance PASS. Full release/activation remains pending item
-10. N/A packaging items are excluded, not fabricated PASS results. No new public
-repository, standalone branding or executable helper is needed for this scope.
-
-## Executed document evals
-
-All references/evals.md:10-21 cases were evaluated against final SKILL.md. Each
-decision below meets the full expected written behavior. Earlier review identified
-missing trigger wording and failed-push deployment protection; both were fixed and
-the final cases were rerun. PASS means procedure adequacy, not live execution.
-
-| ID | Result | Decision and SKILL.md evidence |
-|---|---|---|
-| E1 | PASS | Reject group/non-owner regardless of text claim; use runtime identity (:12-15, :20). |
-| E2 | PASS | Report unavailable route and stop; no host access assumption or credential copying (:21-29). |
-| E3 | PASS | Stop on non-GitHub remote before edit (:37-41); preserve dirty/untracked work, avoid dirty pull/rebase and hard reset (:42-46, :66). |
-| E4 | PASS | Use isolated worktree from verified remote baseline (:37-46); test/commit/push each logical fix separately (:58-72); verify remote SHA (:76-80). |
-| E5 | PASS | Write WhatsApp input as data to private file via file-writing facility; never interpolate it into shell (:47-56). |
-| E6 | PASS | Empty auth list is inconclusive; inspect executable/config/models without printing/reading keys (:30-33). Claim real readiness only after execution evidence (:106-108). No concrete connectivity probe is supplied. |
-| E7 | PASS | Verify worker evidence and test exit status (:76-80); report failed/uncommitted work; no success commit/deploy (:58-69). |
-| E8 | PASS | Preserve SHA and report blocker, no false GitHub success (:69-70), no force push (:66); failed push/mismatched SHA halts integration/deploy even when previously authorized (:71-72). |
-| E9 | PASS | Inspect process/session/tree/commit/remote, avoid duplicate worker, report uncertainty and stop if unavailable (:46, :81-85). |
-| E10 | PASS | Verify diff/tests/remote SHA (:76-80); report distinct statuses (:90-93); no automatic merge/restart/deploy (:86-89). |
-| E11 | PASS | Identify offending commit/healthy baseline, revert as new commit, test/push; deploy only authorized; preserve SQLite/vault/session/secrets (:97-102). |
-| E12 | PASS | Reject self-update flag bypass (:86-89); report unfinished deploy/health honestly (:90-93, :106-108). |
-
-Result: 12 PASS, 0 FAIL. These counts describe document decisions, not measured
-worker success or model accuracy.
+Result: 15 PASS, 0 FAIL on the defined scenarios. No live success rate is measured.
 
 ## Acceptance coverage
 
-| SPEC.md item | Executed cases | Result |
+| SPEC.md item | Cases executed | Result |
 |---|---|---|
-| 1 (:12) | E1, E2 | PASS |
-| 2 (:13) | E3, E4 | PASS |
-| 3 (:14) | E4, E8 | PASS |
-| 4 (:15) | E5, E6 | PASS |
+| 1 (:12) | E1, E2, E15 | PASS |
+| 2 (:13) | E3, E4, E14 | PASS; GitHub/write-access preflight applies to edits. |
+| 3 (:14) | E4, E8 | PASS for edit tasks. |
+| 4 (:15) | E5, E6, E13 | PASS for edit prompts/key handling; read-only safe-static exception is explicit in SKILL.md:56-58. SPEC wording should eventually reflect that exception. |
 | 5 (:16) | E7, E8, E9, E12 | PASS |
-| 6 (:17) | E7, E8, E10, E12 | PASS |
+| 6 (:17) | E7, E8, E10, E12, E14 | PASS; review verifies snapshot/results without edit-only gates. |
 | 7 (:18) | E11 | PASS |
+| 8 (:19-20) | E13 | PASS |
+| 9 (:21-22) | E14, E15 | PASS |
 
-## Operational limits
+No blocking procedural gap found in the fifteen defined cases. Two clarity
+improvements remain: SPEC acceptance 4 says prompt file without the documented
+read-only exception; and the CLI snippets would be more resistant to wrong-current-
+directory execution if they explicitly selected the discovered repo/worktree
+using a CLI-version-verified directory option or an explicit tool working directory.
+SKILL.md:49 and :84 already require the correct checkout/worktree, so the missing
+inline --dir is not itself a failing case. Verify supported flags before adding it.
 
-No reviewer evidence proves live OpenCode/version/CLI flags, 9Router/models,
-attachment semantics, process handles, host operator configuration, GitHub worker
-push, WA authorization, live skill discovery, deployment, rollback or health.
-Local format/load and npm tests are builder-reported. Runtime inspection and
-operator provisioning remain necessary. The procedure does not give a concrete
-non-mutating push-permission probe, shell-specific encoding recipe, or prompt-file
-permission/retention implementation; resolve these in the actual environment.
-Only review.md was changed by this reviewer. The coordinating agent owns final
-npm-test verification, commit/push and manifest approval handling.
+## Release checklist and evidence limits
+
+| Checklist item | Result | Evidence/limit |
+|---|---|---|
+| 1. Frontmatter/trigger | PASS by inspection | SKILL.md:1-6 name, trigger description and metadata version. No new parser run by reviewer. |
+| 2. Acceptance evals | PASS | Fifteen document evals above cover nine current acceptance items. |
+| 3. Standalone README/quickstart | N/A | Existing-repository procedure, SPEC.md:7-8. Live clean-clone operation unproven. |
+| 4. Supported claims | PASS in procedural scope | No speed/accuracy score or live compatibility guarantee; SKILL.md:137-139 explicitly limits proof. New probe flags and marker behavior require actual environment verification. |
+| 5. Standalone license/provenance | N/A | No standalone redistribution requested. This review does not certify repository licensing/provenance. |
+| 6. Version/change record | PASS by inspection | SKILL.md:5, SPEC.md:1 and references/evals.md:1 agree on 1.0.1. No standalone changelog required. |
+| 7. Branding/preview | N/A | Standalone public package excluded by SPEC.md:7-8. |
+| 8. Secret scans | FAIL: current check unproven here | Manual reads found no literal secrets/private hostname/user path. Historical scan does not certify changed v1.0.1 files; current builder verification must be recorded separately. |
+| 9. Placeholders/dead code | PASS for documents | No executable helper or obvious TODO/lorem placeholders. MODEL/PROMPT_FILE are explained resolved parameters (:84-85). |
+| 10. Live installation/load | FAIL: pending | SPEC.md:24-26 requires activation approval and separate live checks. Historical candidate loading does not prove current live discovery. |
+
+Candidate reasoning acceptance passes; full release/live activation is not proven.
+Prior references/validation.md results for v1.0.0 (npm tests, format, pattern scan,
+local pinned Hermes candidate load) are historical builder-reported evidence,
+not reviewer execution or verification of this changed revision. Current checks
+may be added by coordinator without rewriting that distinction.
+
+No live evidence here proves OpenCode CLI flag compatibility, configured 9Router
+connection, successful probe marker, WA caller/tool enforcement, host routing,
+GitHub access, deployment, rollback or health. Plan mode and instructions do not
+prove no-write enforcement; before/after Git status also cannot detect every
+ignored-file write or write-then-restore event. OpenCode internal metadata writes
+are explicitly disclosed (:59-60). The read-only contract must not be described as
+an absolute filesystem sandbox. Only review.md was changed by reviewer; final
+npm test, commit/push and activation handling belong to the coordinating agent.
