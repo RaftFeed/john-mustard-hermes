@@ -1,9 +1,7 @@
-Native Hermes/Baileys transport: [setup, acceptance, and rollback](WHATSAPP_MIGRATION.md).
-
 # John Mustard Hermes
 
 Hermes is the single conversation runtime for text, voice notes, images and documents.
-John provides scoped tools, storage, scheduling and WhatsApp transport. The [owner dashboard](DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read [MIGRATION.md](MIGRATION.md) and the
+John provides scoped tools, storage, scheduling and WhatsApp transport. The [owner dashboard](DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read the
 [Hermes runtime guide](hermes_bridge/README.md) before running this checkout;
 deployment details below describe the inherited John architecture.
 

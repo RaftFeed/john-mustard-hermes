@@ -95,7 +95,6 @@ services:
       - ./src:/app/src
       - ./dashboard:/app/dashboard:ro
       - ./config:/app/config:ro
-      - ./system-prompt.md:/app/system-prompt.md:ro
       - ./data:/app/data
       - ./vault:/app/vault
       - ./skills:/app/skills

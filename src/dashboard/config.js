@@ -7,7 +7,7 @@ export const hash = text => createHash("sha256").update(text).digest("hex");
 export function activePrompt(store, root = process.cwd()) {
   const override = store?.getSetting?.("dashboard.prompt.active", "");
   if (override) return { content: override, source: "Dashboard override", revision: hash(override) };
-  for (const relative of ["config/system-prompt.md", "system-prompt.md"]) {
+  for (const relative of ["config/system-prompt.md"]) {
     const file = path.join(root, relative);
     if (fs.existsSync(file)) {
       const content = fs.readFileSync(file, "utf8");

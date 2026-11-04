@@ -37,7 +37,7 @@ export function buildSelfUpdatePrompt(instruction) {
     "   cd " + SELF_UPDATE_REPO + " && git fetch origin && git pull --rebase origin " + branch,
     "   Jika terjadi conflict saat rebase, WAJIB langsung jalankan `git rebase --abort` untuk menjaga repo tetap bersih, JANGAN dipaksa (no force push), dan laporkan conflict tersebut.",
     "1. Baca dulu kode terkait sebelum mengubah apa pun.",
-    "2. Edit HANYA file di dalam: src/, tests/, scripts/, skills/, config/, atau system-prompt.md.",
+    "2. Edit HANYA file di dalam: src/, tests/, scripts/, skills/, atau config/.",
     "3. DILARANG menyentuh: .env, docker-compose.yml, key-oracle/, 9router-data/, oauth_session_vps.json, dan semua file *.bak-*.",
     "4. Setelah selesai, WAJIB jalankan test gate ini dan tempel hasilnya:",
     "   cd " + SELF_UPDATE_REPO + " && docker run --rm -v $PWD:/app -w /app node:24-slim sh -c 'node --test tests/*.test.js'",

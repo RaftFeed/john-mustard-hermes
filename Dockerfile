@@ -8,7 +8,6 @@ COPY dashboard/ ./dashboard/
 COPY scripts/ ./scripts/
 COPY config/ ./config/
 COPY skills/ ./skills/
-COPY system-prompt.md ./
 
 RUN mkdir -p /app/data /app/vault/documents /app/vault/receipts /app/vault/id_cards /app/vault/media
 
