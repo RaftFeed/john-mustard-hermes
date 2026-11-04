@@ -24,10 +24,12 @@ mention langsung atau reply ke John; owner di grup tetap memakai hak grup.
   arah; kegagalan sinkronisasi mempertahankan dirty state untuk retry.
 - Native cron memiliki pengiriman pengingat, deadline, digest dan retry Sheets.
   Pertahankan tepat satu consumer WhatsApp, penulis data bisnis dan scheduler.
-- [native/DASHBOARD.md](native/DASHBOARD.md) mencatat dashboard admin Hermes
-  dengan autentikasi melalui proxy `/dashboard`, user service terpisah dan
-  loopback 4600/4610. Ini menggantikan jalur dashboard legacy tanpa menghidupkan
-  consumer lama; bukan UI bisnis John lama.
+- [native/DASHBOARD.md](native/DASHBOARD.md): dashboard John asli dan login
+  Google/Cloudflare Access dipertahankan pada `john-dashboard`. UI Hermes/password
+  yang sempat dipasang ditolak pengguna dan dinonaktifkan. Halaman Hermes ditambah
+  menggunakan komponen/style John: sesi, cron, memori baca dan info runtime.
+  Prompt native dan rekonsiliasi tugas/agenda memakai adapter; MCP/skill registry
+  masih konflik dan belum tersinkron native. Lihat dokumen untuk batas fitur.
 - `src/`, `hermes_bridge/`, `whatsapp_bridge/`, `runner/` dan konfigurasi Docker
   memuat jalur hybrid/legacy serta kontrak regresi. Banyak bagian README lama
   menjelaskan arsitektur sebelum cutover; jangan menyalakannya sebagai runtime
@@ -98,3 +100,21 @@ Secret scan skill bersih; `gitleaks` tidak tersedia. Jalur skill/routing telah
 diperiksa, tetapi discovery otomatis pada katalog desktop baru belum diuji.
 Scope tugas ini instalasi lokal; publikasi repo skill terpisah belum diminta
 dan tidak dilakukan. File skill global berada di luar Git repo proyek ini.
+
+## Checkpoint integrasi dashboard — 2026-11-04 WIB
+
+User menegaskan style dan semua fitur John asli harus dipertahankan; fitur Hermes
+adalah tambahan, bukan penggantian frontend/login. Web John asli telah diperiksa
+live: root/UI 200 dan API tanpa JWT 401; gateway WhatsApp tetap connected.
+Suite `npm test` setelah perubahan adapter lulus; 117 tes native kandidat lulus
+(tidak termasuk tes speech di luar task). Review konfigurasi sensitif dibatasi
+field whitelist; auth dan CSRF diuji sebelum adapter. UI lint Impeccable bersih.
+Tambahan halaman Hermes telah dideploy dari archive commit-addressed `435d85c`
+ke service dashboard terpisah: welcome 200, bundle memuat renderNative, endpoint
+native tanpa JWT 401, service dashboard/gateway active dan WhatsApp connected.
+Service Hermes SPA/password dan path proxy sebelumnya disabled; John dashboard
+enabled untuk reboot. Browser lokal ditolak Work settings, sehingga acceptance
+visual setelah login owner belum dilakukan. MCP/skills native tetap adapter
+lanjutan yang belum selesai; jangan menyebut seluruh fitur native sudah parity. Commit paralel `435d85c` sudah mengikutsertakan
+perubahan task beserta banyak file lain; jangan rewrite atau mengklaim semua
+file tambahan tersebut milik task ini.
