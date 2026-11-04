@@ -229,3 +229,17 @@ diperiksa manual. Low 10,95/11,00 detik; biasa 34,08/35,257; Medium
 32,206/27,561; High 49,85/43,297. Bukan latensi penuh Hermes/WA atau SLA.
 Laporan/hasil lengkap: reports/2026-11-05-secretary-benchmark/README.md.
 Dua tes fixture lulus; npm test lulus. Konfigurasi John tidak berubah.
+
+## Checkpoint Low default / higher worker - 2026-11-05 WIB
+
+User meminta Low menjadi default, bukan hanya fallback, serta penilaian kompleksitas
+setiap permintaan dan delegasi jika tidak mampu. Canonical config baru berada di
+native/model_tiers.json: main Low; availability fallback High lalu Sonnet; native
+delegate worker pinned High dengan cadangan Sonnet, depth/concurrency satu.
+SOUL berisi kriteria eskalasi, bukti/hasil wajib diperiksa dan larangan eskalasi
+izin/duplikasi mutasi. Grup tetap restricted; delegation ditambah tanpa host tools.
+Detail: native/MODEL_ESCALATION.md. Tes kandidat native 128 lulus, npm test lulus.
+Probe native nyata: parent Low, child High, toolset kosong fixture, HIGHER_OK 323.
+Probe keputusan Low: routine memakai john_tasks; proof kompleks dan deadlock
+yang belum terpecahkan memilih delegate_task. Konfigurasi live sudah diset;
+deployment SOUL baru dan restart masih menunggu pada checkpoint sebelum commit.

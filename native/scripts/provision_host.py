@@ -83,11 +83,8 @@ def prepare(root, legacy, *, live=False):
     routes = owner_routes(phone)
     base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
         'context.engine': 'john_hour',
-        'fallback_providers': [{'provider': 'custom', 'model': 'ag/gemini-3.8-flash-low',
-                                'base_url': base, 'api_mode': 'chat_completions',
-                                'key_env': 'OPENAI_API_KEY'}],
-        'agent.api_max_retries': 1,
-        'model.provider': 'custom', 'model.default': 'ag/claude-sonnet-4-6',
+        **json.loads((Path(__file__).parents[1] / 'model_tiers.json').read_text()),
+        'model.provider': 'custom', 'model.default': 'ag/gemini-3.8-flash-low',
         'model.base_url': base, 'model.api_mode': 'chat_completions',
         'model.key_env': 'OPENAI_API_KEY', 'terminal.backend': 'local',
         'auxiliary.vision.provider': 'custom', 'auxiliary.vision.model': 'ag/gemini-3.8-flash',
@@ -103,7 +100,7 @@ def prepare(root, legacy, *, live=False):
             'whatsapp.require_mention': True, 'whatsapp.free_response_chats': [],
             'whatsapp.mention_patterns': [],
             'terminal.cwd': str(root / 'group-context'),
-            'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify'],
+            'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify', 'delegation'],
             'platforms.whatsapp.enabled': live, 'platforms.whatsapp.extra': {
                 'bridge_port': 3010, 'session_path': str(home / 'platforms/whatsapp/session'),
                 'bridge_script': str(root / 'hermes-source/scripts/whatsapp-bridge/bridge.js'),
