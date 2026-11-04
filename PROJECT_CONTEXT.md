@@ -154,3 +154,11 @@ recovery tidak diputus. Detail, batas turn utuh dan rollback: native/HOUR_CONTEX
 126 tes native kandidat lulus, termasuk plugin loader, hook provider nyata dan
 SessionStore rollover dengan history tetap ada; `npm test` juga lulus. Pada
 checkpoint sebelum commit, aktivasi konfigurasi dan deployment masih menunggu.
+
+Aktivasi berikutnya selesai dari release `d007259`: kedua konfigurasi profile
+memilih `john_hour`, plugin loader live di default/owner berhasil dan seleksi
+request teruji membuang contoh pesan kedaluwarsa. Tepat satu owner alias route
+cocok di kedua scope. Launcher baru memuat idle shim; suite exact release lulus
+128 tes native (termasuk dua tes speech yang sudah di-commit pekerjaan paralel).
+Gateway/dashboard active dan WhatsApp connected. Tidak ada pesan WA baru untuk
+membuktikan balasan langsung setelah mapping repair. Tidak ada reset history.

@@ -50,3 +50,9 @@ in both actual profile scopes as well as WhatsApp connection health. For rollbac
 select `compressor`, restore the prior host launcher and restart. Never roll back
 session/business databases. Owner transport mappings remain shared independently
 of this policy; see `OWNER_ROUTING.md`.
+
+Activation checkpoint (2026-11-05 WIB): release `d007259` deployed; both real
+profiles load `john_hour` and pass a read-only request-selection probe. Each
+profile resolves the owner LID through exactly one route. The committed release
+passed 128 native tests; gateway/dashboard active, WhatsApp connected. Fresh WA
+response acceptance after the owner mapping repair remains unverified.
