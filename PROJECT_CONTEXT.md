@@ -243,3 +243,10 @@ Probe native nyata: parent Low, child High, toolset kosong fixture, HIGHER_OK 32
 Probe keputusan Low: routine memakai john_tasks; proof kompleks dan deadlock
 yang belum terpecahkan memilih delegate_task. Konfigurasi live sudah diset;
 deployment SOUL baru dan restart masih menunggu pada checkpoint sebelum commit.
+
+Aktivasi selesai: release `078d940` terpasang, default/owner sama-sama melaporkan
+primary Low dan worker High, depth satu; SOUL di kedua home cocok release.
+Suite exact release 130 tes lulus (termasuk tes lain yang sudah tracked), service
+gateway/dashboard active dan WhatsApp connected. Tidak ada reset riwayat atau
+pesan WA synthetic yang dikirim. Keputusan eskalasi tetap kebijakan model dengan
+probe contoh, bukan jaminan klasifikasi sempurna untuk setiap pesan mendatang.

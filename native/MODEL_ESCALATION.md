@@ -59,3 +59,9 @@ These examples verify working routing and sample decisions, not perfect
 classification of every future message. Actual incoming WA acceptance remains
 distinct from synthetic probes. Persistent chat history and user data are not
 reset to apply the default-model change.
+
+Activation: release `078d940` passed 130 committed native tests and was deployed.
+Both real profiles report Low default and High worker, depth one; both SOUL
+files match the release. WhatsApp is connected and the original John dashboard
+is active. `npm test` passed before commit. Live WA owner acceptance remains
+separate from the synthetic classification/delegation probes above.
