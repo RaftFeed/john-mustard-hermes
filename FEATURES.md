@@ -15,9 +15,12 @@ See `native/HOST_MIGRATION.md` for actual verification and remaining live WA che
 Native WhatsApp group intake requires direct bot mention or reply to a bot
 message; free-response chats and custom mention patterns are empty. Ordinary
 group text, stickers, emoji and replies to other members do not trigger a turn.
-Native slash commands retain upstream's explicit-command handling. SOUL.md
+The John pre-dispatch guard also requires addressing for group slash commands. SOUL.md
 preserves John's concise informal persona, respectful family tone and no closing
 help offers. Sender identity comes from the current authenticated message.
+Per-message context resolves contact names and communication preferences using
+the current sender's verified phone/LID aliases. It includes no unrelated notes
+or full contact directory. Owner messages in groups retain non-owner privilege.
 
 Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 

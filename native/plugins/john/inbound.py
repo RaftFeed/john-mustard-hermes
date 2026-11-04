@@ -1,6 +1,7 @@
 """Persist owner logbook photo evidence before native agent/media analysis."""
 
 import re
+import sqlite3
 
 from .identity import resolve_caller
 from .logbook import Logbook
@@ -54,6 +55,16 @@ def capture_photo(event, *, read_config):
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
     from .attachments import record_video
+    from .persona import addressed_group, speaker_prompt
+    if not addressed_group(event):
+        return {'action': 'skip'}
+    try:
+        context = speaker_prompt(event, read_config=get_secret)
+        if context:
+            event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, context]))
+    except (OSError, ValueError, PermissionError, sqlite3.Error):
+        # No invented speaker identity or cross-user preference on unavailable data.
+        pass
     try:
         record_video(event, read_config=get_secret)
     except (OSError, ValueError, PermissionError):

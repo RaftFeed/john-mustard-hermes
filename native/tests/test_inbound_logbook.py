@@ -1,13 +1,14 @@
 import unittest
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 import upstream  # noqa: F401
 from gateway.config import Platform
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.session import SessionSource
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
-from john.inbound import capture_photo
+from john.inbound import capture_photo, pre_gateway_dispatch
 import test_logbook as fixtures
 
 
@@ -43,6 +44,21 @@ class InboundLogbookTests(unittest.TestCase):
         def forbidden(*args):
             self.fail('Group must be rejected before reading owner configuration')
         self.assertIsNone(capture_photo(self.event(group=True), read_config=forbidden))
+
+    def test_native_group_guard_skips_before_context_or_storage_access(self):
+        event = self.event(group=True)
+        event.raw_message = {'botIds': ['90000@lid'], 'body': '/help'}
+        with patch('agent.secret_scope.get_secret', side_effect=AssertionError('must not read storage/config')):
+            self.assertEqual(pre_gateway_dispatch(event), {'action': 'skip'})
+
+    def test_speaker_context_and_photo_rewrite_are_composed(self):
+        event = self.event()
+        event.channel_prompt = 'existing platform hint'
+        with patch('agent.secret_scope.get_secret', side_effect=self.config):
+            result = pre_gateway_dispatch(event)
+        self.assertIn('existing platform hint', event.channel_prompt)
+        self.assertIn('KONTEKS JOHN UNTUK PENGIRIM', event.channel_prompt)
+        self.assertIn('Draft ID', result['text'])
 
     def test_non_logbook_photo_is_ignored_unless_enabled(self):
         self.assertIsNone(capture_photo(self.event('lihat gambar ini'), read_config=self.config))

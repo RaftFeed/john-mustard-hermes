@@ -1,0 +1,85 @@
+import json
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+from john.persona import addressed_group, speaker_prompt, transport_aliases
+
+
+class PersonaContextTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.database = self.root / 'john.db'
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.executescript('CREATE TABLE contacts(name TEXT,phone TEXT,role TEXT,relationship TEXT);'
+                'CREATE TABLE notes(id INTEGER,chat_id TEXT,key TEXT,content TEXT,updated_at INTEGER);')
+            connection.execute('INSERT INTO contacts VALUES (?,?,?,?)', ('Mami', '15551230002', '', 'ibu'))
+            connection.executemany('INSERT INTO notes VALUES (?,?,?,?,?)', [
+                (1, '15551230002@c.us', 'preferensi_komunikasi', 'Panggil Bunda, pakai aku/kamu.', 2),
+                (2, '15551230001@c.us', 'preferensi_komunikasi', 'OWNER PRIVATE PREFERENCE', 3),
+                (3, '15551230002@c.us', 'rekening', 'PRIVATE BANK RECORD', 4)])
+            connection.commit()
+        (self.root / 'lid-mapping-90002_reverse.json').write_text(json.dumps('15551230002'))
+        (self.root / 'lid-mapping-15551230002.json').write_text(json.dumps('90002'))
+        self.config = {'JOHN_OWNER_IDS': '15551230001,90001@lid', 'JOHN_DB_PATH': str(self.database),
+                       'JOHN_WHATSAPP_SESSION': str(self.root)}
+
+    def event(self, sender='90002@lid', *, group=True, raw=None):
+        source = SimpleNamespace(platform=SimpleNamespace(value='whatsapp'), user_id=sender,
+            chat_id='12345@g.us' if group else sender, chat_type='group' if group else 'dm')
+        return SimpleNamespace(source=source, raw_message=raw, text='hello')
+
+    def context(self, event):
+        text = speaker_prompt(event, read_config=self.config.get)
+        return text, json.loads(text[text.index('{'):])
+
+    def test_verified_lid_restores_current_speaker_and_own_preference(self):
+        text, data = self.context(self.event())
+        self.assertEqual(data['speaker_name'], 'Mami')
+        self.assertEqual(data['address'], 'Mami')
+        self.assertIn('Panggil Bunda', data['communication_preference'])
+        self.assertFalse(data['owner_privilege'])
+        self.assertNotIn('OWNER PRIVATE', text)
+        self.assertNotIn('PRIVATE BANK', text)
+
+    def test_switching_sender_never_carries_previous_speaker(self):
+        self.context(self.event())
+        text, data = self.context(self.event('90003@lid'))
+        self.assertEqual(data['speaker_name'], 'belum terverifikasi')
+        self.assertEqual(data['communication_preference'], '')
+        self.assertNotIn('Mami', text)
+
+    def test_owner_in_group_has_group_tone_and_no_owner_privilege(self):
+        _, data = self.context(self.event('90001@lid'))
+        self.assertEqual(data['address'], 'Rafid')
+        self.assertFalse(data['owner_privilege'])
+        self.assertIn('tanpa gw/lu', data['default_tone'])
+        _, dm = self.context(self.event('90001@lid', group=False))
+        self.assertTrue(dm['owner_privilege'])
+        self.assertEqual(dm['address'], 'Lord atau Mas')
+
+    def test_broken_reverse_mapping_does_not_borrow_contact_or_preferences(self):
+        (self.root / 'lid-mapping-15551230002.json').write_text(json.dumps('different'))
+        self.assertEqual(transport_aliases('90002@lid', self.root), {'90002@lid'})
+        _, data = self.context(self.event())
+        self.assertEqual(data['communication_preference'], '')
+        self.assertEqual(data['speaker_name'], 'belum terverifikasi')
+
+    def test_strict_group_gate_including_slash_and_plain_bot_name(self):
+        for text in ['hello', '[Sticker]', '/help', '@John', 'John']:
+            event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
+            self.assertFalse(addressed_group(event))
+        self.assertFalse(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90003@lid'})))
+        self.assertTrue(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid']})))
+        self.assertTrue(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90000@lid'})))
+        self.assertTrue(addressed_group(self.event(group=False)))
+        for malformed in [{'botIds': None}, {'botIds': '90000@lid'},
+                          {'botIds': ['90000@lid'], 'mentionedIds': None}]:
+            self.assertFalse(addressed_group(self.event(raw=malformed)))
