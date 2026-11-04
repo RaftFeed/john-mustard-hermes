@@ -12,6 +12,13 @@ writer and one scheduler remain mandatory. Legacy # commands/hybrid deployment
 are retired; historical sections below document the legacy contracts/tests.
 See `native/HOST_MIGRATION.md` for actual verification and remaining live WA check.
 
+Native WhatsApp group intake requires direct bot mention or reply to a bot
+message; free-response chats and custom mention patterns are empty. Ordinary
+group text, stickers, emoji and replies to other members do not trigger a turn.
+Native slash commands retain upstream's explicit-command handling. SOUL.md
+preserves John's concise informal persona, respectful family tone and no closing
+help offers. Sender identity comes from the current authenticated message.
+
 Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ---
