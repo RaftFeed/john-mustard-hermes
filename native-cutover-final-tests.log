@@ -1,0 +1,712 @@
+npm notice run john-mustard-bot@1.0.0 test
+npm notice run node --test tests/*.test.js && node src/extensions/index.js && node src/waha.js && node src/minecraft.js && node src/hermes.js && node src/skills_sync.js && node src/crystallize.js && node src/server.js && python scripts/test_runner.py && python -m unittest discover -s hermes_bridge -p test_*.py
+✔ Adapter: geminiPayloadToOpenAI translates system, user, tools, and tool responses (2.5394ms)
+✔ Adapter: openAIToGeminiResponse translates tool_calls and reasoning_content (1.8705ms)
+✔ LLM Engine: extractCandidateText filters out leaked CoT headers without thought flag (6.1467ms)
+✔ new owner session bounds automatic history by ID while retaining stored history (17.3982ms)
+✔ agent jobs isolate owner DM, reject recursion and persist session selection (1.5755ms)
+✔ cron is WIB, validates fields and respects day alternatives (0.7772ms)
+✔ bounded goals, completion, scheduling dedup and restart recovery (268.3424ms)
+✔ pause aborts active wait and retains paused state; fast commands never call a model (107.4916ms)
+✔ expired scheduled runs recover outside their cron minute and capacity errors retry (114.9467ms)
+✔ attachment descriptors expose metadata only and normalize MIME and filename (5.5035ms)
+✔ attachment analysis passes only data parts and scoped signal to callback, caches identical queries (1.8127ms)
+✔ invalid ID, another turn ID, invalid questions and disposed registries never call analyzer (2.9478ms)
+✔ attachment input validation rejects malformed, empty, executable and oversized data (1.3353ms)
+✔ audio and document inputs are supported with stable kinds (0.4402ms)
+✔ provider timeout is reported distinctly without exposing its exception (0.7059ms)
+✔ WhatsApp videos retain their native MIME and visual/audio analysis prompt (2.0312ms)
+✔ large valid base64 attachments at 5 MiB and the 10 MiB limit decode without recursion (122.34ms)
+✔ analysis has a two-call budget, output cap and never accepts tool call objects (1.3407ms)
+✔ expired or cancelled turns cannot start analysis; in-flight analysis aborts on dispose (7.6669ms)
+✔ timeout bounds even an analyzer that ignores its signal, and exceptions reveal no private data (46.6358ms)
+[LLM attempt] model=ag/media-timeout status=ok durationMs=4
+[LLM] model=ag/media-timeout provider=ag status=ok durationMs=5
+[LLM attempt] model=ag/text-timeout status=ok durationMs=1
+[LLM] model=ag/text-timeout provider=ag status=ok durationMs=1
+[LLM attempt] model=oc/deepseek-v4.1-flash-free status=403 durationMs=1
+[LLM] model=oc/deepseek-v4.1-flash-free provider=oc status=403 durationMs=5 cooldownSeconds=120
+[LLM attempt] model=ag/healthy status=ok durationMs=0
+[LLM] model=ag/healthy provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/healthy status=ok durationMs=2
+[LLM] model=ag/healthy provider=ag status=ok durationMs=2
+[LLM attempt] model=ag/blocked status=403 durationMs=1
+[LLM] model=ag/blocked provider=ag status=403 durationMs=1 cooldownSeconds=120
+[LLM attempt] model=ag/healthy status=ok durationMs=1
+[LLM] model=ag/healthy provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/test status=401 durationMs=1
+[KeyRotator] Gateway key ditolak (401); dinonaktifkan selama 7 hari.
+[LLM] model=ag/test provider=ag status=401 durationMs=1 cooldownSeconds=15
+✔ multimodal analysis has a bounded 60-second attempt while text keeps 25 seconds (10.6808ms)
+✔ Cascade: upstream IP block skips the provider pool without killing gateway keys (9.7408ms)
+✔ Cascade: forwarded Antigravity rejection preserves gateway key and next model (2.4225ms)
+✔ Cascade: genuine gateway authentication failure still blacklists its key (6.8548ms)
+[LLM attempt] model=ag/test status=ok durationMs=70000
+[LLM] model=ag/test provider=ag status=ok durationMs=70000
+[Tool] listTodos durationMs=0 outcome=ok
+[LLM attempt] model=ag/test status=ok durationMs=0
+[LLM] model=ag/test provider=ag status=ok durationMs=0
+[LLM attempt] model=a status=ok durationMs=20000
+[LLM] model=a provider=gemini status=ok durationMs=20000
+[LLM attempt] model=a status=ok durationMs=20000
+[LLM] model=a provider=gemini status=ok durationMs=20000
+[LLM attempt] model=limited status=429 durationMs=0
+[LLM] model=limited provider=gemini status=429 durationMs=0 cooldownSeconds=120
+[LLM attempt] model=healthy status=ok durationMs=0
+[LLM] model=healthy provider=gemini status=ok durationMs=0
+[LLM attempt] model=healthy status=ok durationMs=0
+[LLM] model=healthy provider=gemini status=ok durationMs=0
+[LLM attempt] model=limited status=ok durationMs=0
+[LLM] model=limited provider=gemini status=ok durationMs=0
+[LLM attempt] model=ag/gemini-3.8-flash-high status=503 durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=503 durationMs=0 cooldownSeconds=15
+[LLM attempt] model=nous/stepfun/step-3.7-flash:free status=503 durationMs=0
+[LLM] model=nous/stepfun/step-3.7-flash:free provider=nous status=503 durationMs=0 cooldownSeconds=15
+[LLM attempt] model=oc/deepseek-v4.1-flash-free status=ok durationMs=1
+[LLM] model=oc/deepseek-v4.1-flash-free provider=oc status=ok durationMs=2
+[LLM attempt] model=missing status=404 durationMs=1
+[LLM] model=missing provider=gemini status=404 durationMs=1 cooldownSeconds=86400
+[LLM attempt] model=healthy status=ok durationMs=0
+[LLM] model=healthy provider=gemini status=ok durationMs=0
+[LLM attempt] model=healthy status=ok durationMs=0
+[LLM] model=healthy provider=gemini status=ok durationMs=1
+[LLM attempt] model=ag/test status=429 durationMs=1
+[LLM] model=ag/test provider=ag status=429 durationMs=2 cooldownSeconds=60
+[LLM attempt] model=nous/stepfun/step-3.7-flash:free status=429 durationMs=0
+[LLM] model=nous/stepfun/step-3.7-flash:free provider=nous status=429 durationMs=1 cooldownSeconds=60
+[LLM attempt] model=oc/deepseek-v4.1-flash-free status=429 durationMs=0
+[LLM] model=oc/deepseek-v4.1-flash-free provider=oc status=429 durationMs=0 cooldownSeconds=60
+[LLM attempt] model=oc/glm-5.3-flash-free status=ok durationMs=0
+[LLM] model=oc/glm-5.3-flash-free provider=oc status=ok durationMs=0
+[LLM attempt] model=primary status=400 durationMs=0
+[LLM attempt] model=primary status=ok durationMs=1
+[LLM] model=primary provider=gemini status=ok mode=AUTO durationMs=1
+[LLM attempt] model=oc/deepseek-v4.1-flash-free status=ok durationMs=1
+[LLM] model=oc/deepseek-v4.1-flash-free provider=oc status=ok durationMs=1
+[LLM attempt] model=a status=TimeoutError durationMs=25000
+[LLM] model=a provider=gemini status=TimeoutError durationMs=25000 cooldownSeconds=15
+[LLM attempt] model=b status=TimeoutError durationMs=25000
+[LLM] model=b provider=gemini status=TimeoutError durationMs=25000 cooldownSeconds=15
+[LLM attempt] model=c status=TimeoutError durationMs=25000
+[LLM] model=c provider=gemini status=TimeoutError durationMs=25000 cooldownSeconds=15
+[LLM attempt] model=d status=TimeoutError durationMs=15000
+[LLM] model=d provider=gemini status=TimeoutError durationMs=15000 cooldownSeconds=15
+✔ Engine: successive model calls share the original turn deadline (234.1757ms)
+✔ Cascade: shared turn deadline limits later cascades (1.615ms)
+✔ Cascade: respects Retry-After before trying a rate-limited model again (2.8795ms)
+✔ Cascade: user failure messages distinguish quota, timeout, unavailable and unknown errors (0.4957ms)
+✔ Cascade: primary High then Step then only free OpenCode pool (0.1807ms)
+✔ Cascade: High failure -> Nous failure -> OpenCode tool call, without repeating ANY (2.604ms)
+✔ Cascade: missing models remain skipped on subsequent requests (1.7742ms)
+✔ Cascade: rate limits on Gemini, Nous and one free model do not block the next free model (3.4928ms)
+✔ Cascade: only explicit tool-mode rejection retries the same model in AUTO (1.6685ms)
+✔ Cascade: missing Nous setup and unsupported media skip text-only providers (1.979ms)
+✔ Cascade: limits total retry time instead of multiplying model timeouts (1.7049ms)
+✔ CI service selection: src/index.js, native=false (147.5967ms)
+✔ CI service selection: hermes_bridge/worker.py, native=false (124.4832ms)
+✔ CI service selection: agent_workspace/Dockerfile, native=false (192.4843ms)
+✔ CI service selection: agent_workspace/Dockerfile, native=true (141.0066ms)
+✔ CI service selection: compose.agentic.yml, native=true (185.4154ms)
+✔ CI service selection: scripts/ci-deploy.sh, native=true (164.3173ms)
+✔ CI service selection: scripts/test-agentic-runtime.py, native=true (139.9065ms)
+✔ CI service selection: rerun, native=true (215.661ms)
+✔ CI service selection: rerun, native=false (115.9766ms)
+✔ CI deployment builds selected services before switching and verifies native tools (2034.0576ms)
+✔ CI rollback handles build failure without rebuilding previous images (1689.3026ms)
+✔ CI rollback handles health failure without rebuilding previous images (5654.4857ms)
+✔ CI rollback handles smoke failure without rebuilding previous images (2308.7877ms)
+✔ CI deployment refuses tracked drift before touching containers (284.4376ms)
+✔ Commands: parseFastCommand parses keywords and prefix commands (17.1141ms)
+✔ Commands: executeFastCommand executes ping, dew, and task commands (106.2803ms)
+✔ Commands: parseFastCommand parses explicit target keywords (0.6148ms)
+✔ Commands: executeFastCommand resolves context between To-Do and Reminder (29.2748ms)
+✔ Commands: deleteMultiple removes exactly the requested visual numbers (one snapshot) (31.9341ms)
+✔ Commands: parseFastCommand parses uncomplete variants (0.2491ms)
+✔ Commands: executeFastCommand uncomplete reverts a finished task (13.6613ms)
+✔ Commands: viewing the to-do list anchors numbering (routine hidden) (23.5743ms)
+✔ Commands: parseFastCommand and executeFastCommand handle expanded natural add, list, and doneMultiple (25.2622ms)
+✔ Commands: buildSelfUpdatePrompt mandates git pull --rebase, conflict abort, and push origin (0.5786ms)
+✔ Commands: executeFastCommand done auto-deletes overdue completed todo and allows undo (11.0036ms)
+✔ Commands: parseFastCommand and executeFastCommand clearDone deletes completed tasks and supports undo (8.7555ms)
+✔ Commands: Unified Fast Commands CRUD for Vault, Notes, Contacts, Backlogs, and Requests (18.9969ms)
+✔ Commands: #acara and #pengingat separate lists, targeted delete, and #daily status (16.5009ms)
+✔ Commands: #foto and #gambar image search fast commands parse and execute (6.7158ms)
+✔ Commands: multi-command chaining and fast done + apus (9.265ms)
+✔ Commands: parseFastCommand strips reply context and prevents quote ingestion (4.1817ms)
+✔ Access verifies signature, identity, audience and expiry; preserves CSRF and disables password (194.6411ms)
+✔ Dashboard logbooks: owner-only read access, separate links and accurate draft counts without entry contents (323.2266ms)
+✔ Public welcome serves only explicit static routes; dashboard and API are never public (282.875ms)
+✔ Dashboard auth: all data requires owner session, origin and CSRF protect writes, logout revokes (506.828ms)
+✔ Dashboard auth: failed logins are throttled (485.0487ms)
+✔ Dashboard todos: mutations use real IDs and exact scope, CRUD shares bot storage (168.4648ms)
+✔ Dashboard notes: exact deletion, case-normalized duplicate protection and group isolation (180.866ms)
+✔ Dashboard agenda: raw scope, input validation, processing lock and explicit rearm (151.7218ms)
+✔ Dashboard prompt: draft is separate, activation checks revisions and rollback restores (160.4393ms)
+✔ Dashboard skills: saves sync to disk, versions survive rollback and proposals need review (234.0925ms)
+✔ Dashboard vault: private ownership, safe download, metadata and soft archive (152.782ms)
+✔ Dashboard MCP: reserved names/private URLs rejected; secret references reach isolated workers without leaking API values (171.2974ms)
+[LLM] model=dashboard-test-model provider=gemini status=ok durationMs=0
+✔ Dashboard monitoring records actual chat turns; Hermes is the only runtime and secrets stay redacted (170.4957ms)
+✔ Storage: in-memory DB operations (todos, contacts, dedup, cooldown) (28.1796ms)
+✔ Storage: listReminders and getTodos date filtering with WIB range (56.6431ms)
+✔ Storage: LID mappings and group chat isOwner guard (9.8233ms)
+✔ Storage: migrateExistingEventReminders converts old events to 1h early reminder idempotently (11.1648ms)
+✔ Storage: isSimilarReminder and addReminder duplicate prevention (8.1902ms)
+✔ Storage: soft delete and restoreLastDeleted for todos and reminders (16.3531ms)
+✔ Storage: setDailyDigest covers to-do list and acara list with legacy compatibility (9.0611ms)
+✔ Storage: cleanupCompletedOverdueTodos soft deletes only done and overdue tasks (11.9385ms)
+✔ Storage: clearCompletedTodos bulk soft-deletes done tasks and supports batch undo (10.809ms)
+✔ Storage: Document Vault CRUD, .trash move, #undo restore, and visual indexing (29.9798ms)
+✔ Storage: Backlog, Feature Request, and Person CRUD operations (17.1597ms)
+✔ Storage: separate Acara and Pengingat lists and formats (9.3096ms)
+✔ Storage: cross-scope snapshot lookup between LID and phone JID (7.3011ms)
+✔ Storage: resolveTodoIdFromQuotedText extracts todo IDs accurately (7.2918ms)
+✔ Storage: getRecentChatHistory returns rolling 1-hour history and excludes expired turns (18.1469ms)
+✔ Extensions: getActiveExtensions reacts to environment toggles (26.0343ms)
+✔ Extensions: dynamic help text injection only shows enabled extensions (2.5694ms)
+✔ Group Isolation: To-Do list is strictly isolated per group without leaking DM todos (19.0747ms)
+✔ Group Isolation: Notes/Knowledge are strictly isolated per group without cross-chat fallback (10.3316ms)
+✔ Group Security: Fast commands #kontak, #vault, and #whitelist are blocked in groups (43.3871ms)
+✔ Group Security: LLM tools for contacts and vault are blocked in group context (21.159ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Group Security: System prompt in group chats omits coupleContext and whitelist numbers (182.8558ms)
+✔ Guardrail 1: isPromptInjection detects jailbreak and system overrides (1.9786ms)
+✔ Guardrail 2: redactSecrets scrubs sensitive tokens and credentials (1.7233ms)
+✔ Guardrail 3: RateLimiter limits per-sender requests in sliding window (0.4297ms)
+✔ Guardrail 4: processChat blocks prompt injection directly without calling LLM (24.4079ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=2
+✔ Hermes receives verified current media observations before choosing any tools (150.617ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ failed media reading ends honestly before Hermes can diagnose nonexistent backends (65.1209ms)
+✔ successful visual evidence replaces invented claims that the image backend is missing (108.8988ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] addTodo durationMs=5 outcome=ok
+[Hermes] turn failed code=AGENT_INCOMPLETE
+✔ failed agent finalization after media and a verified mutation retains the mutation result (69.8186ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Hermes media: owner image keeps native tools, scoped analysis and no raw bridge leakage (119.0729ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes media: owner audio keeps native tools, scoped analysis and no raw bridge leakage (43.8317ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Hermes media: owner video keeps native tools, scoped analysis and no raw bridge leakage (74.1387ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes family group: image/jpeg reaches tools-disabled native analysis (43.1715ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes family group: image/png reaches tools-disabled native analysis (50.9395ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes family group: image/webp reaches tools-disabled native analysis (48.7578ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes family group: video/mp4 reaches tools-disabled native analysis (35.0361ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes family group: video/webm reaches tools-disabled native analysis (68.5966ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] addTodo durationMs=2 outcome=ok
+✔ Hermes media: attachment analysis can precede a verified John action within the same turn (46.8147ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Hermes media: IDs cannot cross turns and completed leases cannot analyze again (92.1613ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Hermes media: analyzer tool calls are rejected without executing their effects (21.2474ms)
+✔ Hermes media: group attachments keep scoped analysis without owner native tools (44.3646ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes media: unsupported MIME fails clearly before contacting bridge or provider (42.5445ms)
+✔ Hermes media: ambiguous caption 'ubah' permits only analysis (42.5284ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ Hermes media: ambiguous caption 'lagi di jalan' permits only analysis (84.3848ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[Hermes] turn failed code=BRIDGE_HTTP
+✔ Hermes media: owner analysis and reasoning share 20 model calls and reserve final text (307.4813ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=0
+[LLM] model=ag/media-test provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/media-test status=ok durationMs=1
+[LLM] model=ag/media-test provider=ag status=ok durationMs=1
+[Hermes] turn failed code=BRIDGE_HTTP
+✔ Hermes media: group analysis and reasoning share 5 model calls and reserve final text (59.3679ms)
+[Whitelist] Pesan dari 628222222222@c.us (628222222222) diabaikan (Bukan whitelist: 628111111111)
+✔ Hermes transport: native DM/group/quote identity uses John policies and rejects spoofed LID aliases (16.3341ms)
+✔ Hermes transport: incoming media and quoted attachments stay inside real shared cache (40.7198ms)
+✔ Hermes transport: native allowlist fails closed for wildcard and malformed entries (2.7498ms)
+✔ Hermes transport: authenticated proxy preserves messages, typing, media staging and blocks arbitrary reads (226.5353ms)
+✔ Hermes transport: polled native events share FIFO, persistent dedup and deterministic fast commands (1119.9851ms)
+✔ Hermes: formatHermesResponse formats error and success messages (1.407ms)
+✔ Hermes: queryHermesAgent returns error when URL is missing (1.5294ms)
+✔ Hermes: queryHermesAgent communicates with mock OpenAI-compatible server (114.164ms)
+✔ Hermes: queryHermesAgent handles 500 error from agent server (19.707ms)
+✔ Hermes: queryHermesAgent handles abort/timeout (106.4355ms)
+✔ Hermes: queryHermesAgent defaults to 180s timeout when HERMES_TIMEOUT_MS is not set (0.8164ms)
+✔ Hermes: manageRemoteServer tool requires owner (4.8236ms)
+✔ Hermes: manageRemoteServer tool executes for owner (14.7498ms)
+✔ Hermes: owner server requests need no engine keyword; non-owners never reach remote (4.707ms)
+✔ Hermes: chat diagnosis includes bounded context and acknowledges before requesting (12.1903ms)
+✔ verified native memory can be acknowledged without authorizing personal task claims (2.4169ms)
+✔ LLM Guards: detectUnexecutedMutationClaim identifies false completion claims (1.867ms)
+✔ LLM Guards: isAmbiguousScheduleStatement detects time constraints without target hour (1.2102ms)
+✔ LLM Guards: isVagueCommandWithoutTarget identifies vague commands needing clarification (0.7697ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: tool disambiguation steering guides model for event vs todo keywords (243.5722ms)
+✔ WAHA: formatOutboundMentions resolves contact names, pushnames, and aliases to phone (2.2225ms)
+✔ LLM Formatters: HTML table parser and LaTeX sanitizer (1.3958ms)
+✔ LLM Intents: isActionIntent and isGreetingIntent classification (0.9261ms)
+✔ LLM Guards: isListRequest only fires on explicit to-do/event list requests (0.2131ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: group chat message prefixes active speaker identity (93.931ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: group chat overrides Lord tone and includes anti-asumsi guardrails (32.1836ms)
+✔ LLM Tools: addReminder calculates 1h default for events and supports custom remindAt (34.1245ms)
+✔ LLM Tools: addTodo/updateTodo return a formatted confirmation card (15.4486ms)
+✔ LLM Tools: addReminder and updateReminder return a formatted single reminder card (31.3886ms)
+✔ LLM Tools: listReminders supports category 'acara' and 'pengingat' (43.345ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] addTodo durationMs=0 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: Hermes addTodo confirms one mutation with a card (141.8258ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=2
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=2
+[Tool] addReminder durationMs=1 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: Hermes addReminder confirms one mutation with a card (96.865ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] deleteReminder durationMs=11 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: Hermes finalizes a single verified mutation without replay (115.57ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] deleteReminder durationMs=7 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] deleteReminder durationMs=5 outcome=error
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] deleteReminder durationMs=3 outcome=error
+[Hermes] turn failed code=AGENT_INCOMPLETE
+[LLM] Empty usable answer; fallback tools=deleteReminder,deleteReminder,deleteReminder steps=hermes
+✔ LLM Engine: mutation reply omits the full remaining list when not requested (214.6765ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] listReminders durationMs=5 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: does not append the full event list when the user did not ask for it (79.0571ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] listTodos durationMs=2 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: appends the full to-do list when the user explicitly asks for it (51.3899ms)
+✔ Storage: resolveTodoIndexes pins batch numbers to a single snapshot (7.9889ms)
+✔ Storage: visual numbers follow the last displayed list (routine tasks hidden) (5.4173ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] completeTodo durationMs=3 outcome=ok
+[Tool] completeTodo durationMs=3 outcome=ok
+[Tool] completeTodo durationMs=3 outcome=ok
+[Tool] completeTodo durationMs=2 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] completeTodo durationMs=2 outcome=ok
+[Tool] completeTodo durationMs=0 outcome=error
+[Tool] completeTodo durationMs=0 outcome=error
+[Tool] completeTodo durationMs=0 outcome=error
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] completeTodo durationMs=0 outcome=error
+[Tool] completeTodo durationMs=0 outcome=error
+[Tool] completeTodo durationMs=0 outcome=error
+[Tool] completeTodo durationMs=0 outcome=error
+[Hermes] turn failed code=AGENT_INCOMPLETE
+[LLM] Empty usable answer; fallback tools=completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo,completeTodo steps=hermes
+✔ LLM Engine: batch '1-4 done' marks the first four tasks, not alternate ones (216.9502ms)
+✔ LLM Tools: uncompleteTodo reverts a finished task by number and by name (14.8804ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] uncompleteTodo durationMs=2 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] uncompleteTodo durationMs=2 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] uncompleteTodo durationMs=2 outcome=ok
+[Hermes] turn failed code=AGENT_INCOMPLETE
+✔ LLM Engine: uncompleteTodo resolves against the completed list (119.9816ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: injects quoted message context anchor when user replies to bot or contact (37.1579ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: reply to a task deadline reminder binds the action to that todo (23.7113ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ WAHA & LLM: parseIncoming and processChat resolve WhatsApp LID & pushName to Mami (20.1666ms)
+✔ LLM Guards: event reminder follow-up vs reschedule intent classification (0.6932ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: Quoted event reminder with 'ingetin lagi' injects addReminder instruction and disables updateReminder (31.8095ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: Ambiguous reply to quoted event forces toolConfig mode NONE to ask confirmation (21.2955ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] updateReminder durationMs=0 outcome=error
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: Tool guard blocks updateReminder if user said 'ingetin lagi' on quoted event (35.2684ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Cascade: selectModelCascade routes audio to AUDIO_CASCADE and media to SMART_CASCADE (0.3008ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ LLM Engine: audio tool preserves Indonesian instructions and cleans mimetype (44.0219ms)
+✔ LLM Tools: 2-step deletion flow buffers pending deletion draft and executes upon confirmation (8.8824ms)
+✔ LLM Engine: extractCandidateText filters out thought parts and CoT leaks (0.3809ms)
+✔ LLM Engine: extractCandidateText drops leaked reasoning with tool-result dumps (0.3098ms)
+✔ LLM Engine: extractCandidateText filters out Debugging opener leaks (0.1053ms)
+✔ LLM Tools: clearCompletedTodos clears done todos and deleteTodo falls back cleanly (5.9279ms)
+✔ LLM Tools: listVaultFiles, deleteVaultFile with visual index, updateVaultFile, and backlog/FR delete (7.0041ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] listReminders durationMs=1 outcome=ok
+[Tool] listTodos durationMs=1 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: daily digest preserves both reminders list and to-do list (68.0116ms)
+✔ LLM Guards & Tools: action intents and concise deletion confirmation (4.8354ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] updateTodo durationMs=1 outcome=ok
+[Tool] deleteTodo durationMs=2 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: multi-mutation (update + delete) formats card and deletion line without full list (62.4353ms)
+✔ LLM Engine: stripThoughtBlocks cleanly strips 'Okay, let me break this down' and tool call reasoning (0.2402ms)
+✔ LLM Tools: updateTodo with clearDeadline: true removes existing deadline (3.3128ms)
+✔ LLM Tools: getTodoDetail supports pre-resolved visual indexes (3.161ms)
+✔ LLM Tools: createVaultFile, updatePerson, and updateReminder event migration (7.3205ms)
+✔ LLM Tools: searchAndSendImage tool execution and intent detection (22.8444ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] searchAndSendImage durationMs=2 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: searchAndSendImage merges reply text into single photo message caption (37.407ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: filters leaked thinking and prevents unrequested vault/list dumps (44.4552ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+✔ LLM Engine: prioritizes current user turn and does not merge unreplied user history (15.9745ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] addTodo durationMs=0 outcome=ok
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM] Empty usable answer; fallback tools=addTodo steps=hermes
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[LLM] Empty usable answer; fallback tools=none steps=hermes
+✔ LLM Engine: filters leaked meta developer monologue and uses clean fallback (59.156ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] searchWeb durationMs=1 outcome=ok results=1
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Hermes] turn failed code=AGENT_INCOMPLETE
+[LLM] Empty usable answer; fallback tools=searchWeb steps=hermes
+✔ LLM Engine: search fallback preserves outcome results without claiming completion (25.9453ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Tool] searchWeb durationMs=0 outcome=ok results=0
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=0
+[Hermes] turn failed code=AGENT_INCOMPLETE
+[LLM] Empty usable answer; fallback tools=searchWeb steps=hermes
+✔ LLM Engine: search fallback preserves outcome empty without claiming completion (40.039ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Tool] searchWeb durationMs=1 outcome=error
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+[Hermes] turn failed code=AGENT_INCOMPLETE
+[LLM] Empty usable answer; fallback tools=searchWeb steps=hermes
+✔ LLM Engine: search fallback preserves outcome error without claiming completion (46.797ms)
+✔ Logbook files: each book keeps its own spreadsheet and returns the active book link (89.8953ms)
+✔ Logbook files: failed value write retains the newly created file ID for retry (36.1079ms)
+✔ Logbook files: migration preserves existing books and entries (15.5888ms)
+✔ Google Drive: discovers retry-created files before creating another spreadsheet (1.1817ms)
+✔ Google Drive: creates one spreadsheet file inside the configured folder (0.7896ms)
+✔ Google OAuth: refreshes user credentials without a service-account signature (8.0831ms)
+✔ Google Sheets: explicit file ID overrides the old shared destination and uses the first tab (2.1571ms)
+✔ Logbook: books isolate drafts, deduplicate retries and validate before writing (21.1595ms)
+✔ Logbook: export contains exact CSV and real evidence, excludes drafts (74.9727ms)
+✔ Logbook: CSV neutralizes formulas and missing evidence aborts export (33.9747ms)
+✔ Logbook: sync retries idempotently per book and does not lose concurrent edits (16.5496ms)
+✔ Logbook: commands and tool protect owner DM, including suffix impersonation (23.6667ms)
+✔ Logbook: photo route persists draft before analysis, retries without duplicate and keeps data when AI fails (11.5567ms)
+✔ Google Sheets: service account JWT is correctly signed and scopes restricted (164.2859ms)
+✔ Google Sheets: creates missing book tab and writes RAW to fixed range for retry safety (2.4489ms)
+✔ Logbook: saves and recovers separate books across process restarts (87.0721ms)
+✔ Logbook: overlapping syncs use a single writer and preserve data on HTTP failure (11.7463ms)
+✔ Google Sheets: expands existing tab, propagates HTTP failure without leaking response (1.3826ms)
+✔ Migration MCP: turn authority preserves group/DM isolation and cannot be forged in arguments (220.6693ms)
+✔ Migration MCP: expired and tool-disabled leases cannot execute (42.6853ms)
+✔ Migration MCP: another turn cannot use a live SSE session (20.0077ms)
+✔ Migration engine: new-session excludes old automatic history and background jobs exclude foreground context (174.0287ms)
+[LLM] model=migration-model provider=gemini status=ok durationMs=1
+[Tool] addTodo durationMs=5 outcome=ok
+✔ Migration engine: Hermes uses the composed John persona and provider cascade, then existing tools and formatter (64.646ms)
+[Tool] addTodo durationMs=0 outcome=ok
+[Hermes] turn failed code=AGENT_INCOMPLETE
+✔ Migration engine: failed Hermes response preserves verified mutation without replay (29.7236ms)
+✔ Migration native: owner coding budget and verified workspace response do not change group budget (61.681ms)
+✔ Migration MCP: scoped discovery and execution both reject hidden tools (16.9462ms)
+[Tool] searchAndSendImage durationMs=4 outcome=ok
+[Hermes] turn failed code=WORKER_TIMEOUT
+✔ Migration engine: bridge failure sends an already staged image once and removes the temporary file (48.7551ms)
+[Tool] listTodos durationMs=0 outcome=ok
+[Hermes] turn failed code=WORKER_EXIT
+[LLM] Empty usable answer; fallback tools=listTodos steps=hermes
+✔ Migration engine: failed Hermes finalization returns verified read results without replay (29.8415ms)
+[Tool] completeTodo durationMs=2 outcome=ok
+[Tool] completeTodo durationMs=0 outcome=ok
+[Tool] completeTodo durationMs=1 outcome=ok
+[Tool] completeTodo durationMs=0 outcome=ok
+✔ Migration engine: sequential MCP completions resolve against one turn snapshot (71.9609ms)
+[Hermes] turn failed code=AGENT_INCOMPLETE
+✔ Migration engine: ambiguous request denies mutations; incomplete turns warn against replay (30.6878ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Migration engine: audio remains on Hermes and analysis is an authenticated tool (26.8879ms)
+✔ Migration deploy: defaults are disabled, targets are validated, branch is configurable (1.8346ms)
+✔ Progress: waits 45 seconds, reports current work and caps at two messages (5.8892ms)
+✔ Progress: finishing early cancels pending notifications (0.5863ms)
+✔ Progress: failed sends are isolated and cleanup drains in-flight delivery (0.7221ms)
+✔ Progress: family, group and custom preferences avoid inappropriate nicknames (0.2401ms)
+[LLM] model=progress-test-model provider=gemini status=ok durationMs=1
+✔ Progress: engine cleans up after provider success (184.1183ms)
+[LLM] model=progress-test-model provider=gemini status=Error durationMs=0 cooldownSeconds=15
+[Hermes] turn failed code=AGENT_INCOMPLETE
+✔ Progress: engine cleans up after provider failure (48.9636ms)
+✔ ChatQueue: burst debouncing coalesces rapid messages into single payload (115.8518ms)
+✔ ChatQueue: mid-turn mailbox injection routes messages while turn is active (47.1847ms)
+✔ ChatQueue: fast commands bypass mid-turn mailbox and execute as separate sequential turn (202.814ms)
+✔ verified remote reports exempt only successful server-domain claims (4.369ms)
+✔ Reply style: logbook status uses WIB date/time with no unsolicited usage footer (43.4641ms)
+✔ Reply style: creation and selection preserve explicit photo mode; tutorials require help (30.3441ms)
+✔ Reply style: regular task confirmations and daily status omit tutorials, explicit help remains (15.9144ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=1
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Reply style: every LLM turn receives on-demand-only tutorial guidance (171.5136ms)
+✔ KeyRotator: uses active key sequentially (sticky) until limited (3.7749ms)
+✔ KeyRotator: skips cooling key and respects dead key blacklist (2.3001ms)
+✔ KeyRotator: persists active key in store and restores on restart (7.2579ms)
+✔ KeyRotator: fatal error (404 / 400) stops retry without rotating (0.4432ms)
+✔ KeyRotator: fast-fails on 503 (max 2 keys) or timeout (1 key) (0.3872ms)
+✔ KeyRotator: anti busy-wait waits for cooling key when all keys limited (62.2551ms)
+✔ KeyRotator: rotates through keys on 429 until healthy key is found (0.5715ms)
+✔ KeyRotator: rotates on 429 daily free_tier_requests and remains sticky on healthy key (0.4655ms)
+✔ Scheduler: tickScheduler handles overdue reminders, near-horizon scheduling, and overdue todos (140.4628ms)
+✔ Scheduler: 2-stage event reminder pings early then pings on event start (1.8589ms)
+✔ Scheduler: deduplicates similar pending reminders in same tick and suppresses double alerts (1.9592ms)
+✔ Scheduler: 2-stage todo deadline reminder sends SEGERA then TERLEWAT (0.8782ms)
+✔ Scheduler: tickScheduler runs cleanupCompletedOverdueTodos silently without WA spam (0.304ms)
+✔ Scheduler: daily digest scheduled_action includes both reminders and todos (2.5499ms)
+[Whitelist] Pesan dari 6281111222233@c.us (6281111222233) diabaikan (Bukan whitelist: 6285236467838)
+✔ Security: owner requires the exact account, never suffix or substring aliases (2.3053ms)
+✔ Security: display names cannot grant whitelist access or overwrite account mappings (14.3256ms)
+✔ Security: group batches retain each sender and preserve FIFO (83.3659ms)
+✔ Security: another group sender and a follow-up photo cannot steer an active turn (92.5046ms)
+✔ Security: photos arriving together remain separate, including after pending text (61.8906ms)
+✔ Security: settings, skills and server operations require owner DM (28.8571ms)
+✔ Security: group notes never appear in personal memory or another group (11.9001ms)
+✔ Security: group vault records and files are isolated from private and other group storage (34.419ms)
+✔ Security: non-owner task filters cannot select another user private tasks (16.5023ms)
+✔ Security: external MCP connections are absent by default outside owner DM (6.0413ms)
+✔ Security: native tool lease flags and telemetry are restricted to enabled owner DMs (3.3759ms)
+[LLM attempt] model=ag/gemini-3.8-flash-high status=ok durationMs=0
+[LLM] model=ag/gemini-3.8-flash-high provider=ag status=ok durationMs=1
+✔ Security: group prompts exclude owner overrides, private skills, personal tone and other chat history (128.1799ms)
+✔ Security: undo in a group cannot restore an ownerless or private vault file (7.7407ms)
+✔ single runtime: coding requests reach Hermes without addTodo steering or task mutation (183.5888ms)
+[Tool] manageRemoteServer durationMs=4 outcome=ok
+[Tool] manageRemoteServer durationMs=1 outcome=ok
+[LLM attempt] model=ag/cancel-primary status=Error durationMs=1
+✔ single runtime: successful remote output replaces fabricated server paraphrase (119.086ms)
+✔ single runtime: cancelling an in-flight Hermes provider aborts fetch without cascade retry (3.4742ms)
+✔ SSRF: isPrivateIp detects private, loopback, and cloud metadata IPs (3.2233ms)
+✔ SSRF: isSafeUrlSync blocks dangerous internal hostnames and private IPs (1.6801ms)
+✔ SSRF: isSafeUrl resolves DNS and rejects private destinations (34.4998ms)
+[LLM attempt] model=tool-failure-finalize status=ok durationMs=1
+[LLM] model=tool-failure-finalize provider=gemini status=ok durationMs=2
+[LLM attempt] model=tool-failure-finalize status=ok durationMs=1
+[LLM] model=tool-failure-finalize provider=gemini status=ok durationMs=1
+[LLM attempt] model=tool-failure-finalize status=ok durationMs=0
+[LLM] model=tool-failure-finalize provider=gemini status=ok durationMs=0
+✔ Tool schemas: optional metadata never uses empty enum values (2.0484ms)
+✔ Tool discovery: group and guest scopes omit unavailable tools, owner DM retains them (2.3287ms)
+✔ Search failure never exposes upstream bodies or credentials and does not poison later searches (10.8753ms)
+✔ Missing scoped notes are an empty result, not an operational failure (10.1866ms)
+✔ Monitor: completed turns with failed tools are warnings; fatal failures retain safe codes (10.8239ms)
+✔ Hermes provider reserves its last call and short remaining budget for final text (6.7282ms)
+✔ background jobs cannot discover or execute direct messaging (4.9218ms)
+✔ voice WAV rejects incompatible/truncated/oversize audio (1.7067ms)
+✔ voice boundary authenticates, selects owner and consumes sequence exactly once (183.1413ms)
+✔ ending a call closes a stalled WAV upload promptly (156.7797ms)
+✔ voice disabled, non-owner authorization, invalid WAV and cancellation (78.8437ms)
+✔ canceled voice model requests never dispatch or retry (1.8357ms)
+[LLM] model=ag/voice-cancel-test provider=ag status=ok durationMs=1
+[Tool] listTodos durationMs=8 outcome=ok
+[Hermes] turn failed code=BRIDGE_UNAVAILABLE
+✔ hangup after one tool prevents the next mutation tool from dispatching (142.5778ms)
+✔ voice items remain atomic, FIFO and outside the active mailbox (134.2659ms)
+✔ call handler skips canceled work and never sends a late reply/history (1.9331ms)
+✔ Fish accepts bounded audio and rejects provider errors and nonaudio responses (60.6431ms)
+✔ Google search uses the gateway native grounding endpoint and preserves evidence (6.6742ms)
+✔ Independent search never calls Gemini or requires credentials and safely parses HTML (7.1337ms)
+✔ Google failure falls back to independent search without leaking upstream content (2.2258ms)
+✔ Empty search results cannot be promoted to a grounded answer (0.9547ms)
+✔ Search page rejects unsafe source links and distinguishes empty results from a bot wall (1.1677ms)
+[LLM attempt] model=gemini-search-test status=ok durationMs=0
+[LLM] model=gemini-search-test provider=gemini status=ok durationMs=2
+[Tool] searchWeb durationMs=1 outcome=ok results=1
+[LLM attempt] model=gemini-search-test status=ok durationMs=1
+[LLM] model=gemini-search-test provider=gemini status=ok durationMs=1
+✔ Search routing follows the model actually used: gemini-search-test, fallback=false (133.7803ms)
+[LLM attempt] model=oc/search-test status=ok durationMs=2
+[LLM] model=oc/search-test provider=oc status=ok durationMs=2
+[Tool] searchWeb durationMs=1 outcome=ok results=1
+[LLM attempt] model=oc/search-test status=ok durationMs=1
+[LLM] model=oc/search-test provider=oc status=ok durationMs=1
+✔ Search routing follows the model actually used: oc/search-test, fallback=false (62.0142ms)
+[LLM attempt] model=gemini-unavailable status=503 durationMs=1
+[LLM] model=gemini-unavailable provider=gemini status=503 durationMs=1 cooldownSeconds=15
+[LLM attempt] model=oc/search-test status=ok durationMs=1
+[LLM] model=oc/search-test provider=oc status=ok durationMs=1
+[Tool] searchWeb durationMs=1 outcome=ok results=1
+[LLM attempt] model=oc/search-test status=ok durationMs=0
+[LLM] model=oc/search-test provider=oc status=ok durationMs=0
+✔ Search routing follows the model actually used: oc/search-test, fallback=true (43.732ms)
+✔ Internet search skill can be discovered by the bot and provides only available tools (1.7858ms)
+ℹ tests 301
+ℹ suites 0
+ℹ pass 301
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13551.8419
+Extension Registry self-test OK
+[Whitelist] Pesan dari 6281234567890@c.us (6281234567890) diabaikan (Bukan whitelist: 628999999999)
+[Whitelist] Pesan dari 628999999999@c.us (628999999999) diabaikan (Bukan whitelist: 6281234567890)
+WAHA parser self-test OK
+Minecraft module self-test OK
+Hermes module self-test OK
+[SkillsSync] Disk -> DB synced: auto_rekap_pagi
+[SkillsSync] DB -> Disk written: rekap_malam.md
+[SkillsSync] Disk -> DB synced: expert_math
+SkillsSync module self-test OK
+Crystallize module self-test OK
+Server & FastMCP self-test OK
+ * Serving Flask app 'server'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8008
+ * Running on http://192.168.1.13:8008
+Press CTRL+C to quit
+127.0.0.1 - - [04/Nov/2026 19:06:30] "POST /run HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:30] "POST /run HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:40] "POST /run HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:40] "POST /pdf HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:40] "POST /pdf HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:40] "POST /pdf HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:40] "POST /pdf HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:40] "POST /convert HTTP/1.1" 200 -
+127.0.0.1 - - [04/Nov/2026 19:06:41] "POST /ocr HTTP/1.1" 200 -
+ALL RUNNER TESTS PASSED
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 1.104s
+
+OK

@@ -45,7 +45,7 @@ export function createDashboard(store, options = {}) {
       if(req.method!=="GET") {
         if(!auth.sameOrigin(req) || (!login && !auth.authorizeWrite(req,entry)))return send(403,{error:"Permintaan tidak sah. Muat ulang halaman."});
         if(!req.headers["content-type"]?.startsWith("application/json"))return send(415,{error:"Gunakan application/json."});
-        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"]};
+        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"]};
         if(!allowed[resource]?.includes(req.method))return send(405,{error:"Aksi tidak didukung pada resource ini."});
       }
       let body={};
@@ -61,7 +61,13 @@ export function createDashboard(store, options = {}) {
         res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Disposition":`attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`});
         const stream=fs.createReadStream(file.file);stream.on("error",()=>res.destroy());stream.pipe(res);return;
       }
-      return send(200,await service.handle(req.method,resource,id,body,url.searchParams));
+      if(options.nativeAdapter) {
+        const native=await options.nativeAdapter({method:req.method,resource,id,body,params:url.searchParams});
+        if(native?.handled)return send(200,native.result);
+      }
+      const result=await service.handle(req.method,resource,id,body,url.searchParams);
+      if(options.afterMutation && req.method!=="GET")await options.afterMutation({resource,id,body,result});
+      return send(200,result);
     } catch(error) { return send(error instanceof DashboardError?error.status:400,{error:error instanceof DashboardError?error.message:"Permintaan gagal. Periksa data dan coba kembali."}); }
   };
 }

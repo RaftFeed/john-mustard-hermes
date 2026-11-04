@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir flask gunicorn numpy matplotlib pandas pymupdf pillow openpyxl python-docx
+RUN pip install --no-cache-dir flask gunicorn numpy matplotlib pandas pymupdf pillow openpyxl python-docx edge-tts==7.3.1
 
 COPY server.py .
 
