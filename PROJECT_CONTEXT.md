@@ -189,3 +189,18 @@ dan menjawab FALLBACK_OK dalam 3,4 detik. Ini satu prompt pendek tanpa tools,
 bukan benchmark seluruh akun/model atau jaminan latensi chat agentic panjang.
 `npm test` lulus; gateway/dashboard active dan WhatsApp connected. Perubahan
 disimpan sebagai commit logis terpisah sesuai preferensi owner.
+
+## Checkpoint benchmark pool - 2026-11-05 WIB
+
+Semua 30 model chat dari katalog authenticated 9Router diuji dengan prompt
+Indonesia pendek identik, streaming 256 token, concurrency 2. Empat model
+berhasil dan diulang satu kali (34 request total); 26 gagal karena cooldown,
+upstream model not found/unavailable, atau limit free. Routing pool akun tetap
+normal, tanpa memaksa akun tertentu atau mengubah model John. Dua koneksi OAuth
+Antigravity aktif ditemukan; identitas/credential tidak dimasukkan ke laporan.
+Low selesai 3,220/1,898 detik; biasa 4,894/5,973; Medium 6,289/5,299;
+High 5,553/6,172. Dua sampel bukan p95 atau jaminan latency sesi tool panjang.
+Laporan semua ID dan hasil mentah: reports/2026-11-05-9router-pools/README.md.
+Probe stdlib dapat diulang dengan scripts/benchmark-9router.py memakai key env;
+3 tes parser/redaksi lulus dan npm test lulus. Tidak ada konfigurasi produksi
+yang diubah oleh benchmark. Fallback John tetap Flash Low.
