@@ -9,24 +9,42 @@ def schema(name, description, actions, properties):
 
 STRING = {'type': 'string'}
 ID = {'type': 'integer', 'minimum': 1}
-TIME = {'type': ['integer', 'null'], 'description': 'Unix timestamp in milliseconds; interpret user times in Asia/Jakarta.'}
+TIME = {'type': ['string', 'integer', 'null'], 'description': 'Prefer ISO 8601 with explicit +07:00 offset, e.g. '
+        '2026-11-05T09:00:00+07:00. Do not mentally calculate epoch milliseconds. Integer milliseconds supported '
+        'for compatibility; null clears an optional time. Interpret user times in Asia/Jakarta.'}
 TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {'type': ['string', 'null']},
                'category': STRING, 'assignee': STRING, 'done': {'type': 'boolean'}}
 SCHEMAS = [
     schema('john_tasks', 'Persistent personal tasks with deadlines, distinct from the native session todo_list planner. '
            'Use actual record IDs returned by list/add. Caller scope is resolved by Hermes, never from arguments.',
-           ['list', 'add', 'update', 'delete', 'reconcile'],
+           ['list', 'add', 'update', 'delete', 'restore', 'reconcile'],
            {'id': ID, **{key: value for key, value in TASK_FIELDS.items() if key != 'done'},
+            'target_date': {'type': 'string', 'description': 'Exact WIB date YYYY-MM-DD; list only.'},
+            'include_done': {'type': 'boolean'}, 'include_deleted': {'type': 'boolean'},
             'changes': {'type': 'object', 'properties': TASK_FIELDS, 'additionalProperties': False}}),
     schema('john_notes', 'Read and persist John notes in the current authenticated chat scope.',
            ['list', 'save', 'delete'], {'id': ID, 'key': STRING, 'content': STRING}),
     schema('john_contacts', 'Owner-only private contact directory. This tool does not send messages.',
            ['list', 'save'], {'name': STRING, 'phone': STRING, 'role': STRING, 'notes': STRING, 'relationship': STRING}),
-    schema('john_agenda', 'Read or complete existing John reminders/events. Use native cronjob_manage to create new '
-           'scheduled work. Existing John rows remain available for migration and historical lookup.',
-           ['list', 'complete', 'delete'], {'id': ID}),
-    schema('john_vault', 'Owner-only persistent document/evidence vault. List records or resolve an actual file '
-           'for native analysis or sending. Never guess IDs or paths.', ['list', 'get'], {'id': ID}),
+    schema('john_agenda', 'Personal secretary agenda: list existing and new events/reminders in SQLite; owner DM '
+           'can add/update and reconcile native cron delivery. Event: event_at is start time; default alert H-1 '
+           'and at start. Reminder: remind_at only. Explicit ingetin lagi/remind again ALWAYS adds a separate '
+           'reminder without moving the event, including when its alert is after event start; do not ask whether '
+           'to move the event when the user explicitly said remind again. '
+           'Never confirm alerts active unless native_reminders.ok is true and enabled is true. '
+           'Use native cron directly only for agent jobs, not personal agenda. Use actual IDs from tool results.',
+           ['list', 'add', 'update', 'complete', 'delete', 'restore', 'reconcile'],
+           {'id': ID, 'message': STRING, 'event_at': TIME, 'remind_at': TIME,
+            'recurrence': {'type': ['string', 'null'], 'enum': [None, 'daily', 'weekly', 'monthly', 'yearly']},
+            'target_date': STRING, 'category': {'type': 'string', 'enum': ['event', 'reminder']},
+            'include_completed': {'type': 'boolean'}, 'include_deleted': {'type': 'boolean'},
+            'changes': {'type': 'object', 'properties': {'message': STRING, 'event_at': TIME,
+                        'remind_at': TIME, 'recurrence': {'type': ['string', 'null']}},
+                        'additionalProperties': False}}),
+    schema('john_vault', 'Owner-only persistent document/evidence vault. Save an actual attachment from the '
+           'authorized media cache, search filename/summary text, list records or get an actual file for native '
+           'analysis/sending. Search is text matching, not semantic or full document content search. '
+           'Never guess IDs or paths.', ['list', 'get', 'save', 'search'], {'id': ID, 'path': STRING, 'query': STRING}),
     schema('john_logbook', 'Owner-only activity logbooks, original evidence, CSV export and one-way Sheets sync. '
            'Draft evidence before analysis. Fill date/time/location/type/category only from explicit user data; '
            'leave unknown fields empty. Update the existing draft ID instead of creating another.',

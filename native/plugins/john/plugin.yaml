@@ -1,5 +1,5 @@
 name: john
-version: 0.1.1
+version: 0.2.0
 description: Persistent John tasks, notes, contacts and agenda on native Hermes.
 provides_tools:
   - john_tasks

@@ -7,7 +7,7 @@ import uuid
 
 from .identity import resolve_caller, resolve_owner_cron_reader
 from .schemas import SCHEMAS
-from .store import Store, now_ms, record_id
+from .store import Store, now_ms, record_id, timestamp
 
 
 def execute(name, args, *, read_session=None, read_config=None, dispatch_native=None):
@@ -38,7 +38,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         store = Store(database)
         try:
             result = dispatch(store, caller, name, args, read_config, read_session)
-            if name == 'john_tasks' and args['action'] != 'list':
+            if name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':
                 if not caller.owner:
                     result['native_reminders'] = {'ok': True, 'enabled': False}
                 elif dispatch_native is None:
@@ -46,7 +46,11 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                 else:
                     from hermes_constants import get_hermes_home
                     from .jobs import TaskCron
-                    result['native_reminders'] = TaskCron(store, get_hermes_home(), dispatch_native).sync_task(caller, result)
+                    if name == 'john_agenda':
+                        from .agenda import AgendaCron
+                        result['native_reminders'] = AgendaCron(store, get_hermes_home(), dispatch_native).sync(caller, result)
+                    else:
+                        result['native_reminders'] = TaskCron(store, get_hermes_home(), dispatch_native).sync_task(caller, result)
         finally:
             store.close()
         return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
@@ -74,10 +78,14 @@ def dispatch(store, caller, name, args, read_config, read_session):
     action = args['action']
     if name == 'john_tasks':
         if action == 'list':
-            return store.tasks(caller)
+            return store.tasks(caller, **{key: args[key] for key in
+                               ('target_date', 'include_done', 'include_deleted', 'assignee') if key in args})
         if action == 'add':
-            fields = {key: value for key, value in args.items() if key not in {'action', 'id', 'changes'}}
+            fields = {key: value for key, value in args.items() if key in
+                      {'task', 'deadline', 'description', 'tag', 'category', 'assignee'}}
             return store.add_task(caller, **fields)
+        if action == 'restore':
+            return store.restore_task(caller, args.get('id'))
         if action == 'delete':
             return store.update_task(caller, args.get('id'), {'deleted_at': now_ms()})
         if action == 'reconcile':
@@ -90,7 +98,7 @@ def dispatch(store, caller, name, args, read_config, read_session):
         return store.update_task(caller, args.get('id'), args.get('changes'))
     if name == 'john_notes':
         if action == 'list':
-            return store.notes(caller)
+            return store.notes(caller, key=args.get('key'))
         if action == 'save':
             return store.save_note(caller, args.get('key'), args.get('content'))
         return store.delete_note(caller, args.get('id'))
@@ -99,22 +107,65 @@ def dispatch(store, caller, name, args, read_config, read_session):
             return store.contacts(caller)
         return store.save_contact(caller, **{key: value for key, value in args.items() if key != 'action'})
     if name == 'john_agenda':
+        from .agenda import agenda_rows
         if action == 'list':
-            return store.reminders(caller)
+            return agenda_rows(store, caller, **{key: args[key] for key in
+                               ('target_date', 'category', 'include_completed', 'include_deleted') if key in args})
+        # Only the owner profile owns native cron. Never make a group promise
+        # which the restricted profile cannot schedule or cancel.
+        caller.require_owner()
+        if action == 'add':
+            event = timestamp(args.get('event_at'))
+            alert = timestamp(args.get('remind_at'))
+            if event is not None and alert is None:
+                alert = event - 3600000
+            if alert is None:
+                raise ValueError('Waktu pengingat atau mulai acara harus jelas.')
+            if event is not None and alert > event:
+                raise ValueError('Pengingat acara tidak boleh sesudah waktu mulai; buat pengingat terpisah.')
+            return store.add_reminder(caller, args.get('message'), alert, event_at=event,
+                                      task_type='acara' if event is not None else 'reminder',
+                                      recurrence=args.get('recurrence'))
         clause, aliases = store._scope(caller)
         ident = record_id(args.get('id'))
-        with store.db:
-            row = store.db.execute(f'SELECT * FROM reminders WHERE id=? AND {clause} AND deleted_at IS NULL',
-                                   (ident, *aliases)).fetchone()
-            if row is None:
-                raise LookupError('Pengingat tidak ditemukan dalam scope sesi ini.')
-            if action == 'complete':
-                store.db.execute('UPDATE reminders SET status=? WHERE id=?', ('completed', ident))
-            else:
-                store.db.execute('UPDATE reminders SET deleted_at=? WHERE id=?', (now_ms(), ident))
-            return dict(store.db.execute('SELECT * FROM reminders WHERE id=?', (ident,)).fetchone())
+        row = store.db.execute(f'SELECT * FROM reminders WHERE id=? AND {clause}', (ident, *aliases)).fetchone()
+        if row is None or (row['deleted_at'] is not None and action not in {'restore', 'reconcile'}):
+            raise LookupError('Agenda tidak ditemukan dalam scope sesi ini.')
+        if action == 'reconcile':
+            return dict(row)
+        if action == 'restore':
+            return store.update_reminder(caller, ident, {'deleted_at': None, 'status': 'pending'})
+        if action == 'complete':
+            return store.update_reminder(caller, ident, {'status': 'completed'})
+        if action == 'delete':
+            return store.update_reminder(caller, ident, {'deleted_at': now_ms()})
+        if row['task_type'] == 'scheduled_action':
+            raise ValueError('Ubah pekerjaan agent terjadwal melalui cron native; agenda hanya menyimpan riwayatnya.')
+        changes = args.get('changes')
+        if not isinstance(changes, dict) or not changes or changes.keys() - {'message', 'event_at', 'remind_at', 'recurrence'}:
+            raise ValueError('Perubahan agenda tidak valid.')
+        changes = dict(changes)
+        for key in ('event_at', 'remind_at'):
+            if key in changes:
+                changes[key] = timestamp(changes[key], nullable=key != 'remind_at')
+        # Preserve an event's custom lead time when the user moves its start.
+        if 'event_at' in changes and changes['event_at'] is not None and 'remind_at' not in changes:
+            lead = row['event_at'] - row['remind_at'] if row['event_at'] else 3600000
+            changes['remind_at'] = changes['event_at'] - lead
+        event = changes.get('event_at', row['event_at'])
+        alert = changes.get('remind_at', row['remind_at'])
+        if event is not None and alert is not None and alert > event:
+            raise ValueError('Pengingat acara tidak boleh sesudah mulai acara.')
+        return store.update_reminder(caller, ident, changes)
     if name == 'john_vault':
         vault = configured_vault(store, read_config)
+        if action == 'save':
+            return vault.ingest(caller, args.get('path'))
+        if action == 'search':
+            from .store import text
+            query = text(args.get('query'), 'Pencarian', maximum=200).casefold()
+            return [row for row in vault.list(caller) if query in
+                    (str(row['filename']) + ' ' + str(row['summary'] or '')).casefold()]
         return vault.list(caller) if action == 'list' else vault.get(caller, args.get('id'))
     if name == 'john_logbook':
         from .logbook import Logbook

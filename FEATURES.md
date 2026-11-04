@@ -22,6 +22,14 @@ Per-message context resolves contact names and communication preferences using
 the current sender's verified phone/LID aliases. It includes no unrelated notes
 or full contact directory. Owner messages in groups retain non-owner privilege.
 
+Native secretary flow uses `john_agenda` as the SQLite-backed personal event and
+reminder interface, with native cron owning delivery. Owner DM can add, update,
+complete, delete, restore and reconcile; event start and follow-up reminders stay
+distinct. Tasks support WIB date/done/assignee filters and scoped soft-delete
+restore. Vault supports allowed-cache ingestion and filename/summary text search.
+SOUL carries reply-target, clarification, mutation-verification and coding
+delegation policy. See `native/SECRETARY_FLOW.md` for limits and acceptance cases.
+
 Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ---

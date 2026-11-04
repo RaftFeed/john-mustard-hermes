@@ -63,6 +63,7 @@ def deploy(repo, sha, root):
     unit = Path.home() / '.config/systemd/user/john-native.service'
     old_unit = unit.read_bytes() if unit.exists() else None
     plugin_backups = []
+    soul_backups = []
     try:
         if current.is_dir() and not current.is_symlink():
             previous = root / ('pre-release-' + str(int(time.time())))
@@ -73,6 +74,9 @@ def deploy(repo, sha, root):
         next_link.symlink_to(release, target_is_directory=True)
         next_link.replace(current)
         for label, home in [('default', root / 'home'), ('owner', root / 'home/profiles/owner')]:
+            soul = home / 'SOUL.md'
+            soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
+            soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
             plugin = home / 'plugins/john'
             original = ('link', plugin.readlink()) if plugin.is_symlink() else ('directory', None) if plugin.exists() else ('absent', None)
             plugin_backups.append((plugin, original, None))
@@ -106,6 +110,11 @@ def deploy(repo, sha, root):
                 backup.rename(plugin)
             elif original[0] == 'link':
                 plugin.symlink_to(original[1], target_is_directory=True)
+        for soul, content in soul_backups:
+            if content is None:
+                soul.unlink(missing_ok=True)
+            else:
+                soul.write_bytes(content)
         if old_unit is not None:
             unit.write_bytes(old_unit)
         else:

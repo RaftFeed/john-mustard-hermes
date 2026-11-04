@@ -97,7 +97,9 @@ class TaskCron:
             previous = json.loads(self.store.get_setting(key, '{}'))
             current = {name: task.get(name) for name in ('deadline', 'done', 'deleted_at')}
             active = bool(task.get('deadline') and not task.get('done') and not task.get('deleted_at'))
-            generation = int(previous.get('generation', 0)) + int(bool(previous.get('done') and not current['done']))
+            reopened = ((previous.get('done') and not current['done']) or
+                        (previous.get('deleted_at') and not current['deleted_at']))
+            generation = int(previous.get('generation', 0)) + int(bool(reopened))
             current['generation'] = generation
             prefix = f'john.todo.{ident}.'
             version = f'{prefix}{task.get("deadline")}.{generation}.'
