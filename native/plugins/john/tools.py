@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 import uuid
 
-from .identity import resolve_caller
+from .identity import resolve_caller, resolve_owner_cron_reader
 from .schemas import SCHEMAS
 from .store import Store, now_ms, record_id
 
@@ -26,7 +26,10 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         properties = definition['parameters']['properties']
         if args.keys() - properties.keys() or args.get('action') not in properties['action']['enum']:
             raise ValueError('Argumen tool John tidak valid.')
-        caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
+        if not read_session('HERMES_SESSION_PLATFORM', ''):
+            caller = resolve_owner_cron_reader(name, args, read_session, read_config)
+        else:
+            caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
         if name in {'john_contacts', 'john_vault', 'john_logbook'}:
             caller.require_owner()
         database = read_config('JOHN_DB_PATH', '')

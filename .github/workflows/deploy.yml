@@ -42,7 +42,7 @@ jobs:
         run: docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml -f compose.vps-shared.yml -f compose.agentic.yml --profile agentic config --quiet
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.HERMES_DEPLOY_MODE != 'native-host'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15

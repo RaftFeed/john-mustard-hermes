@@ -8,5 +8,6 @@ provides_tools:
   - john_agenda
   - john_vault
   - john_logbook
+  - john_attached_video
 provides_hooks:
   - pre_gateway_dispatch

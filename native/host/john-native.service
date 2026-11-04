@@ -1,0 +1,22 @@
+[Unit]
+Description=John Mustard native Hermes gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/john-native/workspace
+Environment=HERMES_HOME=%h/.local/share/john-native/home
+Environment=JOHN_HERMES_SOURCE=%h/.local/share/john-native/hermes-source
+Environment=TZ=Asia/Jakarta
+Environment=PATH=%h/.local/share/john-native/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=%h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/host_runtime.py gateway run
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=45
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

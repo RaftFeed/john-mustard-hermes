@@ -53,4 +53,9 @@ def capture_photo(event, *, read_config):
 
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
+    from .attachments import record_video
+    try:
+        record_video(event, read_config=get_secret)
+    except (OSError, ValueError, PermissionError):
+        pass  # A failed capture must never grant a replacement filesystem path.
     return capture_photo(event, read_config=get_secret)

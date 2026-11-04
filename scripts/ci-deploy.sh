@@ -17,6 +17,12 @@ git fetch --no-tags "$bundle" refs/heads/ci-release
 [ "$(git rev-parse FETCH_HEAD)" = "$sha" ] || exit 65
 previous=$(git rev-parse HEAD)
 git merge-base --is-ancestor "$previous" "$sha" || { echo "Non-fast-forward deployment refused." >&2; exit 67; }
+if [ -f data/native.enabled ]; then
+  git merge --ff-only "$sha"
+  native_root="$HOME/.local/share/john-native"
+  "$native_root/python" -I native/scripts/deploy_host.py --repo "$repo" --sha "$sha" --root "$native_root"
+  exit
+fi
 native=false
 if [ -f data/agentic.enabled ]; then
   native=true

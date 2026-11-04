@@ -55,3 +55,19 @@ def resolve_caller(read_session, configured_owner_ids: str) -> Caller:
     # Non-owner DMs remain scoped to the exact authenticated chat. Cross-JID
     # aliasing for other users requires verified transport mappings, not guessing.
     return Caller(chat_id, (chat_id,))
+
+
+def resolve_owner_cron_reader(name, args, read_session, read_config):
+    """Native cron delivery metadata permits two reads, never a fabricated sender."""
+    if name not in {'john_tasks', 'john_agenda'} or args.get('action') != 'list':
+        raise PermissionError('Cron hanya dapat membaca tugas dan agenda owner.')
+    if (read_session('HERMES_SESSION_PLATFORM', '') or read_session('HERMES_SESSION_USER_ID', '') or
+            read_session('HERMES_CRON_SESSION', '') != '1' or
+            str(read_config('JOHN_ALLOW_OWNER_CRON_READS', '')).lower() != 'true' or
+            read_session('HERMES_CRON_AUTO_DELIVER_PLATFORM', '') != 'whatsapp'):
+        raise PermissionError('Konteks cron owner belum terverifikasi.')
+    aliases = owner_aliases(read_config('JOHN_OWNER_IDS', '') or '')
+    target = read_session('HERMES_CRON_AUTO_DELIVER_CHAT_ID', '')
+    if target not in aliases:
+        raise PermissionError('Target cron bukan DM owner yang dikonfigurasi.')
+    return Caller(target, tuple(sorted(aliases)), False)
