@@ -204,3 +204,14 @@ Laporan semua ID dan hasil mentah: reports/2026-11-05-9router-pools/README.md.
 Probe stdlib dapat diulang dengan scripts/benchmark-9router.py memakai key env;
 3 tes parser/redaksi lulus dan npm test lulus. Tidak ada konfigurasi produksi
 yang diubah oleh benchmark. Fallback John tetap Flash Low.
+
+## Checkpoint benchmark ulang VPS - 2026-11-05 WIB
+
+Atas permintaan ulang owner, benchmark dijalankan lagi via SSH di VPS John
+168.110.213.231 terhadap loopback 20128 milik VPS, bukan mesin pengguna. Semua
+30 model diuji; empat berhasil dan dilanjutkan sampai tiga sampel (38 request).
+Median selesai: Low 2,285 detik, biasa 5,078, Medium 5,233, High 6,035.
+Sisanya cooldown/unsupported/upstream unavailable. Laporan:
+reports/2026-11-05-9router-vps-rerun/README.md. Script sekarang menerima --rounds
+1 sampai 5. Tes parser 3 lulus dan npm test lulus. Tidak ada perubahan model
+John atau isolasi akun paksa; benchmark melewati pool routing normal VPS.

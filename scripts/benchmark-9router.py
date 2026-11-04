@@ -88,6 +88,7 @@ def main():
     parser.add_argument('--base', default='http://127.0.0.1:20128')
     parser.add_argument('--timeout', type=int, default=30)
     parser.add_argument('--concurrency', type=int, default=2)
+    parser.add_argument('--rounds', type=int, choices=range(1, 6), default=2)
     parser.add_argument('--output', required=True)
     args = parser.parse_args()
     key = os.environ['NINEROUTER_KEY']
@@ -95,11 +96,11 @@ def main():
     with urllib.request.urlopen(request, timeout=10) as response:
         models = sorted({row['id'] for row in json.load(response)['data']})
     report = {'started_utc': datetime.now(timezone.utc).isoformat(), 'prompt': PROMPT,
-              'max_output_tokens': 256, 'timeout_s': args.timeout, 'concurrency': args.concurrency,
+              'max_output_tokens': 256, 'timeout_s': args.timeout, 'concurrency': args.concurrency, 'rounds': args.rounds,
               'routing': 'normal authenticated model pool; no forced account and no config mutation',
               'models': models, 'results': []}
     output = Path(args.output)
-    for round_number in (1, 2):
+    for round_number in range(1, args.rounds + 1):
         selected = models if round_number == 1 else sorted({row['model'] for row in report['results'] if row['status'] == 'ok'})
         with ThreadPoolExecutor(max_workers=max(1, min(args.concurrency, 4))) as pool:
             futures = [pool.submit(probe, args.base.rstrip('/'), key, model, args.timeout, round_number) for model in selected]
