@@ -143,3 +143,14 @@ owner-scope ditambahkan dan suite kandidat native lulus. `npm test` lulus pada
 checkpoint ini. Pesan WA baru setelah perbaikan mapping belum diterima.
 Kebijakan rolling-context dan idle rollover 1 jam sedang dikerjakan terpisah,
 belum diklaim aktif hanya karena file implementasinya sudah ada.
+
+## Checkpoint hour policy - 2026-11-05 WIB
+
+User memilih kedua kebijakan: rolling konteks 60 menit dan sesi baru otomatis
+setelah idle 60 menit. Implementasi memakai context engine `john_hour` dan shim
+host native lifecycle (upstream tidak lagi punya time expiry bawaan). Riwayat
+tetap diarsipkan, business data/memori permanen tidak dihapus, active turn dan
+recovery tidak diputus. Detail, batas turn utuh dan rollback: native/HOUR_CONTEXT.md.
+126 tes native kandidat lulus, termasuk plugin loader, hook provider nyata dan
+SessionStore rollover dengan history tetap ada; `npm test` juga lulus. Pada
+checkpoint sebelum commit, aktivasi konfigurasi dan deployment masih menunggu.

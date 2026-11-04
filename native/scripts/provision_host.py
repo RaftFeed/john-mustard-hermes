@@ -82,6 +82,7 @@ def prepare(root, legacy, *, live=False):
                          for row in connection.execute(f"SELECT DISTINCT chat_id FROM {table} WHERE chat_id LIKE '%@g.us'")})
     routes = owner_routes(phone)
     base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
+        'context.engine': 'john_hour',
         'model.provider': 'custom', 'model.default': 'ag/claude-sonnet-4-6',
         'model.base_url': base, 'model.api_mode': 'chat_completions',
         'model.key_env': 'OPENAI_API_KEY', 'terminal.backend': 'local',
@@ -141,8 +142,9 @@ def prepare(root, legacy, *, live=False):
         prior = dict(dotenv_values(private_env)) if private_env.exists() else {}
         private_env.write_text(env_text({**prior, **secrets}), encoding='utf-8')
         private_env.chmod(0o600)
-        shutil.copytree(Path(__file__).parents[1] / 'plugins/john', profile / 'plugins/john', dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns('__pycache__'))
+        for name in ['john', 'john_hour']:
+            shutil.copytree(Path(__file__).parents[1] / 'plugins' / name, profile / 'plugins' / name,
+                            dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copyfile(Path(__file__).parents[1] / 'host/SOUL.md', profile / 'SOUL.md')
         if profile != home:
             skills = root / 'imported-skills'
@@ -159,6 +161,10 @@ def prepare(root, legacy, *, live=False):
                    '[set_config_value(k,json.dumps(v) if isinstance(v,(list,dict,bool)) else str(v)) for k,v in values.items()]')
         subprocess.run([sys.executable, '-c', program], input=json.dumps(settings), text=True, env=env, check=True,
                        stdout=subprocess.DEVNULL)
+    if (home / 'platforms/whatsapp/session' / f'lid-mapping-{phone}.json').is_file():
+        sys.path.insert(0, str(Path(__file__).parent))
+        from owner_transport_identity import link_owner_mapping
+        link_owner_mapping(home, phone)
     return {'profiles': 2, 'owner_routes': len(routes), 'allowed_groups': len(groups), 'live': live}
 
 

@@ -30,6 +30,11 @@ restore. Vault supports allowed-cache ingestion and filename/summary text search
 SOUL carries reply-target, clarification, mutation-verification and coding
 delegation policy. See `native/SECRETARY_FLOW.md` for limits and acceptance cases.
 
+WhatsApp uses the `john_hour` native context engine: rolling 60-minute request
+context plus a fresh session on the next message after 60 minutes idle. Complete
+active tool turns stay intact. Archives and permanent business data remain;
+CLI/cron work is unaffected. See `native/HOUR_CONTEXT.md`.
+
 Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ---

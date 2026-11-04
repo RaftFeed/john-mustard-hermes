@@ -77,16 +77,20 @@ def deploy(repo, sha, root):
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
             soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
-            plugin = home / 'plugins/john'
-            original = ('link', plugin.readlink()) if plugin.is_symlink() else ('directory', None) if plugin.exists() else ('absent', None)
-            plugin_backups.append((plugin, original, None))
-            if plugin.is_dir() and not plugin.is_symlink():
-                backup = root / ('plugin-before-' + label + '-' + str(int(time.time())))
-                plugin.rename(backup)
-                plugin_backups[-1] = (plugin, original, backup)
-            if plugin.is_symlink():
-                plugin.unlink()
-            plugin.symlink_to(current / 'native/plugins/john', target_is_directory=True)
+            for name in ['john', 'john_hour']:
+                target = current / 'native/plugins' / name
+                if not target.is_dir():
+                    continue  # rolling back to a release before the optional engine
+                plugin = home / 'plugins' / name
+                original = ('link', plugin.readlink()) if plugin.is_symlink() else ('directory', None) if plugin.exists() else ('absent', None)
+                plugin_backups.append((plugin, original, None))
+                if plugin.is_dir() and not plugin.is_symlink():
+                    backup = root / ('plugin-before-' + label + '-' + name + '-' + str(int(time.time())))
+                    plugin.rename(backup)
+                    plugin_backups[-1] = (plugin, original, backup)
+                if plugin.is_symlink():
+                    plugin.unlink()
+                plugin.symlink_to(target, target_is_directory=True)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         checked(['systemctl', '--user', 'daemon-reload'])
         checked(['systemctl', '--user', 'restart', 'john-native'])

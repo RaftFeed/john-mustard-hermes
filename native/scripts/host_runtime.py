@@ -25,4 +25,10 @@ if __name__ == '__main__':
     source = verify_source(os.environ['JOHN_HERMES_SOURCE'])
     sys.path.insert(0, str(source))
     import hermes_bootstrap  # noqa: F401
+    if sys.argv[1:3] == ['gateway', 'run']:
+        # Upstream intentionally has no time-based gateway expiry. Keep this
+        # user-requested policy outside its pinned source and shared CLI clients.
+        sys.path.insert(0, str(Path(__file__).parent))
+        from session_policy import install_idle_policy
+        install_idle_policy()
     runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)
