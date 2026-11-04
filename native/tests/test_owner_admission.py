@@ -10,6 +10,7 @@ from unittest.mock import patch
 import upstream
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 from provision_host import owner_routes
+from owner_transport_identity import link_owner_mapping
 from gateway.config import Platform
 from gateway.profile_routing import parse_profile_routes
 from gateway.session_ingress_context import _binding
@@ -46,6 +47,13 @@ class OwnerAdmissionTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeStoreError, 'admission_conflict'):
                     _binding(runner, source, None)
                 runner.config.profile_routes=parse_profile_routes(owner_routes('15551230001'))
+                # Admission reruns route matching INSIDE the routed owner scope.
+                # A primary-only test masks the real missing-mapping failure.
+                with patch('gateway.whatsapp_identity.get_hermes_dir', return_value=owner / 'platforms/whatsapp/session'):
+                    with self.assertRaisesRegex(RuntimeStoreError, 'profile_mismatch'):
+                        _binding(runner, source, None)
+                    link_owner_mapping(home, '15551230001')
+                    self.assertEqual(_binding(runner, source, None)[2], owner)
                 for chat in ['15551230001', '15551230001@c.us', '15551230001@s.whatsapp.net', '90001@lid']:
                     source.chat_id=chat
                     source.user_id=chat

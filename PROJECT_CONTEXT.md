@@ -131,3 +131,15 @@ dashboard tetap active. Tidak ada reset history/database. Suite native kandidat:
 118 tes lulus, termasuk reproduksi konflik pada guard `_binding` upstream.
 Fix provisioning mencegah pengulangan. Detail: native/OWNER_ROUTING.md.
 Balasan WA setelah repair belum dibuktikan oleh incoming owner baru.
+
+## Checkpoint scoped mapping - 2026-11-05 WIB
+
+Incoming WA mengungkap error lanjut `profile_mismatch`: route match primary=1
+tetapi owner-scope=0 karena folder alias mapping owner kosong. Dua symlink mapping
+owner phone/LID yang diverifikasi dua arah sekarang tersedia di kedua profile;
+credential pairing tidak disalin. Live scope checks primary/owner masing-masing
+[1,1,1] untuk phone/JID/LID; tanpa reset database atau history. Tes reproduksi
+owner-scope ditambahkan dan suite kandidat native lulus. `npm test` lulus pada
+checkpoint ini. Pesan WA baru setelah perbaikan mapping belum diterima.
+Kebijakan rolling-context dan idle rollover 1 jam sedang dikerjakan terpisah,
+belum diklaim aktif hanya karena file implementasinya sudah ada.

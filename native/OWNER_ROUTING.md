@@ -27,3 +27,19 @@ found five matches for both phone and LID before repair and verified one match
 for every owner alias afterward. Gateway/dashboard remained active and WhatsApp
 health returned connected. A fresh incoming owner message is still needed to
 confirm a completed WhatsApp response; transport health is not model completion.
+
+## Routed-profile mapping follow-up
+
+Real owner traffic exposed another boundary: initial matching runs in the
+transport home, while authoritative binding rechecks inside the owner profile.
+The paired transport's mapping existed only in the first home. A LID then
+matched once at reception but zero times in the owner scope (`profile_mismatch`).
+
+`owner_transport_identity.py` validates the forward and reverse owner mapping
+and links ONLY those two identity JSON files into the owner's lookup directory.
+It does not copy pairing credentials, start another adapter or change permissions
+for group participants. Conflicting existing mappings are rejected. Live tests
+now switch actual `_profile_runtime_scope` and confirm one match for phone/JID/LID
+in BOTH homes. The regression test reproduces the missing-owner-map failure,
+not just primary-home matching. A fresh owner message still provides the final
+WhatsApp acceptance check.
