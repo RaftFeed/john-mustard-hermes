@@ -1,0 +1,100 @@
+# John Mustard Hermes — konteks proyek
+
+Checkpoint: 2026-11-04 (Asia/Jakarta). Ringkasan ini adalah pintu masuk konteks;
+kode dan bukti verifikasi tetap perlu diperiksa untuk pekerjaan yang akan diubah.
+
+## Tujuan dan perilaku
+
+John adalah asisten pribadi WhatsApp untuk tugas, agenda, pengingat, catatan,
+Vault dan logbook dengan salinan pemantauan Google Sheets. Percakapan memakai
+Hermes; balasan mengikuti persona Indonesia yang ringkas dan konteks pengirim
+terautentikasi. Hak terminal/file host hanya untuk owner DM. Grup memerlukan
+mention langsung atau reply ke John; owner di grup tetap memakai hak grup.
+
+## Runtime aktif dan peta kode
+
+- [FEATURES.md](FEATURES.md), bagian amendment 2026-11-04, mencatat runtime
+  produksi native Hermes pada user service non-root `john-native` dan official
+  WhatsApp bridge. Ini catatan deployment, bukan pemeriksaan live sesi ini.
+- [native/plugins/john](native/plugins/john) menyediakan business tools:
+  `store.py`/`identity.py` untuk penyimpanan dan scope, `agenda.py`/`jobs.py`
+  untuk agenda dan cron, `persona.py` untuk konteks pengirim, serta modul
+  Vault, lampiran, logbook, Sheets dan speech.
+- SQLite/Vault tetap pemilik data bisnis. Google Sheets adalah salinan satu
+  arah; kegagalan sinkronisasi mempertahankan dirty state untuk retry.
+- Native cron memiliki pengiriman pengingat, deadline, digest dan retry Sheets.
+  Pertahankan tepat satu consumer WhatsApp, penulis data bisnis dan scheduler.
+- [native/DASHBOARD.md](native/DASHBOARD.md) mencatat dashboard admin Hermes
+  dengan autentikasi melalui proxy `/dashboard`, user service terpisah dan
+  loopback 4600/4610. Ini menggantikan jalur dashboard legacy tanpa menghidupkan
+  consumer lama; bukan UI bisnis John lama.
+- `src/`, `hermes_bridge/`, `whatsapp_bridge/`, `runner/` dan konfigurasi Docker
+  memuat jalur hybrid/legacy serta kontrak regresi. Banyak bagian README lama
+  menjelaskan arsitektur sebelum cutover; jangan menyalakannya sebagai runtime
+  kedua. Layer `#` legacy telah dipensiunkan di runtime native.
+
+## Aturan dan keputusan
+
+- Baca [AGENTS.md](AGENTS.md), [AI_RULES.md](AI_RULES.md) dan
+  [FEATURES.md](FEATURES.md) sebelum mengubah proyek.
+- ADR 001: core Node.js 22+ tanpa dependency npm tambahan. Gunakan built-in;
+  operasi Python berat mengikuti batas runner pada jalur legacy.
+- Pertahankan skema SQLite, prepared statements, WAL dan migrasi defensif.
+  Jangan mengganti nama tabel/kolom atau menimpa data baru saat rollback.
+- Bila mengubah kontrak legacy: `#` diproses deterministik di `src/commands.js`,
+  debounce FIFO 1 detik di `src/queue.js`, failover 429/503 di `src/rotator.js`.
+- Konfirmasi mutasi harus berdasarkan hasil terverifikasi. Penyimpanan,
+  pembuatan jadwal dan delivery adalah status berbeda.
+- Commit tiap perubahan logis setelah pemeriksaan wajib lulus; push ke GitHub
+  sesuai aturan global. Sertakan pembaruan file ini dalam commit yang sama.
+
+## Panduan kerja dan verifikasi
+
+- `npm test` wajib sebelum menyimpulkan pekerjaan; jangan hapus atau lemahkan
+  tes lama. [package.json](package.json) menjalankan tes Node, module self-tests,
+  tes runner Python dan unittest bridge. Tidak perlu memasang dependency npm.
+- Tes native tambahan memerlukan environment Hermes yang cocok dengan
+  [native/upstream.lock.json](native/upstream.lock.json); ikuti
+  [native/README.md](native/README.md). Set `HERMES_SOURCE`, lalu jalankan
+  `python -m unittest discover -s native/tests -v` dalam environment tersebut.
+- [native/HOST_MIGRATION.md](native/HOST_MIGRATION.md) menjelaskan cutover,
+  bukti historis, backup dan rollback. Jangan menjalankan deployment legacy
+  yang dapat menghidupkan kembali consumer hybrid.
+- [native/SECRETARY_FLOW.md](native/SECRETARY_FLOW.md) memuat kontrak agenda,
+  pengingat terpisah, recurrence, restore dan contoh acceptance WhatsApp.
+- [native/PER_MESSAGE_CONTEXT.md](native/PER_MESSAGE_CONTEXT.md) menjelaskan
+  konteks pengirim. Rencana migrasi historis berada di `docs/superpowers/`.
+
+## Status dan pekerjaan tersisa
+
+Dokumen cutover mencatat source deployment `4013945`, health connected, 92 tes
+native lulus dan suite npm lulus pada saat migrasi. Commit setelah itu mencakup
+strict group addressing/persona, konteks per pengirim, serta secretary/agenda
+(`254a8af` sebagai baseline awal tugas ini), lalu pemulihan dashboard native
+terautentikasi (`f327e33`, masuk dari pekerjaan lain selama tugas ini). Jangan menganggap
+source deployment tersebut otomatis sama dengan HEAD terbaru.
+
+Acceptance WhatsApp nyata untuk pesan owner baru dan alur secretary masih perlu
+dibuktikan sesuai dokumen migrasi/secretary. Probe pemilihan tool dan tes terisolasi
+tidak membuktikan delivery. Integrasi deployment native harus selesai sebelum
+mengaktifkan kembali CI deployment legacy; guard `data/native.enabled` menolak
+receiver deployment legacy menurut catatan migrasi.
+
+Working tree sudah memuat perubahan `runner/Dockerfile`, tes speech tidak terlacak,
+log verifikasi dan banyak folder skill tidak terlacak sebelum tugas dokumentasi
+ini. Itu pekerjaan di luar tugas ini; jangan ikut stage atau klaim sudah diverifikasi.
+
+## Checkpoint terbaru
+
+Tugas ini menambahkan skill global `project-context`, routing default pada
+`using-skill`, file konteks pertama repo ini dan pointer pada `AGENTS.md`.
+Skill membaca konteks saat mulai, memperbarui pada checkpoint bermakna dan
+sebelum commit, serta melarang rahasia dan klaim verifikasi tanpa bukti.
+Validasi frontmatter `project-context` dan `using-skill` lulus. `npm test` sesi
+ini lulus (exit 0): 301 tes Node, module self-tests, tes runner dan 11 unittest
+bridge. Setelah pengguna meminta `skill-factory`, skill dilengkapi spesifikasi,
+empat eval fixture independen yang lulus, changelog dan review terpisah.
+Secret scan skill bersih; `gitleaks` tidak tersedia. Jalur skill/routing telah
+diperiksa, tetapi discovery otomatis pada katalog desktop baru belum diuji.
+Scope tugas ini instalasi lokal; publikasi repo skill terpisah belum diminta
+dan tidak dilakukan. File skill global berada di luar Git repo proyek ini.
