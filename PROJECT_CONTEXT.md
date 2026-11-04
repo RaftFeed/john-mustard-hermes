@@ -101,7 +101,7 @@ diperiksa, tetapi discovery otomatis pada katalog desktop baru belum diuji.
 Scope tugas ini instalasi lokal; publikasi repo skill terpisah belum diminta
 dan tidak dilakukan. File skill global berada di luar Git repo proyek ini.
 
-## Checkpoint integrasi dashboard — 2026-11-04 WIB
+## Checkpoint integrasi dashboard â€” 2026-11-04 WIB
 
 User menegaskan style dan semua fitur John asli harus dipertahankan; fitur Hermes
 adalah tambahan, bukan penggantian frontend/login. Web John asli telah diperiksa
@@ -118,3 +118,16 @@ visual setelah login owner belum dilakukan. MCP/skills native tetap adapter
 lanjutan yang belum selesai; jangan menyebut seluruh fitur native sudah parity. Commit paralel `435d85c` sudah mengikutsertakan
 perubahan task beserta banyak file lain; jangan rewrite atau mengklaim semua
 file tambahan tersebut milik task ini.
+
+## Checkpoint owner admission - 2026-11-04 WIB
+
+WA owner gagal sebelum model karena lima route alias cocok bersamaan, bukan
+karena sesi percakapan macet. Live config dibackup privat dan diperbaiki melalui
+native config setter menjadi satu route owner-dm phone JID. Native matcher
+sudah menyamakan alias phone/LID; jangan membuat satu route per alias.
+Semua alias owner terverifikasi cocok tepat sekali; grup dan unknown LID tetap
+restricted dalam tes admission. Gateway direstart, WhatsApp connected dan
+dashboard tetap active. Tidak ada reset history/database. Suite native kandidat:
+118 tes lulus, termasuk reproduksi konflik pada guard `_binding` upstream.
+Fix provisioning mencegah pengulangan. Detail: native/OWNER_ROUTING.md.
+Balasan WA setelah repair belum dibuktikan oleh incoming owner baru.

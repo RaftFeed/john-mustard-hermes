@@ -18,6 +18,14 @@ def env_text(values):
                    for key, value in values.items() if value is not None)
 
 
+def owner_routes(phone):
+    """One route per person, not per alias: native matching expands phone/LID."""
+    if not re.fullmatch(r'\d{5,20}', phone):
+        raise ValueError('Owner route requires a configured international phone number.')
+    return [{'name': 'owner-dm', 'platform': 'whatsapp', 'profile': 'owner',
+             'chat_id': phone + '@s.whatsapp.net'}]
+
+
 def prepare(root, legacy, *, live=False):
     from dotenv import dotenv_values
     sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
@@ -72,8 +80,7 @@ def prepare(root, legacy, *, live=False):
     with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as connection:
         groups = sorted({row[0] for table in ['todos', 'notes', 'reminders']
                          for row in connection.execute(f"SELECT DISTINCT chat_id FROM {table} WHERE chat_id LIKE '%@g.us'")})
-    routes = [{'name': 'owner-' + str(index), 'platform': 'whatsapp', 'profile': 'owner', 'chat_id': value}
-              for index, value in enumerate(sorted(aliases))]
+    routes = owner_routes(phone)
     base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
         'model.provider': 'custom', 'model.default': 'ag/claude-sonnet-4-6',
         'model.base_url': base, 'model.api_mode': 'chat_completions',
