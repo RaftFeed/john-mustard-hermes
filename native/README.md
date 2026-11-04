@@ -1,4 +1,13 @@
-# Native Hermes migration: contract probes
+# Native Hermes John
+
+Production cutover completed on 2026-11-04 to the dedicated non-root host service
+`john-native`. See [HOST_MIGRATION.md](HOST_MIGRATION.md) for the active commit,
+verification, backups and rollback. Owner terminal/OpenCode now execute directly
+on the VPS. The restricted profile does not receive owner host tools. Legacy
+containers are retained stopped; do not start another WhatsApp consumer.
+
+The sections below preserve historical candidate/probe findings. Their earlier
+"not installed" and "production hybrid" statements describe the pre-cutover state.
 
 This directory contains compatibility tests and a candidate native John plugin,
 not a replacement bot.

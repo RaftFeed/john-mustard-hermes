@@ -8,6 +8,10 @@ if [[ ! ${SSH_ORIGINAL_COMMAND:-} =~ ^deploy\ ([0-9a-f]{40})$ ]]; then
 fi
 sha=${BASH_REMATCH[1]}
 repo=/home/ubuntu/john-mustard-hermes
+if [ -f "$repo/data/native.enabled" ]; then
+  echo "Native host is active; use the verified native release deployer. Hybrid deployment is disabled." >&2
+  exit 69
+fi
 mkdir -p "$repo/data/ci-staging"
 tmp=$(mktemp -d "$repo/data/ci-staging/incoming.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT

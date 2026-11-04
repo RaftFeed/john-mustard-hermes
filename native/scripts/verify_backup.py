@@ -5,7 +5,9 @@ from contextlib import closing
 import json
 from pathlib import Path, PurePosixPath
 import sqlite3
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from backup import file_info
 
 

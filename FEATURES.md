@@ -1,5 +1,17 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Active runtime amendment — 2026-11-04
+
+Owner authorized native Hermes Gateway on the VPS and retirement of the hybrid
+owner sandbox path. Production now uses the `john-native` user service and its
+official WhatsApp bridge. John business tools in `native/plugins/john` retain the
+existing SQLite/vault schema and scope. Owner DM gets direct non-root host tools;
+other chats have an explicit restricted toolset. Native cron owns migrated
+reminders, deadline jobs, daily digest and Sheets retry. One consumer, one business
+writer and one scheduler remain mandatory. Legacy # commands/hybrid deployment
+are retired; historical sections below document the legacy contracts/tests.
+See `native/HOST_MIGRATION.md` for actual verification and remaining live WA check.
+
 Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ---

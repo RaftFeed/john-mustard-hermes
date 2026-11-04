@@ -13,7 +13,7 @@ Environment=PATH=%h/.local/share/john-native/bin:%h/.local/bin:/usr/local/sbin:/
 ExecStart=%h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/host_runtime.py gateway run
 Restart=on-failure
 RestartSec=10
-TimeoutStopSec=45
+TimeoutStopSec=90
 KillMode=control-group
 UMask=0077
 NoNewPrivileges=true

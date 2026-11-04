@@ -1,5 +1,10 @@
 # John as a coding assistant
 
+Production moved to native host Hermes on 2026-11-04. Owner coding now runs
+directly on the VPS as the non-root service user. The instructions below describe
+the retained legacy hybrid runtime; do not re-enable it while `john-native` serves
+WhatsApp. Current operational state and rollback: `native/HOST_MIGRATION.md`.
+
 Owner DMs can use Hermes native terminal/process, file read/write/patch/search,
 task planning, and native skill tools. Other DMs and groups retain their scoped
 John tools and never receive the native toolset. Both the authenticated bot turn
