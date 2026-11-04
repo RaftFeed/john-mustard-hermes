@@ -162,3 +162,19 @@ cocok di kedua scope. Launcher baru memuat idle shim; suite exact release lulus
 128 tes native (termasuk dua tes speech yang sudah di-commit pekerjaan paralel).
 Gateway/dashboard active dan WhatsApp connected. Tidak ada pesan WA baru untuk
 membuktikan balasan langsung setelah mapping repair. Tidak ada reset history.
+
+## Checkpoint Gemini fallback - 2026-11-05 WIB
+
+Owner meminta Gemini 3.8 Flash High sebagai fallback Sonnet. Kedua profile kini
+memiliki native fallback chain `ag/claude-sonnet-4-6` ke
+`ag/gemini-3.8-flash-high` melalui custom 9Router, credential key_env dan API
+chat_completions. `agent.api_max_retries=1` menghindari jeda 600 detik sebelum
+beralih. Katalog authenticated mengonfirmasi ID model high. Probe AIAgent tanpa
+tools/persistence benar-benar gagal di primary dan otomatis beralih ke Gemini,
+menjawab FALLBACK_OK dalam 3,6 detik. `npm test` lulus; gateway/dashboard active,
+WhatsApp connected. Detail ada di native/FALLBACK.md.
+
+Preferensi owner: commit boleh banyak; commit dan push tiap perubahan logis yang
+sudah diverifikasi, jangan menumpuk perubahan. Pemeriksaan Git menunjukkan
+working tree bersih sebelum task fallback; angka sekitar 89 ribu adalah diff
+branch terhadap main yang sudah ter-commit/push, terutama commit paralel 435d85c.
