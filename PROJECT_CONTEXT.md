@@ -215,3 +215,17 @@ Sisanya cooldown/unsupported/upstream unavailable. Laporan:
 reports/2026-11-05-9router-vps-rerun/README.md. Script sekarang menerima --rounds
 1 sampai 5. Tes parser 3 lulus dan npm test lulus. Tidak ada perubahan model
 John atau isolasi akun paksa; benchmark melewati pool routing normal VPS.
+
+## Checkpoint kompleks multi-tool - 2026-11-05 WIB
+
+User meminta benchmark pemakaian lebih nyata. Empat varian Flash yang tersedia
+diuji masing-masing dua kali, sequential dengan urutan dibalik pada putaran
+kedua. Memakai SOUL/schema John, model API/tool calling nyata, tetapi tools
+menjalankan fixture in-memory dengan 150 ms per call; tidak menulis data atau
+mengirim WA produksi. Skenario membaca tugas/agenda/catatan, dua perubahan tugas,
+satu pengingat terpisah dan rencana dua blok fokus tanpa bentrok. Semua delapan
+sampel: 3 panggilan model, 6-7 tools, enam state checks lulus; blok fokus juga
+diperiksa manual. Low 10,95/11,00 detik; biasa 34,08/35,257; Medium
+32,206/27,561; High 49,85/43,297. Bukan latensi penuh Hermes/WA atau SLA.
+Laporan/hasil lengkap: reports/2026-11-05-secretary-benchmark/README.md.
+Dua tes fixture lulus; npm test lulus. Konfigurasi John tidak berubah.
