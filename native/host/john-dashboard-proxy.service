@@ -1,0 +1,15 @@
+[Unit]
+Description=John dashboard path proxy for existing Cloudflare Access tunnel
+After=john-native-dashboard.service
+Wants=john-native-dashboard.service
+
+[Service]
+Environment=PATH=%h/.local/share/john-native/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/john-native/bin/node %h/.local/share/john-native/code/native/scripts/dashboard_proxy.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
