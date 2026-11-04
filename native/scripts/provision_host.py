@@ -83,7 +83,7 @@ def prepare(root, legacy, *, live=False):
     routes = owner_routes(phone)
     base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
         'context.engine': 'john_hour',
-        'fallback_providers': [{'provider': 'custom', 'model': 'ag/gemini-3.8-flash-high',
+        'fallback_providers': [{'provider': 'custom', 'model': 'ag/gemini-3.8-flash-low',
                                 'base_url': base, 'api_mode': 'chat_completions',
                                 'key_env': 'OPENAI_API_KEY'}],
         'agent.api_max_retries': 1,

@@ -178,3 +178,14 @@ Preferensi owner: commit boleh banyak; commit dan push tiap perubahan logis yang
 sudah diverifikasi, jangan menumpuk perubahan. Pemeriksaan Git menunjukkan
 working tree bersih sebelum task fallback; angka sekitar 89 ribu adalah diff
 branch terhadap main yang sudah ter-commit/push, terutama commit paralel 435d85c.
+
+## Checkpoint Flash Low - 2026-11-05 WIB
+
+User mengganti permintaan benchmark semua pool dengan pilihan Flash Low sebagai
+fallback, menggantikan High. Primary tetap Sonnet. Kedua konfigurasi live sudah
+memilih `ag/gemini-3.8-flash-low`, provisioning mengikuti, gateway direstart.
+Probe native yang sama benar-benar berpindah dari primary unavailable ke Low
+dan menjawab FALLBACK_OK dalam 3,4 detik. Ini satu prompt pendek tanpa tools,
+bukan benchmark seluruh akun/model atau jaminan latensi chat agentic panjang.
+`npm test` lulus; gateway/dashboard active dan WhatsApp connected. Perubahan
+disimpan sebagai commit logis terpisah sesuai preferensi owner.
