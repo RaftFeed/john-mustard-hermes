@@ -1,4 +1,4 @@
-name: CI and deploy Hermes
+name: CI Hermes
 
 on:
   push:
@@ -41,30 +41,5 @@ jobs:
       - name: Validate managed Compose definitions
         run: docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml -f compose.vps-shared.yml -f compose.agentic.yml --profile agentic config --quiet
 
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Send verified commit to the Hermes deploy-only SSH endpoint
-        env:
-          DEPLOY_HOST: ${{ secrets.HERMES_DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.HERMES_DEPLOY_USER }}
-          DEPLOY_KEY: ${{ secrets.HERMES_DEPLOY_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.HERMES_DEPLOY_KNOWN_HOSTS }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$DEPLOY_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
-          umask 077
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/hermes_deploy
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/hermes_known_hosts
-          trap 'rm -f ~/.ssh/hermes_deploy' EXIT
-          git branch --force ci-release "$GITHUB_SHA"
-          git bundle create "$RUNNER_TEMP/hermes.bundle" refs/heads/ci-release
-          ssh -T -i ~/.ssh/hermes_deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/hermes_known_hosts "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA" < "$RUNNER_TEMP/hermes.bundle"
+
+  # Production containers are managed by Coolify. Legacy SSH deploy is retired.
