@@ -282,3 +282,16 @@ Live-code snapshot plus task overlay passed 140 native tests, including actual
 SSE keepalive-only stall -> healthy fallback -> fresh-agent primary skip, with
 shortened fixture timeout and dummy credentials. npm test passed. Deployment pending;
 live WhatsApp-driven sharing and other changes are preserved by targeted overlay.
+
+Aktivasi hotfix identitas/cooldown selesai pada VPS dengan overlay empat file
+produksi dari commit 43b8f69 dan d1c4c0f, backup dan manifest hash privat.
+Base code symlink tetap 078d940 karena live release telah mendapat perubahan
+John melalui WA; file sharing/SOUL/config/data tidak ditimpa checkout lokal.
+Salinan exact live + overlay lulus 140 tes native dan verifikasi source lock.
+Gateway/dashboard active, WA connected; state cooldown mode 0600. Probe live
+baca-saja: identitas Rima diterima sebagai non-owner, empat alias terverifikasi,
+tugas 106 masuk scope dan masih done=false. Tidak ada pengiriman WA atau mutasi
+tugas uji. Balasan WA nyata setelah fix belum dibuktikan. Restart menangguhkan
+satu giliran aktif (runtime_draining); arsip/sesi tidak dihapus. Sebelum deploy
+full release berikutnya, rekonsiliasi perubahan WA/live dengan Git agar tidak
+menghapus fitur sharing dan perubahan lain yang belum berada pada branch lokal.
