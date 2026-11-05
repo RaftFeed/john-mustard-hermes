@@ -30,7 +30,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
-        if name in {'john_contacts', 'john_vault', 'john_logbook'}:
+        if name in {'john_contacts', 'john_vault'}:
             caller.require_owner()
         database = read_config('JOHN_DB_PATH', '')
         if not database:
@@ -192,12 +192,20 @@ def dispatch(store, caller, name, args, read_config, read_session):
             root.mkdir(parents=True, mode=0o700, exist_ok=True)
             return logbook.export(caller, root / (uuid.uuid4().hex + '.tar.gz'))
         if action == 'sync':
-            from .sheets import GoogleClient, sync_logbooks
+            from .sheets import GoogleClient, sync_logbooks, sync_user_finance
             credentials = read_config('LOGBOOK_GOOGLE_CREDENTIALS', '')
             if not credentials:
                 return {'synced': False, 'reason': 'Google Sheets belum dikonfigurasi.'}
             client = GoogleClient(json.loads(Path(credentials).read_text(encoding='utf-8')))
-            return sync_logbooks(logbook, caller, client, folder_id=read_config('LOGBOOK_FOLDER_ID', '') or '',
+            folder_id = read_config('LOGBOOK_FOLDER_ID', '') or ''
+            if not caller.owner:
+                url = sync_user_finance(store, caller, client, logbook.entries(caller), folder_id=folder_id)
+                return {'synced': True, 'url': url}
+            book_active = logbook.active(caller)
+            if 'keuangan' in book_active.get('name', '').lower():
+                url = sync_user_finance(store, caller, client, logbook.entries(caller), folder_id=folder_id)
+                return {'synced': True, 'url': url}
+            return sync_logbooks(logbook, caller, client, folder_id=folder_id,
                                   sheet_id=read_config('LOGBOOK_SHEET_ID', '') or '')
         return {'book': logbook.active(caller), 'entries': logbook.entries(caller),
                 'automatic_photos': store.get_setting('logbook_enabled') == '1',

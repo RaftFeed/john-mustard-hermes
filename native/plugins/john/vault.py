@@ -41,9 +41,12 @@ class Vault:
         return resolved
 
     def get(self, caller, ident):
-        caller.require_owner()
-        row = self.store.db.execute('SELECT * FROM vault_files WHERE id=? AND deleted_at IS NULL',
-                                    (record_id(ident),)).fetchone()
+        if not caller.owner:
+            row = self.store.db.execute('SELECT * FROM vault_files WHERE id=? AND owner_id=? AND deleted_at IS NULL',
+                                        (record_id(ident), caller.chat_id)).fetchone()
+        else:
+            row = self.store.db.execute('SELECT * FROM vault_files WHERE id=? AND deleted_at IS NULL',
+                                        (record_id(ident),)).fetchone()
         if row is None:
             raise LookupError('Berkas tidak ditemukan.')
         result = dict(row)
@@ -52,7 +55,6 @@ class Vault:
         return result
 
     def ingest(self, caller, source):
-        caller.require_owner()
         source = Path(source).resolve(strict=True)
         if not any(source.is_relative_to(root) for root in self.cache_roots) or not source.is_file():
             raise PermissionError('Bukti harus berasal dari cache media yang diizinkan.')

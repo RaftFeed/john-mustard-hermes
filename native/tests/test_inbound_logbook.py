@@ -20,9 +20,9 @@ class InboundLogbookTests(unittest.TestCase):
 
     setUp = fixtures.LogbookTests.setUp
 
-    def event(self, text='logbook kegiatan', *, group=False):
+    def event(self, text='logbook kegiatan', *, group=False, user_id='90001@lid'):
         source = SessionSource(platform=Platform.WHATSAPP, chat_type='group' if group else 'dm',
-                               chat_id='12345@g.us' if group else '90001@lid', user_id='90001@lid')
+                               chat_id='12345@g.us' if group else user_id, user_id=user_id)
         return MessageEvent(text=text, message_type=MessageType.PHOTO, source=source,
                             message_id='inbound-fixture', media_urls=[str(self.photo)], media_types=['image/jpeg'])
 
@@ -65,6 +65,12 @@ class InboundLogbookTests(unittest.TestCase):
         self.assertEqual(capture_photo(self.event('ini nota makan'), read_config=self.config)['action'], 'rewrite')
         self.store.set_setting('logbook_enabled', '1')
         self.assertEqual(capture_photo(self.event('lihat gambar ini'), read_config=self.config)['action'], 'rewrite')
+
+    def test_non_owner_dm_financial_photo_is_captured(self):
+        non_owner_event = self.event('ini struk belanja', user_id='628999999999@s.whatsapp.net')
+        res = capture_photo(non_owner_event, read_config=self.config)
+        self.assertIsNotNone(res)
+        self.assertEqual(res['action'], 'rewrite')
 
     def test_plain_text_reset_rewrites_for_owner(self):
         event = MessageEvent(text='reset chat', message_type=MessageType.TEXT,

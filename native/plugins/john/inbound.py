@@ -25,15 +25,13 @@ def capture_photo(event, *, read_config):
               'HERMES_SESSION_CHAT_TYPE': source.chat_type, 'HERMES_SESSION_USER_ID': source.user_id}
     try:
         caller = resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '')
-        if not caller.owner:
-            return None
     except (ValueError, PermissionError):
         return None
     requested = bool(PHOTO_CAPTURE_RE.search(event.text or ''))
     try:
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
-            if not requested and store.get_setting('logbook_enabled') != '1':
+            if not requested and (not caller.owner or store.get_setting('logbook_enabled') != '1'):
                 return None
             requested = True  # automatic capture failures also need an honest status
             logbook = Logbook(store, configured_vault(store, read_config))
