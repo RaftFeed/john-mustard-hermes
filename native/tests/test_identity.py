@@ -38,3 +38,15 @@ class IdentityTests(unittest.TestCase):
         for session in [self.session(user=''), self.session(platform='api_server'), self.session(kind='channel')]:
             with self.assertRaises(PermissionError):
                 resolve_caller(session, '15551230001')
+
+    def test_karimah_lid_and_phone_mapping_allowed_in_dm(self):
+        caller = resolve_caller(self.session(chat='51934979461357@lid', user='6289514718700@s.whatsapp.net'), '15551230001')
+        self.assertFalse(caller.owner)
+        self.assertEqual(caller.chat_id, '51934979461357@lid')
+        caller_rev = resolve_caller(self.session(chat='6289514718700@s.whatsapp.net', user='51934979461357@lid'), '15551230001')
+        self.assertFalse(caller_rev.owner)
+        self.assertEqual(caller_rev.chat_id, '6289514718700@s.whatsapp.net')
+
+    def test_mismatched_untrusted_dm_sender_denied(self):
+        with self.assertRaises(PermissionError):
+            resolve_caller(self.session(chat='6281111111111@s.whatsapp.net', user='6282222222222@s.whatsapp.net'), '15551230001')

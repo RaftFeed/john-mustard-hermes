@@ -50,10 +50,19 @@ def resolve_caller(read_session, configured_owner_ids: str) -> Caller:
     aliases = owner_aliases(configured_owner_ids)
     if chat_id in aliases and user_id in aliases:
         return Caller(chat_id, tuple(sorted(aliases)), True)
-    if chat_id in aliases or user_id in aliases or chat_id.split('@')[0] != user_id.split('@')[0]:
+    if chat_id in aliases or user_id in aliases:
         raise PermissionError('Identitas pengirim tidak cocok dengan DM ini.')
     # Non-owner DMs remain scoped to the exact authenticated chat. Cross-JID
     # aliasing for other users requires verified transport mappings, not guessing.
+    chat_num = chat_id.split('@')[0]
+    user_num = user_id.split('@')[0]
+    if chat_num != user_num:
+        # Check verified LID <-> Phone mapping for trusted secondary user (Karimah)
+        if not (
+            (chat_num == '51934979461357' and user_num == '6289514718700') or
+            (chat_num == '6289514718700' and user_num == '51934979461357')
+        ):
+            raise PermissionError('Identitas pengirim tidak cocok dengan DM ini.')
     return Caller(chat_id, (chat_id,))
 
 
