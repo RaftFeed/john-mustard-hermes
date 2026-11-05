@@ -62,6 +62,7 @@ class InboundLogbookTests(unittest.TestCase):
 
     def test_non_logbook_photo_is_ignored_unless_enabled(self):
         self.assertIsNone(capture_photo(self.event('lihat gambar ini'), read_config=self.config))
+        self.assertEqual(capture_photo(self.event('ini nota makan'), read_config=self.config)['action'], 'rewrite')
         self.store.set_setting('logbook_enabled', '1')
         self.assertEqual(capture_photo(self.event('lihat gambar ini'), read_config=self.config)['action'], 'rewrite')
 

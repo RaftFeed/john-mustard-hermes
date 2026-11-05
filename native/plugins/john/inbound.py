@@ -9,6 +9,12 @@ from .store import Store
 from .tools import configured_vault
 
 
+PHOTO_CAPTURE_RE = re.compile(
+    r'\b(?:logbook|struk|nota|kwitansi|bon|keuangan|pembayaran|transfer|invoice|expense|pengeluaran|pemasukan)\b',
+    re.IGNORECASE
+)
+
+
 def capture_photo(event, *, read_config):
     source = event.source
     if not source or source.chat_type != 'dm' or getattr(source.platform, 'value', '') != 'whatsapp':
@@ -23,7 +29,7 @@ def capture_photo(event, *, read_config):
             return None
     except (ValueError, PermissionError):
         return None
-    requested = bool(re.search(r'\blogbook\b', event.text or '', re.IGNORECASE))
+    requested = bool(PHOTO_CAPTURE_RE.search(event.text or ''))
     try:
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
