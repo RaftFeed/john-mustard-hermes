@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import sqlite3
 import uuid
 
@@ -36,6 +37,10 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         if not database:
             raise ValueError('Database John belum dikonfigurasi.')
         store = Store(database)
+        if not caller.owner and not caller.chat_id.endswith('@g.us'):
+            sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+            if name == 'john_logbook' and not store.is_whitelisted_phone(sender_digits):
+                raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
         try:
             result = dispatch(store, caller, name, args, read_config, read_session)
             if name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':

@@ -67,10 +67,15 @@ class InboundLogbookTests(unittest.TestCase):
         self.assertEqual(capture_photo(self.event('lihat gambar ini'), read_config=self.config)['action'], 'rewrite')
 
     def test_non_owner_dm_financial_photo_is_captured(self):
+        self.store.save_contact(self.caller, 'Teman Whitelist', '628999999999')
         non_owner_event = self.event('ini struk belanja', user_id='628999999999@s.whatsapp.net')
         res = capture_photo(non_owner_event, read_config=self.config)
         self.assertIsNotNone(res)
         self.assertEqual(res['action'], 'rewrite')
+
+        # Non-whitelisted user photo must be ignored completely
+        stranger_event = self.event('ini struk belanja', user_id='628111111111@s.whatsapp.net')
+        self.assertIsNone(capture_photo(stranger_event, read_config=self.config))
 
     def test_plain_text_reset_rewrites_for_owner(self):
         event = MessageEvent(text='reset chat', message_type=MessageType.TEXT,

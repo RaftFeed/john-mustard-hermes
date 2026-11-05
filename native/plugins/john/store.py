@@ -1,6 +1,7 @@
 """Existing-schema SQLite access. This module never drops or renames user data."""
 
 from pathlib import Path
+import re
 import sqlite3
 import time
 
@@ -166,6 +167,13 @@ class Store:
     def contacts(self, caller):
         caller.require_owner()
         return self._rows('SELECT * FROM contacts ORDER BY name, id')
+
+    def is_whitelisted_phone(self, digits):
+        digits = re.sub(r'\D', '', str(digits or ''))
+        if not digits:
+            return False
+        row = self.db.execute('SELECT id FROM contacts WHERE phone=?', (digits,)).fetchone()
+        return row is not None
 
     def save_contact(self, caller, name, phone, *, role='', notes='', relationship=''):
         caller.require_owner()

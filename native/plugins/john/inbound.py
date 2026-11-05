@@ -31,9 +31,12 @@ def capture_photo(event, *, read_config):
     try:
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
+            if not caller.owner:
+                sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+                if not store.is_whitelisted_phone(sender_digits):
+                    return None
             if not requested and (not caller.owner or store.get_setting('logbook_enabled') != '1'):
                 return None
-            requested = True  # automatic capture failures also need an honest status
             logbook = Logbook(store, configured_vault(store, read_config))
             drafts = []
             for index, path in enumerate(event.media_urls):
@@ -50,7 +53,7 @@ def capture_photo(event, *, read_config):
                 'Deskripsi harus faktual; tanggal, jam, tipe, lokasi dan kategori hanya dari data eksplisit '
                 'pengguna. Biarkan metadata yang belum diketahui kosong dan tanyakan sekaligus.]'}
     except Exception:
-        if requested:
+        if requested and (caller.owner or (store and store.is_whitelisted_phone(re.sub(r'\D', '', caller.chat_id.split('@')[0])))):
             return {'action': 'rewrite', 'text': (event.text or '') +
                     '\n[John logbook: draft belum tersimpan; jangan mengklaim penyimpanan atau sinkronisasi berhasil.]'}
         return None
