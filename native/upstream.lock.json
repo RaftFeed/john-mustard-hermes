@@ -5,6 +5,8 @@
   "python": "3.14",
   "bridge": "official upstream whatsapp bridge at the same revision",
   "contract_sha256": {
+    "agent/chat_completion_helpers.py": "f112547aeee65558a76fd307cc34c593799d00ef3450572b418030e0c702388b",
+    "run_agent.py": "33c7195fc6efa9122f1a6700d416fd283f9634712189af3fd72feb01bcea054f",
     "gateway/session_lifecycle.py": "946998c8872dac5f5ee6f3286a3bfb9de05d36469286e92e34e32c90432b97ee",
     "agent/context_engine.py": "516a4961c59af4c1048dc523b83f135b1fd0089423775fbe3fc04ffdcdb45cbb",
     "agent/conversation_loop.py": "5a2b1973189300f0f07a990e39c6f5ddf200288aaec1032205685bef3437e4bf",

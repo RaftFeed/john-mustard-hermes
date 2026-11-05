@@ -270,3 +270,15 @@ one bidirectionally verified transport pair and scopes phone JIDs plus LID;
 owner privilege remains explicit and groups unchanged. No database mutations
 or identity guesses. Seven identity tests and 130 candidate native tests pass.
 Activation is pending; preserve unrelated live secretary/sharing edits during deployment.
+
+## Checkpoint latency cooldown implementation — 2026-11-05 WIB
+
+Approved 120s stalled-model policy implemented in native/scripts/model_latency.py
+and host launcher: persistent endpoint/model cooldown 3h, repeated incident within
+48h after expiry 24h; no extension from parallel stale requests. Native abort and
+fallback retained, tool/turn replay not introduced. Pinned helper contracts added.
+Seven-model benchmark remains separate from this policy. Details: native/MODEL_LATENCY.md.
+Live-code snapshot plus task overlay passed 140 native tests, including actual
+SSE keepalive-only stall -> healthy fallback -> fresh-agent primary skip, with
+shortened fixture timeout and dummy credentials. npm test passed. Deployment pending;
+live WhatsApp-driven sharing and other changes are preserved by targeted overlay.

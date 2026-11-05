@@ -31,4 +31,6 @@ if __name__ == '__main__':
         sys.path.insert(0, str(Path(__file__).parent))
         from session_policy import install_idle_policy
         install_idle_policy()
+        from model_latency import install_latency_policy
+        install_latency_policy(Path(os.environ['HERMES_HOME']) / 'runtime/model-latency.sqlite')
     runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)
