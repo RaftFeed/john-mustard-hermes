@@ -250,3 +250,13 @@ Suite exact release 130 tes lulus (termasuk tes lain yang sudah tracked), servic
 gateway/dashboard active dan WhatsApp connected. Tidak ada reset riwayat atau
 pesan WA synthetic yang dikirim. Keputusan eskalasi tetap kebijakan model dengan
 probe contoh, bukan jaminan klasifikasi sempurna untuk setiap pesan mendatang.
+
+## Checkpoint provider recheck — 2026-11-05 WIB
+
+Benchmark ulang VPS: 30 model, 44 request pendek; tujuh model berhasil termasuk
+Sonnet/Opus/GPT-OSS yang sebelumnya unavailable. Skenario secretary fixture satu
+sampel/model semuanya lolos state checks: Low 15,225s, Sonnet 16,419s, Medium
+18,983s, Opus 23,140s, GPT-OSS 33,923s, Flash 34,616s, High 45,327s.
+Detail/batas: reports/2026-11-05-provider-recheck/README.md. npm test lulus.
+Model/config produksi tidak berubah. Cooldown latency 120s/3h/24h masih usulan,
+belum diimplementasikan; pisahkan waktu provider dari tool/loop dan hindari replay mutasi.
