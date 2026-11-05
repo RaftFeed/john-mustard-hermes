@@ -37,6 +37,9 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         if not database:
             raise ValueError('Database John belum dikonfigurasi.')
         store = Store(database)
+        owner_ids = read_config('JOHN_OWNER_IDS', '')
+        if owner_ids and store.get_setting('owner_ids_cache') != owner_ids:
+            store.set_setting('owner_ids_cache', owner_ids)
         if not caller.owner and not caller.chat_id.endswith('@g.us'):
             sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
             if name == 'john_logbook' and not store.is_whitelisted_phone(sender_digits):
@@ -116,9 +119,11 @@ def dispatch(store, caller, name, args, read_config, read_session):
         if action == 'list':
             return agenda_rows(store, caller, **{key: args[key] for key in
                                ('target_date', 'category', 'include_completed', 'include_deleted') if key in args})
-        # Only the owner profile owns native cron. Never make a group promise
-        # which the restricted profile cannot schedule or cancel.
-        caller.require_owner()
+        # Owner and Karimah DM can manage reminders/events
+        if not caller.owner:
+            digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+            if digits != '6289514718700':
+                caller.require_owner()
         if action == 'add':
             event = timestamp(args.get('event_at'))
             alert = timestamp(args.get('remind_at'))
@@ -131,7 +136,7 @@ def dispatch(store, caller, name, args, read_config, read_session):
             return store.add_reminder(caller, args.get('message'), alert, event_at=event,
                                       task_type='acara' if event is not None else 'reminder',
                                       recurrence=args.get('recurrence'))
-        clause, aliases = store._scope(caller)
+        clause, aliases = store._scope(caller, include_shared=True)
         ident = record_id(args.get('id'))
         row = store.db.execute(f'SELECT * FROM reminders WHERE id=? AND {clause}', (ident, *aliases)).fetchone()
         if row is None or (row['deleted_at'] is not None and action not in {'restore', 'reconcile'}):

@@ -15,7 +15,7 @@ def revision(row):
 
 
 def agenda_rows(store, caller, *, target_date=None, category=None, include_completed=True, include_deleted=False):
-    clause, aliases = store._scope(caller)
+    clause, aliases = store._scope(caller, include_shared=True)
     rows = store._rows(f'SELECT * FROM reminders WHERE {clause} ORDER BY COALESCE(event_at,remind_at),id', aliases)
     if target_date is not None:
         start, end = local_day(target_date)

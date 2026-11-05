@@ -9,12 +9,63 @@ import test_plugin_tools as helpers
 from john.agenda import AgendaCron, emit_agenda, revision
 from john.identity import Caller
 from john.store import Store
+from john.tools import execute
 
 
 class SecretaryFlowTests(unittest.TestCase):
     setUpClass = classmethod(helpers.PluginToolTests.setUpClass.__func__)
     setUp = helpers.PluginToolTests.setUp
     run_tool = helpers.PluginToolTests.run_tool
+    def test_shared_agenda_and_tasks_between_owner_and_karimah(self):
+        karimah_session = {'HERMES_SESSION_PLATFORM': 'whatsapp',
+                           'HERMES_SESSION_CHAT_ID': '6289514718700@s.whatsapp.net',
+                           'HERMES_SESSION_CHAT_TYPE': 'dm',
+                           'HERMES_SESSION_USER_ID': '6289514718700@s.whatsapp.net'}
+        other_session = {'HERMES_SESSION_PLATFORM': 'whatsapp',
+                         'HERMES_SESSION_CHAT_ID': '6282297432850@s.whatsapp.net',
+                         'HERMES_SESSION_CHAT_TYPE': 'dm',
+                         'HERMES_SESSION_USER_ID': '6282297432850@s.whatsapp.net'}
+
+        # Owner adds a task and agenda
+        t_owner = self.run_tool('john_tasks', {'action': 'add', 'task': 'Beli kado ultah', 'deadline': 1800000000000})['result']
+        a_owner = self.run_tool('john_agenda', {'action': 'add', 'message': 'Dinner bareng', 'event_at': 1800000000000, 'remind_at': 1800000000000})['result']
+
+        # Karimah adds a task and agenda
+        t_karimah = json.loads(execute('john_tasks', {'action': 'add', 'task': 'Booking tiket nonton', 'deadline': 1800000000000},
+                                       read_session=karimah_session.get, read_config=self.config.get))
+        self.assertTrue(t_karimah['ok'])
+        t_karimah = t_karimah['result']
+        a_karimah = json.loads(execute('john_agenda', {'action': 'add', 'message': 'Nonton bioskop', 'event_at': 1800000000000, 'remind_at': 1800000000000},
+                                       read_session=karimah_session.get, read_config=self.config.get))
+        self.assertTrue(a_karimah['ok'], a_karimah.get('error'))
+        a_karimah = a_karimah['result']
+
+        # Owner should see both tasks and agendas
+        owner_tasks = [t['id'] for t in self.run_tool('john_tasks', {'action': 'list'})['result']]
+        self.assertIn(t_owner['id'], owner_tasks)
+        self.assertIn(t_karimah['id'], owner_tasks)
+
+        owner_agenda = [a['id'] for a in self.run_tool('john_agenda', {'action': 'list'})['result']]
+        self.assertIn(a_owner['id'], owner_agenda)
+        self.assertIn(a_karimah['id'], owner_agenda)
+
+        # Karimah should also see both tasks and agendas
+        karimah_tasks = [t['id'] for t in json.loads(execute('john_tasks', {'action': 'list'},
+                                                              read_session=karimah_session.get, read_config=self.config.get))['result']]
+        self.assertIn(t_owner['id'], karimah_tasks)
+        self.assertIn(t_karimah['id'], karimah_tasks)
+
+        karimah_agenda = [a['id'] for a in json.loads(execute('john_agenda', {'action': 'list'},
+                                                              read_session=karimah_session.get, read_config=self.config.get))['result']]
+        self.assertIn(a_owner['id'], karimah_agenda)
+        self.assertIn(a_karimah['id'], karimah_agenda)
+
+        # Other users (e.g. stranger/other contact) should NOT see them
+        other_tasks = [t['id'] for t in json.loads(execute('john_tasks', {'action': 'list'},
+                                                            read_session=other_session.get, read_config=self.config.get))['result']]
+        self.assertNotIn(t_owner['id'], other_tasks)
+        self.assertNotIn(t_karimah['id'], other_tasks)
+
     def test_wib_date_filter_and_restore_do_not_cross_scope(self):
         midnight = int(datetime.fromisoformat('2026-11-06T00:00:00+07:00').timestamp() * 1000)
         before = self.run_tool('john_tasks', {'action': 'add', 'task': 'Thursday', 'deadline': midnight - 1})['result']
