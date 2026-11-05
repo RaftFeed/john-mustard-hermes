@@ -69,6 +69,8 @@ class SheetsSyncTests(unittest.TestCase):
         self.logbook.create_book(self.caller, 'Second book')
         written = []
         class Client:
+            def ensure_subfolder(self, parent_folder, name):
+                return f"subfolder_{name}"
             def ensure_book(self, book, folder, key):
                 return f"fixture_sheet_{book['id']}"
             def write_sheet(self, ident, values, tab=None):
