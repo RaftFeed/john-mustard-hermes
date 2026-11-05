@@ -18,8 +18,14 @@ def text(value, name, *, maximum=4000, empty=False):
 def timestamp(value, name='Waktu', *, nullable=True):
     if value is None and nullable:
         return None
+    if isinstance(value, str):
+        from datetime import datetime
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(f'{name} ISO harus menyertakan zona waktu, misalnya +07:00.')
+        value = int(parsed.timestamp() * 1000)
     if isinstance(value, bool) or not isinstance(value, int) or not 0 < value < 253402300800000:
-        raise ValueError(f'{name} harus Unix timestamp dalam milidetik.')
+        raise ValueError(f'{name} harus ISO dengan zona waktu atau Unix timestamp milidetik.')
     return value
 
 
@@ -56,10 +62,32 @@ class Store:
     def _rows(self, sql, params=()):
         return [dict(row) for row in self.db.execute(sql, params)]
 
-    def tasks(self, caller):
+    def tasks(self, caller, *, target_date=None, include_done=True, include_deleted=False, assignee=None):
         clause, aliases = self._scope(caller)
-        return self._rows(f'SELECT * FROM todos WHERE {clause} AND deleted_at IS NULL '
-                          'ORDER BY done, deadline IS NULL, deadline, created_at, id', aliases)
+        filters, params = [], list(aliases)
+        if not include_deleted:
+            filters.append('deleted_at IS NULL')
+        if not include_done:
+            filters.append('done=0')
+        if target_date is not None:
+            start, end = local_day(target_date)
+            filters.append('deadline>=? AND deadline<?')
+            params.extend((start, end))
+        if assignee is not None:
+            filters.append('assignee=?')
+            params.append(text(assignee, 'Penanggung jawab', maximum=200))
+        where = ' AND '.join([clause, *filters])
+        return self._rows(f'SELECT * FROM todos WHERE {where} '
+                          'ORDER BY done, deadline IS NULL, deadline, created_at, id', params)
+
+    def restore_task(self, caller, ident):
+        clause, aliases = self._scope(caller)
+        with self.db:
+            changed = self.db.execute(f'UPDATE todos SET deleted_at=NULL WHERE id=? AND {clause} '
+                                      'AND deleted_at IS NOT NULL', (record_id(ident), *aliases))
+            if changed.rowcount != 1:
+                raise LookupError('Tugas terhapus tidak ditemukan dalam scope sesi ini.')
+            return dict(self.db.execute('SELECT * FROM todos WHERE id=?', (ident,)).fetchone())
 
     def add_task(self, caller, task, *, deadline=None, tag=None, category='work', assignee='', description=''):
         self._scope(caller)
@@ -106,8 +134,11 @@ class Store:
                              (*values.values(), ident, *aliases))
             return dict(self.db.execute('SELECT * FROM todos WHERE id=?', (ident,)).fetchone())
 
-    def notes(self, caller):
+    def notes(self, caller, key=None):
         clause, aliases = self._scope(caller)
+        if key is not None:
+            return self._rows(f'SELECT * FROM notes WHERE {clause} AND key=? ORDER BY updated_at DESC, id DESC',
+                              (*aliases, text(key, 'Judul', maximum=200)))
         return self._rows(f'SELECT * FROM notes WHERE {clause} ORDER BY updated_at DESC, id DESC', aliases)
 
     def save_note(self, caller, key, content):
@@ -171,6 +202,30 @@ class Store:
                                     (caller.chat_id, message, remind_at, recurrence, task_type, event_at)).lastrowid
             return dict(self.db.execute('SELECT * FROM reminders WHERE id=?', (ident,)).fetchone())
 
+    def update_reminder(self, caller, ident, changes):
+        allowed = {'message', 'remind_at', 'event_at', 'recurrence', 'status', 'deleted_at'}
+        if not isinstance(changes, dict) or not changes or changes.keys() - allowed:
+            raise ValueError('Kolom pembaruan agenda tidak valid.')
+        values = dict(changes)
+        for key, value in values.items():
+            if key in {'remind_at', 'event_at', 'deleted_at'}:
+                values[key] = timestamp(value, key, nullable=key != 'remind_at')
+            elif key == 'message':
+                values[key] = text(value, 'Agenda')
+            elif key == 'recurrence' and value not in {None, 'daily', 'weekly', 'monthly', 'yearly'}:
+                raise ValueError('Pengulangan tidak valid.')
+            elif key == 'status' and value not in {'pending', 'completed'}:
+                raise ValueError('Status agenda tidak valid.')
+        clause, aliases = self._scope(caller)
+        with self.db:
+            row = self.db.execute(f'SELECT * FROM reminders WHERE id=? AND {clause}',
+                                  (record_id(ident), *aliases)).fetchone()
+            if row is None:
+                raise LookupError('Agenda tidak ditemukan dalam scope sesi ini.')
+            self.db.execute(f"UPDATE reminders SET {','.join(key + '=?' for key in values)} WHERE id=? AND {clause}",
+                            (*values.values(), ident, *aliases))
+            return dict(self.db.execute('SELECT * FROM reminders WHERE id=?', (ident,)).fetchone())
+
     def get_setting(self, key, default=None):
         row = self.db.execute('SELECT value FROM bot_settings WHERE key=?', (key,)).fetchone()
         return row[0] if row else default
@@ -181,3 +236,13 @@ class Store:
             self.db.execute('INSERT INTO bot_settings(key,value,updated_at) VALUES (?,?,?) '
                              'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
                              (key, value, now_ms()))
+
+
+def local_day(value):
+    """An exact WIB calendar day; never SQLite host-local timezone assumptions."""
+    from datetime import date, datetime, timedelta, timezone
+    day = date.fromisoformat(value)
+    if day.isoformat() != value:
+        raise ValueError('Tanggal harus YYYY-MM-DD.')
+    start = datetime.combine(day, datetime.min.time(), timezone(timedelta(hours=7)))
+    return int(start.timestamp() * 1000), int((start + timedelta(days=1)).timestamp() * 1000)

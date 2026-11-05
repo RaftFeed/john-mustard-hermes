@@ -1,6 +1,7 @@
 """Persist owner logbook photo evidence before native agent/media analysis."""
 
 import re
+import sqlite3
 
 from .identity import resolve_caller
 from .logbook import Logbook
@@ -51,6 +52,57 @@ def capture_photo(event, *, read_config):
         return None
 
 
+RESET_TRIGGER_RE = re.compile(
+    r'^\s*(?:(?:tolong|coba|bisa|plis|please)\s+)?'
+    r'(?:reset|restart|lupakan|hapus)\s+'
+    r'(?:chat|sesi|percakapan|semua|riwayat|memory|history|konteks)\b'
+    r'|^\s*(?:reset|restart)\s*$',
+    re.IGNORECASE
+)
+
+
+def is_owner_sender(event, *, read_config):
+    source = event.source
+    if not source or getattr(source.platform, 'value', '') != 'whatsapp':
+        return False
+    from .identity import owner_aliases
+    from .persona import transport_aliases
+    owner_ids = read_config('JOHN_OWNER_IDS', '') or ''
+    if not owner_ids:
+        return False
+    session = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+    aliases = transport_aliases(source.user_id, session)
+    return bool(aliases & owner_aliases(owner_ids))
+
+
+def check_plain_text_reset(event, *, read_config):
+    if not event.text or getattr(event.message_type, 'value', '') != 'text':
+        return None
+    if not RESET_TRIGGER_RE.search(event.text):
+        return None
+    if not is_owner_sender(event, read_config=read_config):
+        return None
+    return {'action': 'rewrite', 'text': '/reset'}
+
+
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
+    from .attachments import record_video
+    from .persona import addressed_group, speaker_prompt
+    if not addressed_group(event):
+        return {'action': 'skip'}
+    reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
+    if reset_rewrite is not None:
+        return reset_rewrite
+    try:
+        context = speaker_prompt(event, read_config=get_secret)
+        if context:
+            event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, context]))
+    except (OSError, ValueError, PermissionError, sqlite3.Error):
+        # No invented speaker identity or cross-user preference on unavailable data.
+        pass
+    try:
+        record_video(event, read_config=get_secret)
+    except (OSError, ValueError, PermissionError):
+        pass  # A failed capture must never grant a replacement filesystem path.
     return capture_photo(event, read_config=get_secret)

@@ -1,5 +1,5 @@
 name: john
-version: 0.1.0
+version: 0.2.0
 description: Persistent John tasks, notes, contacts and agenda on native Hermes.
 provides_tools:
   - john_tasks
@@ -8,5 +8,6 @@ provides_tools:
   - john_agenda
   - john_vault
   - john_logbook
+  - john_attached_video
 provides_hooks:
   - pre_gateway_dispatch

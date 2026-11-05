@@ -1,0 +1,20 @@
+[Unit]
+Description=Original John Mustard dashboard with Google Cloudflare Access login
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/john-mustard-hermes
+Environment=JOHN_LEGACY_ROOT=%h/john-mustard-hermes
+Environment=JOHN_DB_PATH=%h/john-mustard-hermes/data/bot.db
+Environment=JOHN_NATIVE_ROOT=%h/.local/share/john-native
+Environment=TZ=Asia/Jakarta
+ExecStart=%h/.local/share/john-native/bin/node --env-file=%h/john-mustard-hermes/.env %h/.local/share/john-native/dashboard-release/native/scripts/john_dashboard.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

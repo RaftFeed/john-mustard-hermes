@@ -1,0 +1,178 @@
+"""Prepare a separate native home with WA disabled and copied business data."""
+
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+
+
+def env_text(values):
+    return ''.join(key + '=' + json.dumps(str(value), ensure_ascii=False) + '\n'
+                   for key, value in values.items() if value is not None)
+
+
+def owner_routes(phone):
+    """One route per person, not per alias: native matching expands phone/LID."""
+    if not re.fullmatch(r'\d{5,20}', phone):
+        raise ValueError('Owner route requires a configured international phone number.')
+    return [{'name': 'owner-dm', 'platform': 'whatsapp', 'profile': 'owner',
+             'chat_id': phone + '@s.whatsapp.net'}]
+
+
+def prepare(root, legacy, *, live=False):
+    from dotenv import dotenv_values
+    sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+    from john.identity import owner_aliases
+    root, legacy = Path(root).resolve(), Path(legacy).resolve(strict=True)
+    home = root / 'home'
+    home.mkdir(parents=True, mode=0o700, exist_ok=True)
+    (root / 'workspace').mkdir(mode=0o700, exist_ok=True)
+    (root / 'group-context').mkdir(mode=0o700, exist_ok=True)
+    original = dotenv_values(legacy / '.env')
+    owner = original.get('OWNER_PHONE') or original.get('PRIMARY_USER_PHONE') or (original.get('ALLOWED_PHONE') or '').split(',')[0]
+    aliases = set(owner_aliases(owner or ''))
+    mapping = root / 'private/owner-lid.json'
+    if mapping.is_file():
+        verified = json.loads(mapping.read_text())
+        if verified.get('phone') != re.sub(r'\D', '', owner.split('@')[0]):
+            raise ValueError('Transport owner mapping does not match configured phone.')
+        aliases.update(owner_aliases(str(verified['lid']).removesuffix('@lid') + '@lid'))
+    # Only use explicit persisted LID mappings, not arithmetic inference.
+    phone = re.sub(r'\D', '', owner.split('@')[0])
+    session = legacy / 'hermes_whatsapp_session'
+    for path in session.glob('lid-mapping-*.json'):
+        if phone in path.name:
+            value = json.loads(path.read_text())
+            if isinstance(value, str) and re.fullmatch(r'\d+(?:@lid)?', value):
+                aliases.update(owner_aliases(value.removesuffix('@lid') + '@lid'))
+    ids = ','.join(sorted(aliases))
+    router = json.loads((Path.home() / '.config/opencode/opencode.jsonc').read_text())['provider']['9router']['options']
+    base = router['baseURL'].rstrip('/')
+    if base != 'http://127.0.0.1:20128/v1' or not router.get('apiKey'):
+        raise ValueError('Expected provisioned local 9Router configuration is unavailable.')
+    database = legacy / 'data/bot.db'
+    copy = root / 'staging/bot.db'
+    copy.parent.mkdir(mode=0o700, exist_ok=True)
+    if not live:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as source, closing(sqlite3.connect(copy)) as target:
+            source.backup(target)
+        database = copy
+    vault = legacy / 'vault' if live else root / 'staging/vault'
+    if not live and not vault.exists():
+        shutil.copytree(legacy / 'vault', vault)
+    common_env = {'OPENAI_API_KEY': router['apiKey'], 'OPENAI_BASE_URL': base,
+                  'JOHN_DB_PATH': str(database), 'JOHN_OWNER_IDS': ids,
+                  'JOHN_VAULT_ROOT': str(vault), 'JOHN_EXPORT_ROOT': str(root / 'exports'),
+                  'JOHN_MEDIA_CACHE_ROOTS': ','.join(str(profile / cache)
+                      for profile in [home, home / 'profiles/owner']
+                      for cache in ['cache', 'image_cache', 'audio_cache', 'video_cache', 'document_cache']),
+                  'JOHN_LEGACY_VAULT_ROOTS': '/app/vault', 'WHATSAPP_MODE': 'bot'}
+    common_env['JOHN_WHATSAPP_SESSION'] = str(home / 'platforms/whatsapp/session')
+    allowed = original.get('WHITELIST_PHONE') or original.get('ALLOWED_PHONE') or phone
+    common_env['WHATSAPP_ALLOWED_USERS'] = allowed
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as connection:
+        groups = sorted({row[0] for table in ['todos', 'notes', 'reminders']
+                         for row in connection.execute(f"SELECT DISTINCT chat_id FROM {table} WHERE chat_id LIKE '%@g.us'")})
+    routes = owner_routes(phone)
+    base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
+        'context.engine': 'john_hour',
+        **json.loads((Path(__file__).parents[1] / 'model_tiers.json').read_text()),
+        'model.provider': 'custom', 'model.default': 'ag/gemini-3.8-flash-low',
+        'model.base_url': base, 'model.api_mode': 'chat_completions',
+        'model.key_env': 'OPENAI_API_KEY', 'terminal.backend': 'local',
+        'auxiliary.vision.provider': 'custom', 'auxiliary.vision.model': 'ag/gemini-3.8-flash',
+        'auxiliary.vision.base_url': base, 'auxiliary.video.provider': 'custom',
+        'auxiliary.video.model': 'ag/gemini-3.8-flash', 'auxiliary.video.base_url': base,
+        'terminal.cwd': str(root / 'workspace'), 'terminal.timeout': 60,
+        'approvals.mode': 'smart', 'memory.memory_enabled': False,
+        'memory.user_profile_enabled': False, 'stt.enabled': True,
+        'stt.provider': 'local', 'stt.local.model': 'base', 'stt.local.language': 'id',
+        'stt.prompt': 'Percakapan Bahasa Indonesia. John Mustard, OpenCode, Hermes, VPS, GitHub, logbook, IPB.'}
+    profile_settings = {
+        home: {**base_settings, 'gateway.multiplex_profiles': True,
+            'whatsapp.require_mention': True, 'whatsapp.free_response_chats': [],
+            'whatsapp.mention_patterns': [],
+            'terminal.cwd': str(root / 'group-context'),
+            'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify', 'delegation'],
+            'platforms.whatsapp.enabled': live, 'platforms.whatsapp.extra': {
+                'bridge_port': 3010, 'session_path': str(home / 'platforms/whatsapp/session'),
+                'bridge_script': str(root / 'hermes-source/scripts/whatsapp-bridge/bridge.js'),
+                'dm_policy': 'allowlist', 'allow_from': allowed.split(','),
+                'group_policy': 'allowlist', 'group_allow_from': groups,
+                'reply_prefix': '', 'send_read_receipts': False},
+            'whatsapp.unauthorized_dm_behavior': 'ignore'},
+        home / 'profiles/owner': {**base_settings, 'platforms.whatsapp.enabled': False,
+            'platform_toolsets.whatsapp': ['john', 'terminal', 'file', 'web', 'vision', 'video',
+                'tts', 'skills', 'memory', 'session_search', 'cronjob', 'delegation', 'todo', 'clarify'],
+            'memory.memory_enabled': True, 'memory.user_profile_enabled': True,
+            'tts.provider': 'john-fish'},
+    }
+    for profile, settings in profile_settings.items():
+        profile.mkdir(parents=True, mode=0o700, exist_ok=True)
+        secrets = dict(common_env)
+        if profile != home:
+            secrets['JOHN_ALLOW_OWNER_CRON_READS'] = 'true'
+            github_key = Path.home() / '.ssh/john-native-github'
+            if (root / 'private/github-access.json').is_file() and github_key.is_file():
+                secrets['GIT_SSH_COMMAND'] = shlex.join(['ssh', '-i', str(github_key), '-o', 'IdentitiesOnly=yes',
+                    '-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + str(root / 'private/github_known_hosts'),
+                    '-o', 'BatchMode=yes'])
+                secrets['GIT_TERMINAL_PROMPT'] = '0'
+            for key in ['FISH_API_KEY', 'FISH_AUDIO_MODEL', 'FISH_AUDIO_VOICE_ID',
+                        'LOGBOOK_FOLDER_ID', 'LOGBOOK_SHEET_ID']:
+                if original.get(key):
+                    secrets[key] = original[key]
+            if not secrets.get('FISH_AUDIO_VOICE_ID'):
+                match = re.search(r"reference_id:'([a-f0-9]{32})'", (legacy / 'src/voice-tts.js').read_text())
+                if match:
+                    secrets['FISH_AUDIO_VOICE_ID'] = match[1]
+            credential = original.get('LOGBOOK_GOOGLE_CREDENTIALS')
+            if credential:
+                mapped = legacy / credential.removeprefix('/app/') if credential.startswith('/app/') else Path(credential)
+                if not mapped.is_file():
+                    raise ValueError('Configured Google credentials are unavailable on host.')
+                secrets['LOGBOOK_GOOGLE_CREDENTIALS'] = str(mapped)
+        private_env = profile / '.env'
+        prior = dict(dotenv_values(private_env)) if private_env.exists() else {}
+        private_env.write_text(env_text({**prior, **secrets}), encoding='utf-8')
+        private_env.chmod(0o600)
+        for name in ['john', 'john_hour']:
+            shutil.copytree(Path(__file__).parents[1] / 'plugins' / name, profile / 'plugins' / name,
+                            dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copyfile(Path(__file__).parents[1] / 'host/SOUL.md', profile / 'SOUL.md')
+        if profile != home:
+            skills = root / 'imported-skills'
+            if not skills.is_dir():
+                skills = legacy / 'data/agent-skills'
+            if skills.is_dir():
+                shutil.copytree(skills, profile / 'skills', dirs_exist_ok=True)
+        env = os.environ.copy()
+        env['HERMES_HOME'] = str(profile)
+        # Use the same public implementation as `hermes config set`.
+        program = ('import sys,json,os;sys.path.insert(0,os.environ["JOHN_HERMES_SOURCE"]);'
+                   'import hermes_bootstrap;from hermes_cli.config import set_config_value;'
+                   'values=json.loads(sys.stdin.read());'
+                   '[set_config_value(k,json.dumps(v) if isinstance(v,(list,dict,bool)) else str(v)) for k,v in values.items()]')
+        subprocess.run([sys.executable, '-c', program], input=json.dumps(settings), text=True, env=env, check=True,
+                       stdout=subprocess.DEVNULL)
+    if (home / 'platforms/whatsapp/session' / f'lid-mapping-{phone}.json').is_file():
+        sys.path.insert(0, str(Path(__file__).parent))
+        from owner_transport_identity import link_owner_mapping
+        link_owner_mapping(home, phone)
+    return {'profiles': 2, 'owner_routes': len(routes), 'allowed_groups': len(groups), 'live': live}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', required=True)
+    parser.add_argument('--legacy-repo', required=True)
+    parser.add_argument('--live', action='store_true')
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.root, args.legacy_repo, live=args.live)))

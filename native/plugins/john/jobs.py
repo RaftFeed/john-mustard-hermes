@@ -57,7 +57,7 @@ class TaskCron:
         # Only validated IDs/stages and operator paths enter generated Python.
         # User-authored text is read as data at fire time, never interpolated as code.
         payload = ('import sys\n' +
-                   f'sys.path.insert(0, {str(Path(__file__).parent.parent)!r})\n' +
+                   f'sys.path.insert(0, {str(self.home / "plugins")!r})\n' +
                    'from john.jobs import emit_record\n' +
                    f'print(emit_record({database!r}, {entity!r}, {ident!r}, {stage!r}, {caller.aliases!r}, '
                    f'expected_deadline={deadline!r}), end="")\n')
@@ -92,11 +92,14 @@ class TaskCron:
             if task['chat_id'] not in caller.aliases:
                 raise PermissionError('Tugas berada di luar scope owner.')
             jobs = self.call({'action': 'list', 'include_disabled': True}).get('jobs', [])
+            jobs = [{**job, 'id': job.get('id') or job.get('job_id')} for job in jobs]
             key = f'john_native_task:{ident}'
             previous = json.loads(self.store.get_setting(key, '{}'))
             current = {name: task.get(name) for name in ('deadline', 'done', 'deleted_at')}
             active = bool(task.get('deadline') and not task.get('done') and not task.get('deleted_at'))
-            generation = int(previous.get('generation', 0)) + int(bool(previous.get('done') and not current['done']))
+            reopened = ((previous.get('done') and not current['done']) or
+                        (previous.get('deleted_at') and not current['deleted_at']))
+            generation = int(previous.get('generation', 0)) + int(bool(reopened))
             current['generation'] = generation
             prefix = f'john.todo.{ident}.'
             version = f'{prefix}{task.get("deadline")}.{generation}.'
