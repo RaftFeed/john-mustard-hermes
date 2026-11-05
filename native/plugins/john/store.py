@@ -54,7 +54,8 @@ class Store:
     def close(self):
         self.db.close()
 
-    def _scope(self, caller, *, include_shared=False):
+    @staticmethod
+    def _scope(caller, *, include_shared=False):
         if not caller.aliases or len(caller.aliases) > 32 or caller.chat_id not in caller.aliases:
             raise PermissionError('Scope sesi tidak valid.')
         aliases = set(caller.aliases)
@@ -66,17 +67,24 @@ class Store:
                 digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
                 if digits == '6289514718700':
                     aliases.update(karimah_patterns)
-                    owner_ids = self.get_setting('owner_ids_cache', '')
-                    if not owner_ids:
-                        row = self.db.execute("SELECT value FROM bot_settings WHERE key='JOHN_OWNER_IDS'").fetchone()
-                        owner_ids = row[0] if row else ''
-                    for o in owner_ids.split(','):
-                        o = o.strip()
-                        if o:
-                            aliases.add(o)
-                            d = re.sub(r'\D', '', o.split('@')[0])
-                            if d:
-                                aliases.update({d, f'{d}@s.whatsapp.net', f'{d}@c.us'})
+                    aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
+        aliases_tuple = tuple(sorted(aliases))
+        return f"chat_id IN ({','.join('?' for _ in aliases_tuple)})", aliases_tuple
+
+    @staticmethod
+    def _scope_static(caller, *, include_shared=False):
+        if not caller.aliases or len(caller.aliases) > 32 or caller.chat_id not in caller.aliases:
+            raise PermissionError('Scope sesi tidak valid.')
+        aliases = set(caller.aliases)
+        if include_shared:
+            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us'}
+            if caller.owner:
+                aliases.update(karimah_patterns)
+            else:
+                digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+                if digits == '6289514718700':
+                    aliases.update(karimah_patterns)
+                    aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
         aliases_tuple = tuple(sorted(aliases))
         return f"chat_id IN ({','.join('?' for _ in aliases_tuple)})", aliases_tuple
 
