@@ -1,4 +1,6 @@
 from pathlib import Path
+import json
+import tempfile
 import sys
 import unittest
 
@@ -7,6 +9,37 @@ from john.identity import resolve_caller
 
 
 class IdentityTests(unittest.TestCase):
+    def test_nonowner_phone_lid_requires_two_way_transport_mapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            phone, lid = '15551230002', '88888888888'
+            session = self.session(chat=phone+'@s.whatsapp.net', user=lid+'@lid')
+            with self.assertRaises(PermissionError):
+                resolve_caller(session, '15551230001', mapping_dir=root)
+            (root/f'lid-mapping-{phone}.json').write_text(json.dumps(lid))
+            with self.assertRaises(PermissionError):
+                resolve_caller(session, '15551230001', mapping_dir=root)
+            (root/f'lid-mapping-{lid}_reverse.json').write_text(json.dumps(phone))
+            caller = resolve_caller(session, '15551230001', mapping_dir=root)
+            self.assertFalse(caller.owner)
+            self.assertIn(phone+'@c.us', caller.aliases)
+            self.assertIn(lid+'@lid', caller.aliases)
+            self.assertNotIn('15551230001@s.whatsapp.net', caller.aliases)
+            other = resolve_caller(self.session(chat=lid+'@lid', user=phone),
+                                   '15551230001', mapping_dir=root)
+            self.assertEqual(set(caller.aliases), set(other.aliases))
+            (root/f'lid-mapping-{lid}_reverse.json').write_text(json.dumps('15551239999'))
+            with self.assertRaises(PermissionError):
+                resolve_caller(session, '15551230001', mapping_dir=root)
+
+    def test_lid_mapping_cannot_turn_nonowner_into_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'lid-mapping-15551230001.json').write_text(json.dumps('88888888888'))
+            (root/'lid-mapping-88888888888_reverse.json').write_text(json.dumps('15551230001'))
+            with self.assertRaises(PermissionError):
+                resolve_caller(self.session(user='88888888888@lid'), '15551230001', mapping_dir=root)
+
     def session(self, chat='15551230001@s.whatsapp.net', user='15551230001', kind='dm', platform='whatsapp'):
         values = {'HERMES_SESSION_PLATFORM': platform, 'HERMES_SESSION_CHAT_ID': chat,
                   'HERMES_SESSION_USER_ID': user, 'HERMES_SESSION_CHAT_TYPE': kind}

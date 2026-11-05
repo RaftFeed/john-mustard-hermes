@@ -260,3 +260,13 @@ sampel/model semuanya lolos state checks: Low 15,225s, Sonnet 16,419s, Medium
 Detail/batas: reports/2026-11-05-provider-recheck/README.md. npm test lulus.
 Model/config produksi tidak berubah. Cooldown latency 120s/3h/24h masih usulan,
 belum diimplementasikan; pisahkan waktu provider dari tool/loop dan hindari replay mutasi.
+
+## Checkpoint non-owner identity repair — 2026-11-05 WIB
+
+Live Rima DM uses chat LID and sender phone JID; bridge forward/reverse maps
+are mutually consistent. The plugin previously compared numeric strings and
+rejected the valid pair before database access. identity.py now accepts exactly
+one bidirectionally verified transport pair and scopes phone JIDs plus LID;
+owner privilege remains explicit and groups unchanged. No database mutations
+or identity guesses. Seven identity tests and 130 candidate native tests pass.
+Activation is pending; preserve unrelated live secretary/sharing edits during deployment.

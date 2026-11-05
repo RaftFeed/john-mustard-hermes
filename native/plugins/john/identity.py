@@ -1,6 +1,8 @@
 """Resolve database scope from gateway context, never from tool arguments."""
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 import re
 
 
@@ -36,7 +38,49 @@ def owner_aliases(configured: str) -> frozenset[str]:
     return frozenset(aliases)
 
 
-def resolve_caller(read_session, configured_owner_ids: str) -> Caller:
+def transport_aliases(identifier, mapping_dir=None):
+    """One phone/LID pair, checked in both bridge-owned mapping directions."""
+    match = re.fullmatch(r'([0-9]+)(?:@(s\.whatsapp\.net|c\.us|lid))?', identifier)
+    if not match:
+        return frozenset((identifier,))
+    digits, suffix = match.groups()
+    if mapping_dir is None:
+        try:
+            from hermes_constants import get_hermes_dir
+            mapping_dir = get_hermes_dir('platforms/whatsapp/session', 'whatsapp/session')
+        except ImportError:
+            return frozenset((identifier,))
+    root = Path(mapping_dir)
+
+    def mapped(number, reverse=False):
+        try:
+            value = json.loads((root / f'lid-mapping-{number}{"_reverse" if reverse else ""}.json')
+                               .read_text(encoding='utf-8-sig'))
+            if not isinstance(value, str):
+                return None
+            result = re.fullmatch(r'([0-9]+)(?:@(s\.whatsapp\.net|c\.us|lid))?', value)
+            return result.group(1) if result else None
+        except (OSError, ValueError):
+            return None
+
+    # Bare transport IDs can be a phone or a LID. Only a unique verified pair
+    # is accepted; never transitively merge unrelated people's scopes.
+    pairs = set()
+    if suffix != 'lid':
+        lid = mapped(digits)
+        if lid and mapped(lid, True) == digits:
+            pairs.add((digits, lid))
+    if suffix not in {'s.whatsapp.net', 'c.us'}:
+        phone = mapped(digits, True)
+        if phone and mapped(phone) == digits:
+            pairs.add((phone, digits))
+    if len(pairs) != 1:
+        return frozenset((identifier,))
+    phone, lid = pairs.pop()
+    return frozenset((phone, phone+'@s.whatsapp.net', phone+'@c.us', lid+'@lid', identifier))
+
+
+def resolve_caller(read_session, configured_owner_ids: str, *, mapping_dir=None) -> Caller:
     platform = read_session('HERMES_SESSION_PLATFORM', '')
     chat_id = read_session('HERMES_SESSION_CHAT_ID', '')
     chat_type = read_session('HERMES_SESSION_CHAT_TYPE', '')
@@ -50,11 +94,17 @@ def resolve_caller(read_session, configured_owner_ids: str) -> Caller:
     aliases = owner_aliases(configured_owner_ids)
     if chat_id in aliases and user_id in aliases:
         return Caller(chat_id, tuple(sorted(aliases)), True)
-    if chat_id in aliases or user_id in aliases or chat_id.split('@')[0] != user_id.split('@')[0]:
+    if chat_id in aliases or user_id in aliases:
         raise PermissionError('Identitas pengirim tidak cocok dengan DM ini.')
-    # Non-owner DMs remain scoped to the exact authenticated chat. Cross-JID
-    # aliasing for other users requires verified transport mappings, not guessing.
-    return Caller(chat_id, (chat_id,))
+    chat_aliases = transport_aliases(chat_id, mapping_dir)
+    user_aliases = transport_aliases(user_id, mapping_dir)
+    verified = chat_aliases & user_aliases
+    if not verified and chat_id.split('@')[0] != user_id.split('@')[0]:
+        raise PermissionError('Identitas pengirim tidak cocok dengan DM ini.')
+    scope = chat_aliases | user_aliases if verified else frozenset((chat_id,))
+    if scope & aliases:
+        raise PermissionError('Mapping pengguna bertentangan dengan identitas owner.')
+    return Caller(chat_id, tuple(sorted(scope)))
 
 
 def resolve_owner_cron_reader(name, args, read_session, read_config):
