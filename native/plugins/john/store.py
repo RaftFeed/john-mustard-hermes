@@ -60,12 +60,12 @@ class Store:
             raise PermissionError('Scope sesi tidak valid.')
         aliases = set(caller.aliases)
         if include_shared:
-            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us'}
+            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us', '51934979461357@lid'}
             if caller.owner:
                 aliases.update(karimah_patterns)
             else:
                 digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-                if digits == '6289514718700':
+                if digits == '6289514718700' or caller.chat_id == '51934979461357@lid':
                     aliases.update(karimah_patterns)
                     aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
         aliases_tuple = tuple(sorted(aliases))

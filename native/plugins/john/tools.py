@@ -122,7 +122,7 @@ def dispatch(store, caller, name, args, read_config, read_session):
         # Owner and Karimah DM can manage reminders/events
         if not caller.owner:
             digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-            if digits != '6289514718700':
+            if digits != '6289514718700' and caller.chat_id != '51934979461357@lid':
                 caller.require_owner()
         if action == 'add':
             event = timestamp(args.get('event_at'))

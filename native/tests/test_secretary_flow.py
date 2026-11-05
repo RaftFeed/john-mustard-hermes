@@ -18,9 +18,9 @@ class SecretaryFlowTests(unittest.TestCase):
     run_tool = helpers.PluginToolTests.run_tool
     def test_shared_agenda_and_tasks_between_owner_and_karimah(self):
         karimah_session = {'HERMES_SESSION_PLATFORM': 'whatsapp',
-                           'HERMES_SESSION_CHAT_ID': '6289514718700@s.whatsapp.net',
+                           'HERMES_SESSION_CHAT_ID': '51934979461357@lid',
                            'HERMES_SESSION_CHAT_TYPE': 'dm',
-                           'HERMES_SESSION_USER_ID': '6289514718700@s.whatsapp.net'}
+                           'HERMES_SESSION_USER_ID': '51934979461357@lid'}
         other_session = {'HERMES_SESSION_PLATFORM': 'whatsapp',
                          'HERMES_SESSION_CHAT_ID': '6282297432850@s.whatsapp.net',
                          'HERMES_SESSION_CHAT_TYPE': 'dm',
