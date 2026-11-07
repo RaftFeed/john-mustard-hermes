@@ -295,3 +295,40 @@ tugas uji. Balasan WA nyata setelah fix belum dibuktikan. Restart menangguhkan
 satu giliran aktif (runtime_draining); arsip/sesi tidak dihapus. Sebelum deploy
 full release berikutnya, rekonsiliasi perubahan WA/live dengan Git agar tidak
 menghapus fitur sharing dan perubahan lain yang belum berada pada branch lokal.
+
+
+## Checkpoint gateway terpusat — 2026-11-08 WIB
+
+Owner meminta client laptop/VPS memakai `https://ai.raftfeed.dev/v1`.
+OpenCode kedua host kini memakai domain dan katalog 60 model VPS. Claude Code
+laptop serta ekstensi VS Code/Kiro diarahkan ke API Anthropic gateway; provider
+alternatif OpenCode tetap tersedia. Codex tetap login OpenAI sebagai default
+sesuai pilihan owner, dengan profil `ninerouter` tambahan. Key tidak dicetak.
+
+Kedua profile John (main, fallback, worker, vision/video) serta Hermes umum VPS
+memakai domain. Setter konfigurasi native digunakan; env/konfigurasi dibackup
+privat. Hermes umum mempertahankan keluarga StepFun melalui ID `nous/...`.
+Guard model-latency mengenali domain yang persis diizinkan dan mempertahankan
+identitas hash loopback agar cooldown lama tidak hilang. Provisioning dan tier
+config ikut diperbarui. Perubahan live berupa overlay kecil, bukan deploy penuh
+atau penimpaan perubahan WA/live sebelumnya. Native launcher kini memakai
+interpreter dependency environment committed yang telah dipreflight; interpreter
+base sebelumnya gagal menemukan environment dependency saat boot baru.
+
+Empat tes latency lulus di VPS dengan source Hermes asli, termasuk hook stale
+dan kesinambungan cooldown endpoint; `npm test` lulus. John dan Hermes umum
+active setelah restart. Keberhasilan konfigurasi/katalog tidak membuktikan semua
+provider mampu menjawab chat; hasil smoke protokol dilaporkan terpisah.
+
+Kiro CLI resmi ARM64 3.1.0 terpasang dan `--version` berhasil; belum login.
+Owner memilih CLI setelah kendala IDE pada Ubuntu 22.04/unduhan Linux ARM64.
+Dokumentasi terbaru menyebut dukungan ARM64 IDE, tetapi mensyaratkan Ubuntu 24+;
+jangan menyatakan semua versi IDE tidak mendukung ARM. Native Kiro/Antigravity
+login bukan provider OpenAI-compatible yang otomatis berganti lewat setting Claude.
+
+Smoke setelah migrasi dari laptop berhasil nyata: OpenAI Chat (Flash High) 200
+5,5 detik, Anthropic Messages (Sonnet) 200 2,9 detik dan Responses (Sonnet) 200
+3,0 detik, semuanya membalas ROUTE_OK. Ini satu prompt pendek per protokol, bukan
+benchmark/SLA. WhatsApp John connected; john-native, hermes-gateway dan
+john-dashboard active. OpenCode reload laptop berhasil. Backup lokal di
+~/.config/9router-migration-backups; backup VPS pada lokasi home yang sama, privat.

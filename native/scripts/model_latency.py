@@ -13,8 +13,9 @@ SILENCE_SECONDS = 120
 
 
 def managed(agent):
-    return (str(getattr(agent, 'base_url', '') or '').rstrip('/') ==
-            'http://127.0.0.1:20128/v1' and bool(getattr(agent, 'model', '')))
+    return (str(getattr(agent, 'base_url', '') or '').rstrip('/') in
+            {'http://127.0.0.1:20128/v1', 'https://ai.raftfeed.dev/v1'}
+            and bool(getattr(agent, 'model', '')))
 
 
 class Cooldowns:
@@ -39,7 +40,10 @@ class Cooldowns:
 
     @staticmethod
     def key(agent):
-        return hashlib.sha256((str(agent.base_url).rstrip('/')+'\n'+str(agent.model)).encode()).hexdigest()
+        base = str(agent.base_url).rstrip('/')
+        if base == 'https://ai.raftfeed.dev/v1':
+            base = 'http://127.0.0.1:20128/v1'
+        return hashlib.sha256((base+'\n'+str(agent.model)).encode()).hexdigest()
 
     def remaining(self, agent):
         if not managed(agent):

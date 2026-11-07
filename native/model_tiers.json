@@ -1,16 +1,16 @@
 {
   "model.default": "ag/gemini-3.8-flash-low",
   "fallback_providers": [
-    {"provider": "custom", "model": "ag/gemini-3.8-flash-high", "base_url": "http://127.0.0.1:20128/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"},
-    {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "http://127.0.0.1:20128/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
+    {"provider": "custom", "model": "ag/gemini-3.8-flash-high", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"},
+    {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
   ],
   "agent.api_max_retries": 1,
   "delegation.model": "ag/gemini-3.8-flash-high",
   "delegation.provider": "custom",
-  "delegation.base_url": "http://127.0.0.1:20128/v1",
+  "delegation.base_url": "https://ai.raftfeed.dev/v1",
   "delegation.api_mode": "chat_completions",
   "delegation.fallback_providers": [
-    {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "http://127.0.0.1:20128/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
+    {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
   ],
   "delegation.max_spawn_depth": 1,
   "delegation.max_concurrent_children": 1

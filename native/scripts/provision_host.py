@@ -55,8 +55,8 @@ def prepare(root, legacy, *, live=False):
     ids = ','.join(sorted(aliases))
     router = json.loads((Path.home() / '.config/opencode/opencode.jsonc').read_text())['provider']['9router']['options']
     base = router['baseURL'].rstrip('/')
-    if base != 'http://127.0.0.1:20128/v1' or not router.get('apiKey'):
-        raise ValueError('Expected provisioned local 9Router configuration is unavailable.')
+    if base not in {'http://127.0.0.1:20128/v1', 'https://ai.raftfeed.dev/v1'} or not router.get('apiKey'):
+        raise ValueError('Expected provisioned 9Router configuration is unavailable.')
     database = legacy / 'data/bot.db'
     copy = root / 'staging/bot.db'
     copy.parent.mkdir(mode=0o700, exist_ok=True)

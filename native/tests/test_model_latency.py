@@ -11,6 +11,20 @@ from model_latency import Cooldowns, install_latency_policy, managed
 
 
 class ModelLatencyTests(unittest.TestCase):
+    def test_public_gateway_keeps_cooldown_and_rejects_lookalike_hosts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Cooldowns(Path(tmp)/'latency.db', clock=lambda: 1000)
+            agent = SimpleNamespace(base_url='https://ai.raftfeed.dev/v1/', model='ag/low')
+            self.assertTrue(managed(agent))
+            self.assertEqual(state.flag(agent), 10800)
+            self.assertEqual(state.remaining(agent), 10800)
+            local = SimpleNamespace(base_url='http://127.0.0.1:20128/v1', model=agent.model)
+            self.assertEqual(state.key(agent), state.key(local))
+            self.assertEqual(state.remaining(local), 10800)
+            agent.base_url = 'https://ai.raftfeed.dev.evil.example/v1'
+            self.assertFalse(managed(agent))
+            self.assertEqual(state.remaining(agent), 0)
+
     def test_persistent_expiry_escalation_and_duplicate_incident(self):
         with tempfile.TemporaryDirectory() as tmp:
             now = [1000.0]
