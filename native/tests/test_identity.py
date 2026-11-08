@@ -71,3 +71,27 @@ class IdentityTests(unittest.TestCase):
         for session in [self.session(user=''), self.session(platform='api_server'), self.session(kind='channel')]:
             with self.assertRaises(PermissionError):
                 resolve_caller(session, '15551230001')
+
+    def test_karimah_lid_and_phone_mapping_allowed_in_dm(self):
+        # Preserve bidirectional identity compatibility using transport proof,
+        # rather than a person-specific authentication exception.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            phone, lid = '6289514718700', '51934979461357'
+            session = self.session(chat=lid+'@lid', user=phone+'@s.whatsapp.net')
+            with self.assertRaises(PermissionError):
+                resolve_caller(session, '15551230001', mapping_dir=root)
+            (root/f'lid-mapping-{phone}.json').write_text(json.dumps(lid))
+            (root/f'lid-mapping-{lid}_reverse.json').write_text(json.dumps(phone))
+            caller = resolve_caller(session, '15551230001', mapping_dir=root)
+            self.assertFalse(caller.owner)
+            self.assertEqual(caller.chat_id, lid+'@lid')
+            caller_rev = resolve_caller(self.session(chat=phone+'@s.whatsapp.net', user=lid+'@lid'),
+                                        '15551230001', mapping_dir=root)
+            self.assertFalse(caller_rev.owner)
+            self.assertEqual(caller_rev.chat_id, phone+'@s.whatsapp.net')
+            self.assertEqual(set(caller.aliases), set(caller_rev.aliases))
+
+    def test_mismatched_untrusted_dm_sender_denied(self):
+        with self.assertRaises(PermissionError):
+            resolve_caller(self.session(chat='6281111111111@s.whatsapp.net', user='6282222222222@s.whatsapp.net'), '15551230001')

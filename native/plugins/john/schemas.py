@@ -45,7 +45,14 @@ SCHEMAS = [
            'authorized media cache, search filename/summary text, list records or get an actual file for native '
            'analysis/sending. Search is text matching, not semantic or full document content search. '
            'Never guess IDs or paths.', ['list', 'get', 'save', 'search'], {'id': ID, 'path': STRING, 'query': STRING}),
-    schema('john_logbook', 'Owner-only activity logbooks, original evidence, CSV export and one-way Sheets sync. '
+    schema('john_tag_members', 'Tag or mention WhatsApp group members: all members or specific individuals. '
+           'Available only in WhatsApp group chats. If tagging all fails (e.g. requires group admin privileges '
+           'or the group restricts non-admin messages), returns a descriptive error for honest reporting.',
+           ['all', 'members', 'list'],
+           {'message': STRING,
+            'targets': {'type': 'array', 'items': STRING,
+                        'description': 'List of names, phone numbers, or JIDs to tag (for action=members).'}}),
+    schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
            'Draft evidence before analysis. Fill date/time/location/type/category only from explicit user data; '
            'leave unknown fields empty. Update the existing draft ID instead of creating another.',
            ['status', 'books', 'new', 'use', 'list', 'draft', 'update', 'enable', 'disable', 'export', 'sync'],

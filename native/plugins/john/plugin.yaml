@@ -9,5 +9,6 @@ provides_tools:
   - john_vault
   - john_logbook
   - john_attached_video
+  - john_tag_members
 provides_hooks:
   - pre_gateway_dispatch

@@ -1,6 +1,6 @@
 """One-way Sheets monitoring copy; local SQLite and evidence remain authoritative."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -95,6 +95,50 @@ class GoogleClient:
             raise ValueError('Google tidak mengembalikan ID spreadsheet.')
         return ident
 
+    def share_anyone_viewer(self, ident):
+        if not ID_PATTERN.fullmatch(ident or ''):
+            raise ValueError('ID spreadsheet tidak valid.')
+        base = f'https://www.googleapis.com/drive/v3/files/{ident}/permissions'
+        try:
+            self.request('POST', base, {'role': 'reader', 'type': 'anyone'}, self.headers())
+        except Exception:
+            pass
+
+    def ensure_subfolder(self, parent_folder_id, folder_name):
+        if not ID_PATTERN.fullmatch(parent_folder_id or ''):
+            raise ValueError('ID parent folder tidak valid.')
+        query = f"'{parent_folder_id}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false and name = '{folder_name}'"
+        params = urllib.parse.urlencode({'q': query, 'fields': 'files(id)', 'pageSize': '2'})
+        found = self.request('GET', 'https://www.googleapis.com/drive/v3/files?' + params, headers=self.headers()).get('files', [])
+        if found:
+            return found[0]['id']
+        result = self.request('POST', 'https://www.googleapis.com/drive/v3/files?fields=id',
+                              {'name': folder_name, 'mimeType': 'application/vnd.google-apps.folder',
+                               'parents': [parent_folder_id]}, self.headers())
+        ident = result.get('id', '')
+        if not ID_PATTERN.fullmatch(ident):
+            raise ValueError('Google tidak mengembalikan ID folder.')
+        return ident
+
+    def ensure_finance_sheet(self, title, folder, key):
+        if not ID_PATTERN.fullmatch(folder or '') or not re.fullmatch(r'[a-zA-Z0-9:_-]+', key):
+            raise ValueError('ID folder atau key keuangan tidak valid.')
+        query = f"'{folder}' in parents and trashed = false and appProperties has {{ key='johnFinance' and value='{key}' }}"
+        params = urllib.parse.urlencode({'q': query, 'fields': 'files(id)', 'pageSize': '2'})
+        found = self.request('GET', 'https://www.googleapis.com/drive/v3/files?' + params, headers=self.headers()).get('files', [])
+        if len(found) > 1:
+            raise ValueError('Ada duplikat spreadsheet keuangan.')
+        if found:
+            return found[0]['id']
+        result = self.request('POST', 'https://www.googleapis.com/drive/v3/files?fields=id',
+                              {'name': title, 'mimeType': 'application/vnd.google-apps.spreadsheet',
+                               'parents': [folder], 'appProperties': {'johnFinance': key}}, self.headers())
+        ident = result.get('id', '')
+        if not ID_PATTERN.fullmatch(ident):
+            raise ValueError('Google tidak mengembalikan ID spreadsheet.')
+        self.share_anyone_viewer(ident)
+        return ident
+
     def write_sheet(self, ident, values, tab='Logbook'):
         if not ID_PATTERN.fullmatch(ident or ''):
             raise ValueError('ID spreadsheet tidak valid.')
@@ -139,6 +183,9 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
             initial = snapshot()
             if folder_id and not store.get_setting('logbook_instance_id'):
                 store.set_setting('logbook_instance_id', str(uuid.uuid4()))
+            owner_folder_id = folder_id
+            if folder_id:
+                owner_folder_id = client.ensure_subfolder(folder_id, 'Logbook Rafid')
             for book in logbook.books(caller):
                 rows = logbook.entries(caller, book['id'])
                 values = [list(COLUMNS) + ['id', 'status']]
@@ -148,7 +195,7 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
                     values.append([f"files/{row['id']}{extension}" if key == 'file' else row.get(key, '') for key in COLUMNS]
                                   + [str(row['id']), 'draft: ' + ', '.join(row['missing']) if row['missing'] else 'siap ekspor'])
                 if folder_id:
-                    ident = client.ensure_book(book, folder_id, f"{store.get_setting('logbook_instance_id')}:{book['id']}")
+                    ident = client.ensure_book(book, owner_folder_id, f"{store.get_setting('logbook_instance_id')}:{book['id']}")
                     with store.db:
                         store.db.execute('UPDATE logbook_books SET spreadsheet_id=? WHERE id=?', (ident, book['id']))
                     client.write_sheet(ident, values, tab=None)
@@ -167,3 +214,57 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
         store.set_setting('logbook_dirty', '1')
         store.set_setting('logbook_sync_error', 'Sinkronisasi belum berhasil; data lokal aman.')
         return {'synced': False, 'reason': 'Sinkronisasi belum berhasil; data lokal aman dan akan dicoba kembali.'}
+
+
+MONTH_NAMES = {
+    '01': 'Januari', '02': 'Februari', '03': 'Maret', '04': 'April',
+    '05': 'Mei', '06': 'Juni', '07': 'Juli', '08': 'Agustus',
+    '09': 'September', '10': 'Oktober', '11': 'November', '12': 'Desember'
+}
+FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Nominal', 'Keterangan', 'Bukti Chat / Referensi', 'ID Bukti']
+
+
+def sync_user_finance(store, caller, client, entries, *, folder_id=''):
+    if not folder_id:
+        raise ValueError('Folder Google Drive belum dikonfigurasi.')
+    if not caller.chat_id:
+        raise PermissionError('Scope user tidak valid.')
+    now_year = datetime.now(timezone(timedelta(hours=7))).strftime('%Y')
+    safe_chat = re.sub(r'[^a-zA-Z0-9_-]', '_', caller.chat_id)
+    title = f"Keuangan {now_year} - {caller.chat_id.split('@')[0]}"
+    spreadsheet_key = f"fin_{safe_chat}_{now_year}"
+    target_folder_id = folder_id
+    if folder_id:
+        # Put non-owner finance in their own subfolder
+        sender_label = caller.chat_id.split('@')[0]
+        subfolder_name = f"Keuangan - {sender_label}"
+        target_folder_id = client.ensure_subfolder(folder_id, subfolder_name)
+
+    spreadsheet_id = client.ensure_finance_sheet(title, target_folder_id, spreadsheet_key)
+
+    by_month = {}
+    for entry in entries:
+        tgl = (entry.get('tanggal') or '').strip()
+        month_key = tgl[5:7] if len(tgl) >= 7 and tgl[4] == '-' else datetime.now(timezone(timedelta(hours=7))).strftime('%m')
+        tab_name = MONTH_NAMES.get(month_key, f"Bulan {month_key}")
+        by_month.setdefault(tab_name, []).append(entry)
+
+    if not by_month:
+        cur_month = datetime.now(timezone(timedelta(hours=7))).strftime('%m')
+        by_month[MONTH_NAMES.get(cur_month, f"Bulan {cur_month}")] = []
+
+    for tab_name, items in by_month.items():
+        rows = [FINANCE_HEADERS]
+        for it in items:
+            rows.append([
+                it.get('tanggal', ''),
+                it.get('mulai', ''),
+                it.get('tipe', ''),
+                str(it.get('nominal', it.get('keterangan', ''))),
+                it.get('keterangan', ''),
+                it.get('berita', ''),
+                str(it.get('id', ''))
+            ])
+        client.write_sheet(spreadsheet_id, rows, tab=tab_name)
+
+    return f'https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit'

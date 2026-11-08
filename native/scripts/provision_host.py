@@ -31,6 +31,10 @@ def prepare(root, legacy, *, live=False):
     sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
     from john.identity import owner_aliases
     root, legacy = Path(root).resolve(), Path(legacy).resolve(strict=True)
+    launcher = root / 'launchers/desktop_runtime.py'
+    launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).with_name('desktop_runtime.py'), launcher)
+    launcher.chmod(0o600)
     home = root / 'home'
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
     (root / 'workspace').mkdir(mode=0o700, exist_ok=True)
@@ -86,6 +90,9 @@ def prepare(root, legacy, *, live=False):
         **json.loads((Path(__file__).parents[1] / 'model_tiers.json').read_text()),
         'model.provider': 'custom', 'model.default': 'ag/gemini-3.8-flash-low',
         'model.base_url': base, 'model.api_mode': 'chat_completions',
+        'image_gen.provider': 'openai', 'image_gen.openai.base_url': base,
+        'image_gen.openai.key_env': 'OPENAI_API_KEY',
+        'image_gen.openai.model': 'ag/gemini-3.1-flash-image',
         'model.key_env': 'OPENAI_API_KEY', 'terminal.backend': 'local',
         'browser.backend': 'browser-use', 'browser.cloud_provider': 'local',
         'computer_use.no_overlay': True,
@@ -102,7 +109,7 @@ def prepare(root, legacy, *, live=False):
             'whatsapp.require_mention': True, 'whatsapp.free_response_chats': [],
             'whatsapp.mention_patterns': [],
             'terminal.cwd': str(root / 'group-context'),
-            'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify', 'delegation'],
+            'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify', 'vision', 'image_gen'],
             'platforms.whatsapp.enabled': live, 'platforms.whatsapp.extra': {
                 'bridge_port': 3010, 'session_path': str(home / 'platforms/whatsapp/session'),
                 'bridge_script': str(root / 'hermes-source/scripts/whatsapp-bridge/bridge.js'),

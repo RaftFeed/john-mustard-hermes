@@ -1,6 +1,7 @@
 """Existing-schema SQLite access. This module never drops or renames user data."""
 
 from pathlib import Path
+import re
 import sqlite3
 import time
 
@@ -54,16 +55,44 @@ class Store:
         self.db.close()
 
     @staticmethod
-    def _scope(caller):
+    def _scope(caller, *, include_shared=False):
         if not caller.aliases or len(caller.aliases) > 32 or caller.chat_id not in caller.aliases:
             raise PermissionError('Scope sesi tidak valid.')
-        return f"chat_id IN ({','.join('?' for _ in caller.aliases)})", caller.aliases
+        aliases = set(caller.aliases)
+        if include_shared:
+            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us', '51934979461357@lid'}
+            if caller.owner:
+                aliases.update(karimah_patterns)
+            else:
+                digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+                if digits == '6289514718700' or caller.chat_id == '51934979461357@lid':
+                    aliases.update(karimah_patterns)
+                    aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
+        aliases_tuple = tuple(sorted(aliases))
+        return f"chat_id IN ({','.join('?' for _ in aliases_tuple)})", aliases_tuple
+
+    @staticmethod
+    def _scope_static(caller, *, include_shared=False):
+        if not caller.aliases or len(caller.aliases) > 32 or caller.chat_id not in caller.aliases:
+            raise PermissionError('Scope sesi tidak valid.')
+        aliases = set(caller.aliases)
+        if include_shared:
+            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us'}
+            if caller.owner:
+                aliases.update(karimah_patterns)
+            else:
+                digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+                if digits == '6289514718700':
+                    aliases.update(karimah_patterns)
+                    aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
+        aliases_tuple = tuple(sorted(aliases))
+        return f"chat_id IN ({','.join('?' for _ in aliases_tuple)})", aliases_tuple
 
     def _rows(self, sql, params=()):
         return [dict(row) for row in self.db.execute(sql, params)]
 
     def tasks(self, caller, *, target_date=None, include_done=True, include_deleted=False, assignee=None):
-        clause, aliases = self._scope(caller)
+        clause, aliases = self._scope(caller, include_shared=False)
         filters, params = [], list(aliases)
         if not include_deleted:
             filters.append('deleted_at IS NULL')
@@ -81,7 +110,7 @@ class Store:
                           'ORDER BY done, deadline IS NULL, deadline, created_at, id', params)
 
     def restore_task(self, caller, ident):
-        clause, aliases = self._scope(caller)
+        clause, aliases = self._scope(caller, include_shared=False)
         with self.db:
             changed = self.db.execute(f'UPDATE todos SET deleted_at=NULL WHERE id=? AND {clause} '
                                       'AND deleted_at IS NOT NULL', (record_id(ident), *aliases))
@@ -124,7 +153,7 @@ class Store:
                                    empty=key in {'description', 'assignee', 'tag'})
         if 'deadline' in values:
             values['reminded'] = 0
-        clause, aliases = self._scope(caller)
+        clause, aliases = self._scope(caller, include_shared=False)
         with self.db:
             row = self.db.execute(f'SELECT id FROM todos WHERE id=? AND {clause} AND deleted_at IS NULL',
                                   (ident, *aliases)).fetchone()
@@ -166,6 +195,13 @@ class Store:
     def contacts(self, caller):
         caller.require_owner()
         return self._rows('SELECT * FROM contacts ORDER BY name, id')
+
+    def is_whitelisted_phone(self, digits):
+        digits = re.sub(r'\D', '', str(digits or ''))
+        if not digits:
+            return False
+        row = self.db.execute('SELECT id FROM contacts WHERE phone=?', (digits,)).fetchone()
+        return row is not None
 
     def save_contact(self, caller, name, phone, *, role='', notes='', relationship=''):
         caller.require_owner()
@@ -216,7 +252,7 @@ class Store:
                 raise ValueError('Pengulangan tidak valid.')
             elif key == 'status' and value not in {'pending', 'completed'}:
                 raise ValueError('Status agenda tidak valid.')
-        clause, aliases = self._scope(caller)
+        clause, aliases = self._scope(caller, include_shared=False)
         with self.db:
             row = self.db.execute(f'SELECT * FROM reminders WHERE id=? AND {clause}',
                                   (record_id(ident), *aliases)).fetchone()

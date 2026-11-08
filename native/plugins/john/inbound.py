@@ -9,6 +9,12 @@ from .store import Store
 from .tools import configured_vault
 
 
+PHOTO_CAPTURE_RE = re.compile(
+    r'\b(?:logbook|struk|nota|kwitansi|bon|keuangan|pembayaran|transfer|invoice|expense|pengeluaran|pemasukan)\b',
+    re.IGNORECASE
+)
+
+
 def capture_photo(event, *, read_config):
     source = event.source
     if not source or source.chat_type != 'dm' or getattr(source.platform, 'value', '') != 'whatsapp':
@@ -19,17 +25,18 @@ def capture_photo(event, *, read_config):
               'HERMES_SESSION_CHAT_TYPE': source.chat_type, 'HERMES_SESSION_USER_ID': source.user_id}
     try:
         caller = resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '')
-        if not caller.owner:
-            return None
     except (ValueError, PermissionError):
         return None
-    requested = bool(re.search(r'\blogbook\b', event.text or '', re.IGNORECASE))
+    requested = bool(PHOTO_CAPTURE_RE.search(event.text or ''))
     try:
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
-            if not requested and store.get_setting('logbook_enabled') != '1':
+            if not caller.owner:
+                sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+                if not store.is_whitelisted_phone(sender_digits):
+                    return None
+            if not requested and (not caller.owner or store.get_setting('logbook_enabled') != '1'):
                 return None
-            requested = True  # automatic capture failures also need an honest status
             logbook = Logbook(store, configured_vault(store, read_config))
             drafts = []
             for index, path in enumerate(event.media_urls):
@@ -46,10 +53,43 @@ def capture_photo(event, *, read_config):
                 'Deskripsi harus faktual; tanggal, jam, tipe, lokasi dan kategori hanya dari data eksplisit '
                 'pengguna. Biarkan metadata yang belum diketahui kosong dan tanyakan sekaligus.]'}
     except Exception:
-        if requested:
+        if requested and (caller.owner or (store and store.is_whitelisted_phone(re.sub(r'\D', '', caller.chat_id.split('@')[0])))):
             return {'action': 'rewrite', 'text': (event.text or '') +
                     '\n[John logbook: draft belum tersimpan; jangan mengklaim penyimpanan atau sinkronisasi berhasil.]'}
         return None
+
+
+RESET_TRIGGER_RE = re.compile(
+    r'^\s*(?:(?:tolong|coba|bisa|plis|please)\s+)?'
+    r'(?:reset|restart|lupakan|hapus)\s+'
+    r'(?:chat|sesi|percakapan|semua|riwayat|memory|history|konteks)\b'
+    r'|^\s*(?:reset|restart)\s*$',
+    re.IGNORECASE
+)
+
+
+def is_owner_sender(event, *, read_config):
+    source = event.source
+    if not source or getattr(source.platform, 'value', '') != 'whatsapp':
+        return False
+    from .identity import owner_aliases
+    from .persona import transport_aliases
+    owner_ids = read_config('JOHN_OWNER_IDS', '') or ''
+    if not owner_ids:
+        return False
+    session = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+    aliases = transport_aliases(source.user_id, session)
+    return bool(aliases & owner_aliases(owner_ids))
+
+
+def check_plain_text_reset(event, *, read_config):
+    if not event.text or getattr(event.message_type, 'value', '') != 'text':
+        return None
+    if not RESET_TRIGGER_RE.search(event.text):
+        return None
+    if not is_owner_sender(event, read_config=read_config):
+        return None
+    return {'action': 'rewrite', 'text': '/reset'}
 
 
 def pre_gateway_dispatch(event, **kwargs):
@@ -58,6 +98,9 @@ def pre_gateway_dispatch(event, **kwargs):
     from .persona import addressed_group, speaker_prompt
     if not addressed_group(event):
         return {'action': 'skip'}
+    reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
+    if reset_rewrite is not None:
+        return reset_rewrite
     try:
         context = speaker_prompt(event, read_config=get_secret)
         if context:

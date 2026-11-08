@@ -26,6 +26,13 @@ class DeploySoulTests(unittest.TestCase):
             (release / 'native/host').mkdir(parents=True)
             (release / 'native/host/SOUL.md').write_text('new secretary policy')
             (release / 'native/host/john-native.service').write_text('new unit')
+            scripts = release / 'native/scripts'
+            scripts.mkdir()
+            for name in ('desktop_runtime.py', 'host_runtime.py', 'session_policy.py', 'model_latency.py'):
+                (scripts / name).write_text('# fixture launcher')
+            launcher = root / 'launchers/desktop_runtime.py'
+            launcher.parent.mkdir()
+            launcher.write_text('old launcher')
             previous = root / 'releases/previous'
             previous.mkdir()
             (root / 'code').symlink_to(previous, target_is_directory=True)
@@ -38,9 +45,12 @@ class DeploySoulTests(unittest.TestCase):
                 (profile / 'plugins/john').symlink_to(previous / 'native/plugins/john', target_is_directory=True)
                 (profile / 'SOUL.md').write_text('old policy')
             failed = False
+            test_interpreters = []
 
             def checked(args, **kwargs):
                 nonlocal failed
+                if '-c' in args:
+                    test_interpreters.append(args[0])
                 if fail and not failed and args == ['systemctl', '--user', 'restart', 'john-native']:
                     failed = True
                     raise RuntimeError('fixture activation failed')
@@ -55,7 +65,9 @@ class DeploySoulTests(unittest.TestCase):
                         deploy_host.deploy(repo, sha, root)
                 else:
                     deploy_host.deploy(repo, sha, root)
+            self.assertEqual(test_interpreters, [sys.executable])
             self.assertEqual((root / 'code').resolve(), previous if fail else release)
+            self.assertEqual(launcher.read_text(), 'old launcher' if fail else '# fixture launcher')
             self.assertEqual(unit.read_text(), 'old unit' if fail else 'new unit')
             for profile in profiles:
                 self.assertEqual((profile / 'SOUL.md').read_text(), 'old policy' if fail else 'new secretary policy')
@@ -65,3 +77,15 @@ class DeploySoulTests(unittest.TestCase):
 
     def test_failed_activation_restores_policy_and_code(self):
         self.exercise(True)
+
+    def test_incomplete_release_is_rejected_before_activation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            release = Path(directory)
+            scripts = release / 'native/scripts'
+            scripts.mkdir(parents=True)
+            for name in ('host_runtime.py', 'session_policy.py', 'model_latency.py'):
+                (scripts / name).write_text('# fixture')
+            with self.assertRaisesRegex(ValueError, 'missing desktop_runtime.py'):
+                deploy_host.validate_runtime_release(release)
+            (scripts / 'desktop_runtime.py').write_text('# complete')
+            deploy_host.validate_runtime_release(release)

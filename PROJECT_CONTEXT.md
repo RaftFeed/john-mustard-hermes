@@ -443,3 +443,31 @@ not overwrite the later plugin/business work or databases.
 
 Recovery verification: npm test passed; repeated health checks retained the same
 PID/restart counter with WhatsApp connected. Actual reply receipt was not tested.
+
+
+## Integrated main audit and startup recovery — 2026-11-08 WIB
+
+Another main deployment activated `91d2821` at 20:39 WIB, again losing the
+release-local desktop launcher. Persistent dependency-runtime override now calls
+`launchers/desktop_runtime.py` outside the code symlink; current dependency Python
+and release host_runtime remain. John recovered and WhatsApp connected, with
+stable PID/restart count during subsequent verification. See
+[native/MERGE_AUDIT.md](native/MERGE_AUDIT.md) for incident evidence and decisions.
+
+Merged origin/main through `91d2821` into the working integration branch,
+preserving native group tag/@all, finance/Sheets and whitelist behavior, concise
+persona and retired legacy CI deployment. Retained generic verified phone/LID
+identity, scoped multi-user agenda/todo, latency cooldown and desktop support.
+Todo/agenda no longer use main's earlier cross-DM sharing exception, following
+the user's explicit private-DM/shared-group decision. Other sharing behavior is
+unchanged. Native provisioning now reflects already-live group vision/image
+configuration while host tools remain owner-only.
+
+Deployment preflight rejects missing/invalid runtime scripts before switching
+live state. Stable launcher is installed and rolled back with unit/code/profile
+state. Native tests use the invoking dependency interpreter; base root/python
+was observed missing OpenAI. Deployment lock is closed on both success/failure.
+Verification: npm test passed; merged native suite passed 155 tests; focused
+launcher/preflight/rollback tests passed after the dependency-interpreter change.
+Identity compatibility coverage now uses bidirectional transport fixtures and
+asserts unverified pairs are denied. No real user/group message was sent.

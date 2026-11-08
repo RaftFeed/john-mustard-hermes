@@ -46,11 +46,18 @@ class Logbook:
                               ('logbook_dirty', '1', now_ms()))
 
     def books(self, caller):
-        caller.require_owner()
+        if not caller.owner:
+            return self.store._rows('SELECT * FROM logbook_books WHERE name=? ORDER BY id',
+                                    (f"Keuangan - {caller.chat_id}",))
         return self.store._rows('SELECT * FROM logbook_books ORDER BY id')
 
     def active(self, caller):
-        caller.require_owner()
+        if not caller.owner:
+            user_book_name = f"Keuangan - {caller.chat_id}"
+            row = self.store.db.execute('SELECT * FROM logbook_books WHERE name=?', (user_book_name,)).fetchone()
+            if row is None:
+                return self.create_book(caller, user_book_name)
+            return dict(row)
         ident = int(self.store.get_setting('logbook_active', '1'))
         row = self.store.db.execute('SELECT * FROM logbook_books WHERE id=?', (ident,)).fetchone()
         if row is None:
@@ -65,17 +72,25 @@ class Logbook:
         return self.active(caller)
 
     def create_book(self, caller, name):
-        caller.require_owner()
-        name = text(name, 'Nama logbook', maximum=80)
+        if not caller.owner:
+            name = f"Keuangan - {caller.chat_id}"
+        else:
+            name = text(name, 'Nama logbook', maximum=80)
         with self.store.db:
             self.store.db.execute('INSERT OR IGNORE INTO logbook_books(name) VALUES (?)', (name,))
             ident = self.store.db.execute('SELECT id FROM logbook_books WHERE name=?', (name,)).fetchone()[0]
             self._dirty()
+        if not caller.owner:
+            row = self.store.db.execute('SELECT * FROM logbook_books WHERE id=?', (ident,)).fetchone()
+            return dict(row)
         return self.select(caller, ident)
 
     def entries(self, caller, book_id=None):
-        caller.require_owner()
         ident = self.active(caller)['id'] if book_id is None else record_id(book_id)
+        if not caller.owner:
+            active_id = self.active(caller)['id']
+            if ident != active_id:
+                raise PermissionError('Tidak dapat mengakses buku orang lain.')
         result = []
         for row in self.store._rows('SELECT * FROM logbook_entries WHERE book_id=? ORDER BY id', (ident,)):
             data = json.loads(row.pop('data'))
@@ -83,7 +98,8 @@ class Logbook:
         return result
 
     def draft(self, caller, source_path, message_id):
-        caller.require_owner()
+        if caller.chat_id.endswith('@g.us'):
+            raise PermissionError('Fitur logbook dan keuangan hanya tersedia di DM.')
         message_id = text(message_id, 'ID pesan', maximum=1000)
         source_path = Path(source_path).resolve(strict=True)
         if source_path.stat().st_size > LIMIT:
@@ -113,7 +129,6 @@ class Logbook:
         return next(row for row in self.entries(caller) if row['id'] == ident)
 
     def update(self, caller, ident, patch):
-        caller.require_owner()
         ident = record_id(ident)
         if not isinstance(patch, dict) or not patch or patch.keys() - set(FIELDS):
             raise ValueError('Kolom pembaruan logbook tidak valid.')

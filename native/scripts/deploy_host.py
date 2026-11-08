@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import time
 import urllib.request
@@ -30,6 +31,15 @@ def healthy(root):
         return False
 
 
+def validate_runtime_release(release):
+    """Reject incomplete releases before changing code, profiles or services."""
+    for name in ('desktop_runtime.py', 'host_runtime.py', 'session_policy.py', 'model_latency.py'):
+        path = Path(release) / 'native/scripts' / name
+        if not path.is_file():
+            raise ValueError('Incomplete native release: missing ' + name)
+        compile(path.read_text(encoding='utf-8'), str(path), 'exec')
+
+
 def deploy(repo, sha, root):
     repo, root = Path(repo).resolve(strict=True), Path(root).resolve(strict=True)
     if not re.fullmatch('[0-9a-f]{40}', sha):
@@ -38,14 +48,19 @@ def deploy(repo, sha, root):
     if origin not in {'https://github.com/RaftFeed/john-mustard-hermes.git',
                       'git@github.com:RaftFeed/john-mustard-hermes.git'}:
         raise ValueError('Unexpected source repository.')
-    lock = (root / '.deploy.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (root / '.deploy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return activate_release(repo, sha, root)
+
+
+def activate_release(repo, sha, root):
     release = root / 'releases' / sha
     if not release.exists():
         archive = subprocess.check_output(['git', '-C', str(repo), 'archive', sha])
         release.mkdir(parents=True, mode=0o700)
         with tarfile.open(fileobj=io.BytesIO(archive)) as source:
             source.extractall(release, filter='data')
+    validate_runtime_release(release)
     env = os.environ.copy()
     env.update(HERMES_HOME=str(root / 'home'), HERMES_SOURCE=str(root / 'hermes-source'),
                PATH=str(root / 'bin') + ':' + str(Path.home() / '.local/bin') + ':' + env['PATH'])
@@ -53,7 +68,7 @@ def deploy(repo, sha, root):
                'import hermes_bootstrap;sys.argv=["unittest","discover","-s","native/tests","-v"];'
                'runpy.run_module("unittest",run_name="__main__")')
     with (root / ('tests-' + sha + '.log')).open('w') as log:
-        checked([str(root / 'python'), '-I', '-c', command], cwd=release, env=env,
+        checked([sys.executable, '-I', '-c', command], cwd=release, env=env,
                 stdout=log, stderr=subprocess.STDOUT, timeout=180)
     current = root / 'code'
     previous = current.resolve() if current.exists() else None
@@ -62,9 +77,16 @@ def deploy(repo, sha, root):
     was_active = subprocess.run(['systemctl', '--user', 'is-active', '--quiet', 'john-native']).returncode == 0
     unit = Path.home() / '.config/systemd/user/john-native.service'
     old_unit = unit.read_bytes() if unit.exists() else None
+    launcher = root / 'launchers/desktop_runtime.py'
+    old_launcher = launcher.read_bytes() if launcher.exists() else None
     plugin_backups = []
     soul_backups = []
     try:
+        launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary_launcher = launcher.with_suffix('.py.new')
+        shutil.copyfile(release / 'native/scripts/desktop_runtime.py', temporary_launcher)
+        temporary_launcher.chmod(0o600)
+        temporary_launcher.replace(launcher)
         if current.is_dir() and not current.is_symlink():
             previous = root / ('pre-release-' + str(int(time.time())))
             current.rename(previous)
@@ -119,6 +141,10 @@ def deploy(repo, sha, root):
                 soul.unlink(missing_ok=True)
             else:
                 soul.write_bytes(content)
+        if old_launcher is None:
+            launcher.unlink(missing_ok=True)
+        else:
+            launcher.write_bytes(old_launcher)
         if old_unit is not None:
             unit.write_bytes(old_unit)
         else:
