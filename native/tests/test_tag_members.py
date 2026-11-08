@@ -107,8 +107,9 @@ class TagMembersTests(unittest.TestCase):
         send_payload = json.loads(send_req.data.decode('utf-8'))
         self.assertEqual(send_payload['chatId'], '120363029582992016@g.us')
         self.assertEqual(send_payload['mentions'], ['111@s.whatsapp.net', '222@s.whatsapp.net'])
+        self.assertTrue(send_payload.get('mentionAll'))
         self.assertIn('Rapat besok jam 8 ya!', send_payload['message'])
-        self.assertIn('@111', send_payload['message'])
+        self.assertIn('@all', send_payload['message'])
 
     @patch('urllib.request.urlopen')
     def test_tag_all_forbidden_admin_required_error(self, mock_urlopen):

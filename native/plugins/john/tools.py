@@ -318,16 +318,28 @@ def dispatch_tag_members(caller, action, args, read_config):
         target_jids = matched
 
     user_msg = (args.get('message') or '').strip()
-    tag_tokens = ' '.join(f"@{jid.split('@')[0]}" for jid in target_jids)
-    if user_msg:
-        full_message = f"{user_msg}\n\n{tag_tokens}"
+    if action == 'all':
+        # Native WhatsApp @all mention
+        if re.search(r'@(?:all|semua)\b', user_msg, re.IGNORECASE):
+            full_message = user_msg
+        elif user_msg:
+            full_message = f"@all {user_msg}"
+        else:
+            full_message = "@all Halo semuanya! 👋"
+        mention_all = True
     else:
-        full_message = tag_tokens if tag_tokens else "Halo semuanya! 👋"
+        mention_all = False
+        tag_tokens = ' '.join(f"@{jid.split('@')[0]}" for jid in target_jids)
+        if user_msg:
+            full_message = f"{user_msg}\n\n{tag_tokens}"
+        else:
+            full_message = tag_tokens if tag_tokens else "Halo! 👋"
 
     send_payload = {
         'chatId': caller.chat_id,
         'message': full_message,
-        'mentions': target_jids
+        'mentions': target_jids,
+        'mentionAll': mention_all
     }
     send_req = urllib.request.Request(
         f"{bridge_url}/send",
