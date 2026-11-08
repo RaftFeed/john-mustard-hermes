@@ -332,3 +332,38 @@ Smoke setelah migrasi dari laptop berhasil nyata: OpenAI Chat (Flash High) 200
 benchmark/SLA. WhatsApp John connected; john-native, hermes-gateway dan
 john-dashboard active. OpenCode reload laptop berhasil. Backup lokal di
 ~/.config/9router-migration-backups; backup VPS pada lokasi home yang sama, privat.
+
+## Checkpoint fitur owner VPS — 2026-11-08 WIB
+
+Owner meminta melengkapi kemampuan Hermes, termasuk browser/desktop VPS.
+Browser lokal Chromium ARM64 145.0.7632.0 dan cua-driver Hermes-pinned 0.21.0
+terpasang melalui installer resmi. Owner DM dan Hermes CLI diberi browser,
+computer_use, code_execution dan image_gen. Restricted WhatsApp tetap hanya
+john/web/clarify/delegation. Coding tetap melalui worker OpenCode yang sudah ada.
+Skill `native/skills/vps-browser-desktop` dipasang ke kedua profil owner/CLI;
+lihat `native/DESKTOP_TOOLS.md` untuk batas dan troubleshooting.
+
+Launcher desktop mengambil tiga variabel sesi desktop lokal milik UID sendiri,
+tanpa asumsi UID 1000 atau alamat D-Bus tetap. Override native mempertahankan
+interpreter dependency environment committed. Kedua gateway sudah direstart;
+DISPLAY, XAUTHORITY dan D-Bus ada di proses, tiga layanan active, WA connected.
+Perubahan live memakai overlay kecil agar perubahan WA lama tidak tertimpa.
+Backup konfigurasi sebelum perubahan tersedia privat di host.
+
+Doctor desktop, daftar jendela/AX, screenshot dan auxiliary vision berhasil.
+Navigasi browser dan input CDP berhasil; helper fill_input upstream diam-diam
+tidak mengisi, sehingga skill meminta verifikasi nilai dan fallback Input.insertText.
+Klik native dari proses tes non-interaktif diblokir approval Hermes; input desktop
+melalui giliran owner yang disetujui belum dibuktikan. Tidak ada bypass guard.
+Image generation nyata menghasilkan PNG melalui ag/gemini-3.1-flash-image di
+gateway pusat. Direktori cache model slash diprovisikan untuk mengatasi kegagalan
+save upstream. Editing gambar/video generation belum diverifikasi; integrasi
+akun/MCP eksternal dan login Kiro tidak otomatis terhubung.
+
+Verifikasi sesi ini: npm test lulus (303 tes Node, self-test/runner dan 11 tes
+bridge), dua tes launcher lokal lulus, 136 tes native live-overlay VPS lulus.
+Percobaan native pertama memakai Node sistem lama dan gagal fixture; pengulangan
+dengan PATH Node 22 runtime lulus. Audit tool availability mengonfirmasi browser,
+computer_use, code_execution dan image_gen tersedia. Tidak ada listener publik
+pada port debug 9222 saat diperiksa. Pemeriksaan ini bukan jaminan seluruh
+provider dan semua integrasi Hermes sudah aktif.

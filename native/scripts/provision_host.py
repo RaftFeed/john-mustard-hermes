@@ -87,6 +87,8 @@ def prepare(root, legacy, *, live=False):
         'model.provider': 'custom', 'model.default': 'ag/gemini-3.8-flash-low',
         'model.base_url': base, 'model.api_mode': 'chat_completions',
         'model.key_env': 'OPENAI_API_KEY', 'terminal.backend': 'local',
+        'browser.backend': 'browser-use', 'browser.cloud_provider': 'local',
+        'computer_use.no_overlay': True,
         'auxiliary.vision.provider': 'custom', 'auxiliary.vision.model': 'ag/gemini-3.8-flash',
         'auxiliary.vision.base_url': base, 'auxiliary.video.provider': 'custom',
         'auxiliary.video.model': 'ag/gemini-3.8-flash', 'auxiliary.video.base_url': base,
@@ -110,7 +112,11 @@ def prepare(root, legacy, *, live=False):
             'whatsapp.unauthorized_dm_behavior': 'ignore'},
         home / 'profiles/owner': {**base_settings, 'platforms.whatsapp.enabled': False,
             'platform_toolsets.whatsapp': ['john', 'terminal', 'file', 'web', 'vision', 'video',
-                'tts', 'skills', 'memory', 'session_search', 'cronjob', 'delegation', 'todo', 'clarify'],
+                'tts', 'skills', 'memory', 'session_search', 'cronjob', 'delegation', 'todo', 'clarify',
+                'browser', 'computer_use', 'code_execution', 'image_gen'],
+            'image_gen.provider': 'openai', 'image_gen.openai.base_url': base,
+            'image_gen.openai.key_env': 'OPENAI_API_KEY',
+            'image_gen.openai.model': 'ag/gemini-3.1-flash-image',
             'memory.memory_enabled': True, 'memory.user_profile_enabled': True,
             'tts.provider': 'john-fish'},
     }
@@ -153,6 +159,12 @@ def prepare(root, legacy, *, live=False):
                 skills = legacy / 'data/agent-skills'
             if skills.is_dir():
                 shutil.copytree(skills, profile / 'skills', dirs_exist_ok=True)
+            shutil.copytree(Path(__file__).parents[1] / 'skills', profile / 'skills',
+                            dirs_exist_ok=True)
+            # The upstream image cache uses the gateway model ID in its filename.
+            # Provision its slash-prefixed directory for this configured model.
+            (profile / 'cache/generated/images/openai_ag').mkdir(
+                parents=True, exist_ok=True, mode=0o700)
         env = os.environ.copy()
         env['HERMES_HOME'] = str(profile)
         # Use the same public implementation as `hermes config set`.

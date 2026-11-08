@@ -10,7 +10,7 @@ Environment=HERMES_HOME=%h/.local/share/john-native/home
 Environment=JOHN_HERMES_SOURCE=%h/.local/share/john-native/hermes-source
 Environment=TZ=Asia/Jakarta
 Environment=PATH=%h/.local/share/john-native/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=%h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/host_runtime.py gateway run
+ExecStart=%h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/desktop_runtime.py %h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/host_runtime.py gateway run
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=90

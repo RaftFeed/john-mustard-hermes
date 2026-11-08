@@ -2,6 +2,11 @@
 
 ## Active runtime amendment — 2026-11-04
 
+Owner VPS tools now include a local Chromium browser, Linux computer-use,
+code execution and image generation through the central gateway. Restricted
+WhatsApp toolsets remain unchanged. See `native/DESKTOP_TOOLS.md` for verified
+behavior, approval requirements and provider-dependent limitations.
+
 Owner authorized native Hermes Gateway on the VPS and retirement of the hybrid
 owner sandbox path. Production now uses the `john-native` user service and its
 official WhatsApp bridge. John business tools in `native/plugins/john` retain the
