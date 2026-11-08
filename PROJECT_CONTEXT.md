@@ -615,3 +615,37 @@ handled combined todo/acara rendering in 51.16 ms without agent/provider calls.
 This was an internal hook invocation with no outbound WhatsApp message, so it
 measures server handling rather than end-to-end delivery latency. Live snapshots
 are scoped and bounded; no private list contents were logged in this checkpoint.
+
+
+## VPS OpenCode laptop-profile installation — 2026-11-08 WIB
+
+Owner requested the VPS OpenCode setup match the laptop. Installed the union of
+73 skills visible to the laptop OpenCode profile (local OpenCode/shared Gemini/
+Agents roots), including using-skill and its ECC references, project-context,
+auto-commit-github, Ponytail, Impeccable, Noslop and debugging/research guidance.
+Global files live under ~/.config/opencode; Windows skill/user paths were
+translated to Linux. Copied three custom agent files, 13 slash commands, global
+AGENTS/CLI preferences, Caveman and anime-notifier plugin files and state.
+Installed pinned Ponytail 4.9.0 outside the John repo, preserving the VPS plugin
+API dependency. Existing provider credentials and service password were retained;
+laptop credentials, machine-local Graphify MCP, node_modules and logs were not
+transferred. Backups are private under ~/.config/opencode-profile-backups.
+
+Default model now matches the laptop's Gemini Flash High through the existing
+VPS 9router provider; custom agent model aliases were adapted to that provider.
+Interactive PATH now selects ~/.local/bin/opencode 1.19.3 after NVM initialization;
+the separate incompatible 2.1.1 executables were not removed. John worker calls
+already pin the supported executable. Normal CLI loads the plugins; --pure worker
+runs continue excluding external plugins while retaining global skills.
+
+Verification: OpenCode debug discovery found all 73 expected skills (74 including
+one builtin). A real pure/plan run successfully invoked the skill tool to load
+using-skill and returned SKILL_ROUTER_OK. A separate normal run with both plugins
+active returned PROFILE_PLUGINS_OK. Resolved config included the research/explorer
+and three Cavecrew agents. Interactive opencode --version returned 1.19.3 after
+correcting NVM's later PATH prepend. npm test passed; John remained active with
+NRestarts=0. No gateway restart, public OpenCode listener or new permission bypass
+was introduced. Skills requiring external CLIs/accounts still require their own
+installed dependencies/authentication; copying a skill is not proof of those
+integrations working. The Codex app's connected plugins are not migrated by this
+filesystem profile installation.
