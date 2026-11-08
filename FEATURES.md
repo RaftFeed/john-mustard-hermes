@@ -173,3 +173,19 @@ background alerts are pinned to that chat. Restricted profiles use an internal
 no-agent business cron capability without exposing generic cron, host tools or
 owner data. Native cron remains the sole scheduler. Existing WhatsApp admission
 allowlists remain unchanged. See `native/SECRETARY_FLOW.md`.
+
+
+## Native short-list latency amendment — 2026-11-08
+
+Exact admitted WhatsApp list requests (todo/tugas, acara/agenda, pengingat, and
+combinations such as todo dan acara) use a native post-admission consumer. It
+reads only authenticated chat-scoped business data and renders the existing
+card/tree form in WIB without an LLM, host tools or history searches. Unrelated
+or mutation requests retain the normal agent flow. Group mention/reply admission
+and DM allowlists still apply. This does not restore the retired legacy # engine.
+
+Up to eight recent rendered-list snapshots per chat retain visual-number/record
+ID mappings for one hour; only an exact reply to the bot's list in that same chat
+adds its mapping to context. Failed list reads return a bounded failure response
+instead of probing files/backups or guessing database paths. Future agenda lists
+exclude past one-shot events; recurring schedules remain visible.

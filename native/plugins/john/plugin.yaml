@@ -12,3 +12,4 @@ provides_tools:
   - john_tag_members
 provides_hooks:
   - pre_gateway_dispatch
+  - post_gateway_admission

@@ -10,3 +10,5 @@ def register(ctx):
     ctx.register_tts_provider(FishVoice())
     register_attachments(ctx)
     ctx.register_hook('pre_gateway_dispatch', pre_gateway_dispatch)
+    from .quick_lists import quick_lists
+    ctx.register_hook('post_gateway_admission', quick_lists)

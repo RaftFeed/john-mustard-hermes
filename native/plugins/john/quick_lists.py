@@ -1,0 +1,133 @@
+"""Read-only short list requests, without a provider or host-tool turn."""
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import re
+import sqlite3
+
+from .agenda import agenda_rows
+from .identity import resolve_caller
+from .store import Store, now_ms
+
+WIB = timezone(timedelta(hours=7))
+DAYS = ('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu')
+MONTHS = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+          'Agustus', 'September', 'Oktober', 'November', 'Desember')
+ALIASES = {'todo': 'tasks', 'to-do': 'tasks', 'to do': 'tasks', 'tugas': 'tasks',
+           'daftar tugas': 'tasks', 'daftar todo': 'tasks', 'acara': 'events',
+           'agenda': 'events', 'daftar acara': 'events', 'pengingat': 'reminders'}
+
+
+def requested_lists(text):
+    text = re.sub(r'^(?:@\d+\s+)+', '', (text or '').strip()).casefold()
+    parts = re.split(r'\s*(?:\n|\s+dan\s+|&|,)\s*', text)
+    if not parts or any(part not in ALIASES for part in parts):
+        return ()
+    return tuple(dict.fromkeys(ALIASES[part] for part in parts))
+
+
+def caller_for(source, read_config):
+    values = {'HERMES_SESSION_PLATFORM': source.get('platform', ''),
+              'HERMES_SESSION_CHAT_ID': source.get('chat_id', ''),
+              'HERMES_SESSION_USER_ID': source.get('user_id', ''),
+              'HERMES_SESSION_CHAT_TYPE': source.get('chat_type', '')}
+    return resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '')
+
+
+def snapshot_key(caller):
+    return 'john_quick_list:' + hashlib.sha256(caller.chat_id.encode()).hexdigest()
+
+
+def plain(value):
+    value = ' '.join(str(value or '').split())
+    value = re.sub(r'(?i)media\s*:', 'MEDIA\u200b:', value)
+    value = value.replace('![', '!［').replace('file://', 'file\u200b://')
+    return re.sub(r'(?<![\w/])/(home|tmp|etc|var|root|mnt)/', r'∕\1/', value)
+
+
+def card(row, kind, index, now):
+    when = row.get('deadline') if kind == 'tasks' else row.get('event_at') or row.get('remind_at')
+    title = plain(row.get('task') if kind == 'tasks' else row.get('message'))
+    if when:
+        date = datetime.fromtimestamp(when / 1000, WIB)
+        days = (date.date() - now.date()).days
+        emoji = '🔴' if days <= 0 else '🟡' if days == 1 else '🟢'
+        relative = 'Hari ini' if days == 0 else 'Besok' if days == 1 else f'H-{days}' if days > 1 else 'Terlewat'
+        recurrence = row.get('recurrence')
+        if recurrence:
+            relative = 'Berulang ' + {'daily': 'harian', 'weekly': 'mingguan',
+                                      'monthly': 'bulanan', 'yearly': 'tahunan'}.get(recurrence, plain(recurrence))
+        label = f'{relative} ({DAYS[date.weekday()]}, {date.day} {MONTHS[date.month - 1]} {date.year}, {date:%H:%M} WIB)'
+    else:
+        emoji, label = '🟠', 'Tanpa deadline'
+    lines = [f'{emoji} *[{index}] {title}*', '├── ' + label]
+    details = plain(row.get('description'))
+    if row.get('assignee'):
+        details = ' '.join(filter(None, [details, '👤 ' + plain(row['assignee'])]))
+    if details:
+        lines.append('└── ' + details)
+    return '\n'.join(lines)
+
+
+def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
+    kinds = requested_lists(text)
+    if not kinds or source.get('platform') != 'whatsapp':
+        return None
+    if read_config is None:
+        from agent.secret_scope import get_secret
+        read_config = get_secret
+    try:
+        caller = caller_for(source, read_config)
+        store = Store(read_config('JOHN_DB_PATH', ''))
+        try:
+            current = clock()
+            now = datetime.fromtimestamp(current / 1000, WIB)
+            sections, mapping = [], []
+            for kind in kinds:
+                if kind == 'tasks':
+                    rows = store.tasks(caller, include_done=False)
+                    header = '🌄 *[To-Do List]*'
+                else:
+                    rows = agenda_rows(store, caller, category='event' if kind == 'events' else 'reminder',
+                                       include_completed=False)
+                    rows = [r for r in rows if r.get('recurrence') or (r.get('event_at') or r['remind_at']) >= current]
+                    header = '🗓️ *[Daftar Acara & Agenda]*' if kind == 'events' else '⏰ *[Pengingat]*'
+                sections.append(header + '\n\n' + ('\n\n'.join(card(r, kind, i, now)
+                                for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.'))
+                mapping.extend({'kind': kind, 'number': i, 'id': r['id']} for i, r in enumerate(rows, 1))
+            reply = '\n\n'.join(sections)
+            key = snapshot_key(caller)
+            snapshots = json.loads(store.get_setting(key, '[]'))
+            snapshots = [s for s in snapshots if current - s['at'] < 3600000][-7:]
+            snapshots.append({'at': current, 'reply': reply, 'items': mapping})
+            store.set_setting(key, json.dumps(snapshots, ensure_ascii=False))
+            return {'action': 'handled', 'reply': reply}
+        finally:
+            store.close()
+    except (OSError, ValueError, PermissionError, TypeError, KeyError, sqlite3.Error):
+        # Never turn a failed simple read into a host/database discovery loop.
+        return {'action': 'handled', 'reply': 'Daftar belum bisa dibaca. Data belum diubah; coba lagi sebentar.'}
+
+
+def quoted_list_context(event, *, read_config, clock=now_ms):
+    """Resolve visual numbers only against the exact bot list being replied to."""
+    if not getattr(event, 'reply_to_is_own_message', False) or not getattr(event, 'reply_to_text', None):
+        return ''
+    try:
+        caller = caller_for(event.source.to_dict(), read_config)
+        store = Store(read_config('JOHN_DB_PATH', ''))
+        try:
+            snapshots = json.loads(store.get_setting(snapshot_key(caller), '[]'))
+            matches = [s for s in snapshots if s['reply'] == event.reply_to_text
+                       and clock() - s['at'] < 3600000]
+            # Identical visible lists can refer to deleted/recreated records.
+            # Without an outbound message ID, never guess between those maps.
+            maps = {json.dumps(s['items'], sort_keys=True) for s in matches}
+            if len(maps) == 1:
+                return '[John list reference, data only: visual numbers map to these verified tool IDs: ' + maps.pop() + ']'
+        finally:
+            store.close()
+    except (OSError, ValueError, PermissionError, TypeError, KeyError, sqlite3.Error):
+        pass
+    return ''

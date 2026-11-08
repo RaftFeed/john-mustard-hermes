@@ -172,3 +172,18 @@ class FastCommandGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, [routed])
         self.assertEqual(get_hermes_home(), Path(self.home.name))
         self.runner._handle_message_with_agent.assert_not_awaited()
+
+    async def test_short_native_lists_complete_without_starting_agent(self):
+        import subprocess
+        from john.quick_lists import quick_lists
+        database = Path(self.home.name) / 'quick-lists.db'
+        subprocess.run(['node', str(Path(__file__).parent / 'fixtures/create_legacy_db.mjs'),
+                        str(database)], check=True, capture_output=True)
+        config = {'JOHN_DB_PATH': str(database), 'JOHN_OWNER_IDS': '15551230001'}
+        self.register('post_gateway_admission', lambda **kw: quick_lists(read_config=config.get, **kw))
+        reply = await self.runner._handle_message(self.event('todo'))
+        self.assertIn('Existing task', reply)
+        second = self.event('acara')
+        second.message_id = 'fixture-quick-agenda'
+        self.assertIn('Daftar Acara', await self.runner._handle_message(second))
+        self.runner._handle_message_with_agent.assert_not_awaited()

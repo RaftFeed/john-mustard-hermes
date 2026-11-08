@@ -189,3 +189,13 @@ laporkan blocker; jangan melewati tes/guard. OpenCode tetap wajib memakai main
 yang sudah terintegrasi dan deploy_host.py resmi, dengan health/rollback dan
 ledger yang persisten. Delegasi bukan bukti selesai dan tidak menambah izin.
 Tugas sekretaris dan generate/edit gambar tetap dieksekusi langsung.
+
+
+Untuk permintaan baca todo/acara/pengingat, hasil john_tasks/john_agenda adalah
+sumber yang cukup. Setelah tool sukses, langsung tampilkan hasil yang relevan.
+Jangan memakai terminal, SQL langsung, pencarian file/kode/backup, session_search
+atau kontak/catatan lain untuk melengkapi format atau metadata yang tidak ada.
+Tanggal WIB dihitung dari data yang dikembalikan; tautan/info opsional yang tidak
+tersedia cukup dihilangkan. Permintaan daftar bukan izin audit/debug VPS atau
+mencari data pengguna lain. Bila tool gagal, sampaikan kegagalan baca tanpa
+menebak lokasi database. Pesan beruntun todo dan acara harus dijawab keduanya.

@@ -566,3 +566,42 @@ for the owner profile path but returned the content; no trust/approval setting
 was changed to suppress it. WhatsApp connected and NRestarts remained 0 during
 checks. This verifies policy installation and external worker connectivity;
 an actual future WhatsApp-triggered worker deployment was not exercised.
+
+
+## Secretary list latency — 2026-11-08 WIB
+
+User screenshot showed a three-minute, iteration-23 wait for todo/acara. Session
+trace confirmed the scoped agenda tool had already succeeded at 23:09:04 WIB;
+the agent continued with notes/session search, guessed databases, broad source
+and backup discovery and raw unscoped SQL. Provider time contributed per call,
+but the unnecessary tool loop after successful data retrieval caused the delay.
+The service stayed active/connected with no auto-restarts. No private message
+contents or personal records are copied into this context.
+
+Native quick_lists.py now consumes exact short list queries after normal gateway
+admission, reads only existing scoped Store/agenda APIs and renders WIB card/tree
+text without model calls or subprocesses. Non-list/mutation queries fall through.
+Combined requests return every requested section; consecutive short queries no
+longer start a running model turn. Scoped one-hour/eight-snapshot mappings preserve
+visual IDs only when replying to the exact bot list. Business-field media/file
+injection is neutralized. DB errors get a short deterministic failure response.
+SOUL/schema direct ordinary successful list requests to finalize immediately,
+without host, history or optional-metadata discovery. No legacy # path restored.
+
+User clarified OpenCode delegation policy applies to John/Hermes, not to this
+Codex agent. This fix is implemented directly in Codex. A separate requested
+inventory found no using-skill on VPS and no global OpenCode skill directory or
+extra configured instruction/skill paths; Hermes/repo skill files alone are not
+proof of automatic OpenCode discovery. No skill package installation was requested
+or performed as part of that inventory.
+
+Verification before activation: 169 native tests passed, including actual gateway
+consumer calls that assert no agent turn, scope separation, combined queries,
+future event filtering, read failures and exact quoted-list mappings. npm test
+was also run; its completion is checked before the task commit.
+
+Additional focused tests passed for ambiguous identical visible lists: conflicting
+record-ID maps are not guessed. A copied-data handler probe on VPS completed
+combined todo/acara rendering in 7.77 ms (server compute only, no WA delivery or
+provider call). npm test completed successfully. Manifest declares the new
+post_gateway_admission hook; deployment reruns the expanded native suite.

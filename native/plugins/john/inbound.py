@@ -101,6 +101,10 @@ def pre_gateway_dispatch(event, **kwargs):
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
     if reset_rewrite is not None:
         return reset_rewrite
+    from .quick_lists import quoted_list_context
+    reference = quoted_list_context(event, read_config=get_secret)
+    if reference:
+        event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, reference]))
     try:
         context = speaker_prompt(event, read_config=get_secret)
         if context:

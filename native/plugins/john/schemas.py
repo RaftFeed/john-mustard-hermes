@@ -32,7 +32,9 @@ SCHEMAS = [
            'reminder without moving the event, including when its alert is after event start; do not ask whether '
            'to move the event when the user explicitly said remind again. '
            'Never confirm alerts active unless native_reminders.ok is true and enabled is true. '
-           'Use native cron directly only for agent jobs, not personal agenda. Use actual IDs from tool results.',
+           'Use native cron directly only for agent jobs, not personal agenda. Use actual IDs from tool results. '
+           'After a successful list, render it immediately. Do not inspect host files, raw databases or sessions '
+           'to fill optional metadata. Only declared arguments are valid; there is no reason argument.',
            ['list', 'add', 'update', 'complete', 'delete', 'restore', 'reconcile'],
            {'id': ID, 'message': STRING, 'event_at': TIME, 'remind_at': TIME,
             'recurrence': {'type': ['string', 'null'], 'enum': [None, 'daily', 'weekly', 'monthly', 'yearly']},
