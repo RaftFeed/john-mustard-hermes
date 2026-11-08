@@ -87,3 +87,12 @@ recovery of code and both profile policies, reject escaping/broken fallbacks,
 require sustained health, deny in-gateway deployment and retain the old release
 when upstream import smoke fails. This catches the observed failure modes; it
 does not promise immunity to arbitrary host-level deletion or unrelated outages.
+
+
+Activation verified: `1542f0b` was committed/pushed directly on main and deployed
+through the official controller. Its commit-archive deployment passed all 162
+native tests, then three consecutive connected health checks. systemd journal
+confirmed the stable ExecStartPre guard validated that release, and the separate
+last-healthy marker records the same SHA. Subsequent checks remained active with
+NRestarts=0. The expanded recovery fixtures ran against isolated roots; no
+intentional production outage or unsolicited WhatsApp message was introduced.

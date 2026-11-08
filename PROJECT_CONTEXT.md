@@ -514,3 +514,12 @@ Additional upstream-import-failure coverage was added before final activation.
 Focused deploy regression suite subsequently passed all seven cases, including
 upstream-import failure and refusal to mark a guard-restored previous release as
 successful activation. Full deploy-time suite is rerun from the commit archive.
+
+
+Activation verified: `1542f0b` was committed/pushed directly on main and deployed
+through the official controller. Its commit-archive deployment passed all 162
+native tests, then three consecutive connected health checks. systemd journal
+confirmed the stable ExecStartPre guard validated that release, and the separate
+last-healthy marker records the same SHA. Subsequent checks remained active with
+NRestarts=0. The expanded recovery fixtures ran against isolated roots; no
+intentional production outage or unsolicited WhatsApp message was introduced.
