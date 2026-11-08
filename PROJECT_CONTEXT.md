@@ -422,3 +422,24 @@ shared-group membership coverage. Live-overlay focused suite passed
 23 agenda/job tests, including two DMs/two groups, foreign-ID denial, reschedule,
 delete/restore, no-agent jobs and fixed origin delivery. No outbound WhatsApp
 probe was sent; actual reminder reception remains unverified in this session.
+
+
+## Subsequent deployment outage — 2026-11-08 20:30 WIB
+
+A later deployment at approximately 20:25 WIB switched the live `code` symlink
+to release `9b0f841368e4f52f86587a5265ccf8fdadd4181c` and replaced live John
+plugins. That release lacked `native/scripts/desktop_runtime.py`, although the
+existing systemd override still invokes it, causing exit status 2 and repeated
+restarts. Restored only that launcher from this checkout, without rolling back
+or replacing the later deployment. Service became active and WhatsApp connected;
+pending inbound media was observed in startup logs. A future deployment must
+include the launcher required by its existing unit override.
+
+The later deployment superseded the earlier multi-user live overlay: its plugin
+again contains owner agenda guards. Do not claim the earlier multi-user code is
+still deployed, and reconcile the subsequent release's changes before restoring
+multi-user functionality. The branch commit remains `bef1119`; this recovery did
+not overwrite the later plugin/business work or databases.
+
+Recovery verification: npm test passed; repeated health checks retained the same
+PID/restart counter with WhatsApp connected. Actual reply receipt was not tested.
