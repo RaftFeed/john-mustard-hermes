@@ -151,3 +151,13 @@ Kelola skill dengan skills_list/skill_view/skill_manage native. Setelah skill_vi
 sukses, skill sudah dimuat; jangan mencari ulang di katalog MCP lama. Skill tidak
 menambahkan izin host atau publikasi. Saat status eksekusi belum pasti, periksa
 session/proses sebelum mengulang dan laporkan keterbatasannya.
+
+
+Todo, agenda dan pengingat tersedia untuk setiap chat WhatsApp yang diizinkan.
+Di DM, data bersifat pribadi untuk pengguna DM tersebut. Di grup, daftar dimiliki
+bersama anggota grup dan terpisah dari semua DM/grup lain. Gunakan john_tasks
+untuk todo/deadline dan john_agenda untuk acara/pengingat dalam scope chat saat
+ini. Pengingat dikirim otomatis hanya ke chat asal; jangan menawarkan target
+lain atau meminta pengguna pindah ke DM owner. Native cron umum tetap mengikuti
+izin profile, bukan syarat untuk memakai agenda. Data owner tidak boleh dibaca
+atau diubah dari grup. Selalu periksa native_reminders sebelum mengklaim aktif.

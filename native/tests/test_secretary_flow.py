@@ -44,10 +44,10 @@ class SecretaryFlowTests(unittest.TestCase):
         self.assertFalse(self.run_tool('john_agenda', {'action': 'update', 'id': row['id'],
                          'changes': {'remind_at': event + 9000000}})['ok'])
 
-    def test_group_cannot_create_or_cancel_owner_agenda(self):
+    def test_group_can_create_own_agenda_but_cannot_cancel_owner_agenda(self):
         row = self.run_tool('john_agenda', {'action': 'add', 'message': 'Private', 'remind_at': 1900000000000})['result']
         self.session.update(HERMES_SESSION_CHAT_TYPE='group', HERMES_SESSION_CHAT_ID='12345@g.us')
-        self.assertFalse(self.run_tool('john_agenda', {'action': 'add', 'message': 'No', 'remind_at': 1900000000000})['ok'])
+        self.assertTrue(self.run_tool('john_agenda', {'action': 'add', 'message': 'Group agenda', 'remind_at': 1900000000000})['ok'])
         self.assertFalse(self.run_tool('john_agenda', {'action': 'delete', 'id': row['id']})['ok'])
 
     def test_native_agenda_jobs_replace_migrated_jobs_and_suppress_stale_script(self):
@@ -188,3 +188,56 @@ class SecretaryFlowTests(unittest.TestCase):
         rows = self.run_tool('john_notes', {'action': 'list', 'key': 'jadwal_kuliah'})['result']
         self.assertEqual([row['content'] for row in rows], ['Senin algoritme'])
         self.assertEqual(self.run_tool('john_notes', {'action': 'list', 'key': 'jadwal_pelajaran'})['result'], [])
+
+    def test_multiuser_agenda_isolation_and_native_delivery(self):
+        from gateway.run import _profile_runtime_scope
+        from gateway.session_context import set_session_vars, clear_session_vars
+        from john.tools import execute, dispatch_business_cron
+        from tools.cronjob_tools import cronjob
+        profile = Path(self.home.name) / 'multiuser'
+        profile.mkdir()
+        now = int(datetime.now().timestamp() * 1000)
+        saved = []
+        with _profile_runtime_scope(profile, prepared_secret_scope=self.config):
+            for chat, kind in [('15551239999@s.whatsapp.net', 'dm'),
+                               ('15551238888@s.whatsapp.net', 'dm'),
+                               ('12345@g.us', 'group'), ('12346@g.us', 'group')]:
+                tokens = set_session_vars(platform='whatsapp', chat_id=chat, chat_type=kind,
+                                          user_id=chat if kind == 'dm' else '15551239999@s.whatsapp.net')
+                try:
+                    def run(args):
+                        return json.loads(execute('john_agenda', args, read_config=self.config.get,
+                                                  dispatch_native=dispatch_business_cron))
+                    for foreign in saved:
+                        self.assertFalse(run({'action': 'delete', 'id': foreign})['ok'])
+                    added = run({'action': 'add', 'message': 'Scoped event', 'event_at': now + 7200000})
+                    self.assertTrue(added['ok'], added)
+                    row = added['result']
+                    saved.append(row['id'])
+                    self.assertTrue(row['native_reminders']['enabled'], row)
+                    listed = run({'action': 'list'})['result']
+                    self.assertEqual([r['id'] for r in listed], [row['id']])
+                    jobs = json.loads(cronjob(action='list', include_disabled=True))['jobs']
+                    own = [j for j in jobs if j['name'].startswith(f"john.reminder.{row['id']}.")]
+                    self.assertEqual(len(own), 2)
+                    self.assertTrue(all(j['no_agent'] and j['deliver'] == 'whatsapp:' + chat for j in own))
+                    changed = run({'action': 'update', 'id': row['id'], 'changes': {'event_at': now + 14400000}})
+                    self.assertTrue(changed['result']['native_reminders']['enabled'])
+                    self.assertTrue(run({'action': 'delete', 'id': row['id']})['ok'])
+                    restored = run({'action': 'restore', 'id': row['id']})
+                    self.assertTrue(restored['result']['native_reminders']['enabled'])
+                finally:
+                    clear_session_vars(tokens)
+
+    def test_group_members_share_group_agenda_but_dm_cannot_read_it(self):
+        self.session.update(HERMES_SESSION_CHAT_TYPE='group', HERMES_SESSION_CHAT_ID='12345@g.us',
+                            HERMES_SESSION_USER_ID='15551239999@s.whatsapp.net')
+        added = self.run_tool('john_agenda', {'action': 'add', 'message': 'Shared meeting',
+                                            'event_at': 1900000000000})['result']
+        self.session['HERMES_SESSION_USER_ID'] = '15551238888@s.whatsapp.net'
+        self.assertEqual([r['id'] for r in self.run_tool('john_agenda', {'action': 'list'})['result']], [added['id']])
+        self.assertTrue(self.run_tool('john_agenda', {'action': 'update', 'id': added['id'],
+                                                   'changes': {'message': 'Updated together'}})['ok'])
+        self.session.update(HERMES_SESSION_CHAT_TYPE='dm', HERMES_SESSION_CHAT_ID='15551238888@s.whatsapp.net')
+        self.assertEqual(self.run_tool('john_agenda', {'action': 'list'})['result'], [])
+        self.assertFalse(self.run_tool('john_agenda', {'action': 'delete', 'id': added['id']})['ok'])

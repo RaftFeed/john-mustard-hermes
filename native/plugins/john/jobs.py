@@ -69,12 +69,12 @@ class TaskCron:
         return filename
 
     def sync_task(self, caller, task):
-        if not caller.owner:
-            return {'ok': True, 'enabled': False, 'reason': 'Tidak membuat pengiriman background dari grup.'}
         try:
             database = self.store.db.execute('PRAGMA database_list').fetchone()[2]
             with exclusive_lock(Path(database).with_suffix('.cron.lock')):
-                row = self.store.db.execute('SELECT * FROM todos WHERE id=?', (record_id(task['id']),)).fetchone()
+                clause, aliases = self.store._scope(caller)
+                row = self.store.db.execute(f'SELECT * FROM todos WHERE id=? AND {clause}',
+                                            (record_id(task['id']), *aliases)).fetchone()
                 if row is None:
                     raise LookupError('Tugas tidak ditemukan.')
                 return self._sync_task(caller, dict(row))
@@ -90,7 +90,7 @@ class TaskCron:
         try:
             ident = record_id(task['id'])
             if task['chat_id'] not in caller.aliases:
-                raise PermissionError('Tugas berada di luar scope owner.')
+                raise PermissionError('Tugas berada di luar scope chat.')
             jobs = self.call({'action': 'list', 'include_disabled': True}).get('jobs', [])
             jobs = [{**job, 'id': job.get('id') or job.get('job_id')} for job in jobs]
             key = f'john_native_task:{ident}'

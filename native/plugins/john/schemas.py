@@ -26,7 +26,7 @@ SCHEMAS = [
            ['list', 'save', 'delete'], {'id': ID, 'key': STRING, 'content': STRING}),
     schema('john_contacts', 'Owner-only private contact directory. This tool does not send messages.',
            ['list', 'save'], {'name': STRING, 'phone': STRING, 'role': STRING, 'notes': STRING, 'relationship': STRING}),
-    schema('john_agenda', 'Personal secretary agenda: list existing and new events/reminders in SQLite; owner DM '
+    schema('john_agenda', 'Personal secretary agenda: list existing and new events/reminders in SQLite; each DM/group '
            'can add/update and reconcile native cron delivery. Event: event_at is start time; default alert H-1 '
            'and at start. Reminder: remind_at only. Explicit ingetin lagi/remind again ALWAYS adds a separate '
            'reminder without moving the event, including when its alert is after event start; do not ask whether '

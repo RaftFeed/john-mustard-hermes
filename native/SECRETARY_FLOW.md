@@ -90,3 +90,19 @@ Use a clearly named disposable fixture and a future time:
 
 Deployments install the committed SOUL into both profiles before restart and
 restore the previous SOUL alongside code if health verification fails.
+
+
+## Multi-user scope
+
+Every admitted WhatsApp DM owns its tasks, agenda and reminders. Each group has
+a shared scope for all members, separate from DMs and other groups. Owner
+messages inside groups retain group scope. Model arguments cannot choose a chat,
+database, script or recipient. Existing transport admission allowlists remain.
+
+Agenda mutations and task deadlines reconcile no-agent native cron through an
+internal business capability. Restricted models do not receive generic cron or
+host tools. Delivery is pinned to the originating chat. The existing gateway
+ticker serves default/owner profiles; no parallel scheduler is introduced.
+Completing, deleting or rescheduling pauses old jobs, and generated scripts
+recheck scoped data before emitting. Saving and active scheduling remain
+separate outcomes. Old inactive reminders are not automatically replayed.

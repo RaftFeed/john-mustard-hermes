@@ -84,10 +84,10 @@ class JobsTests(unittest.TestCase):
         self.assertFalse(scheduler.sync_task(self.caller, task)['ok'])
         self.assertIn(task['id'], [row['id'] for row in self.store.tasks(self.caller)])
 
-    def test_group_task_cannot_create_outbound_jobs(self):
+    def test_group_cannot_schedule_another_chats_task(self):
         group = Caller('12345@g.us', ('12345@g.us',), False)
-        task = self.store.add_task(group, 'Group task', deadline=self.now + 1000)
-        self.assertFalse(self.scheduler.sync_task(group, task)['enabled'])
+        task = self.store.add_task(self.caller, 'Private task', deadline=self.now + 1000)
+        self.assertFalse(self.scheduler.sync_task(group, task)['ok'])
         self.assertEqual(self.calls, [])
 
     def test_newer_database_deadline_wins_over_stale_tool_result(self):
@@ -127,3 +127,20 @@ class JobsTests(unittest.TestCase):
                 self.assertEqual(len(listed['jobs']), 2)
             finally:
                 clear_session_vars(tokens)
+
+    def test_each_dm_and_group_schedules_only_its_own_deadline(self):
+        callers = [Caller('12345@g.us', ('12345@g.us',)),
+                   Caller('12346@g.us', ('12346@g.us',)),
+                   Caller('15551239999@s.whatsapp.net', ('15551239999@s.whatsapp.net',))]
+        for caller in callers:
+            task = self.store.add_task(caller, 'Scoped deadline', deadline=self.now + 7200000)
+            result = self.scheduler.sync_task(caller, task)
+            self.assertTrue(result['ok'], result)
+            self.assertTrue(result['enabled'])
+            own = [job for job in self.jobs if job['id'] in result['job_ids']]
+            self.assertEqual(len(own), 2)
+            self.assertTrue(all(job['deliver'] == 'whatsapp:' + caller.chat_id for job in own))
+            self.assertTrue(all(job['no_agent'] for job in own))
+            done = self.store.update_task(caller, task['id'], {'done': True})
+            self.assertFalse(self.scheduler.sync_task(caller, done)['enabled'])
+            self.assertTrue(all(not job['enabled'] for job in own))

@@ -387,3 +387,38 @@ jangan ikut mengomit atau mem-push perubahan live lain ke remote NousResearch.
 Verifikasi pemulihan: npm test lulus (303 tes Node, self-test modul, runner dan
 11 tes bridge); pemeriksaan ulang menunjukkan PID dan penghitung restart tetap
 sama, service running dan WhatsApp connected.
+
+
+## Multi-user secretary checkpoint — 2026-11-08 WIB
+
+Owner approved personal DM scope and a shared scope per group for todo, agenda
+and active reminders. `john_agenda` mutations and task deadline reconciliation
+now admit authenticated non-owner callers within their existing chat scope.
+Trusted business handlers call native cron internally; restricted models still
+have no generic cron or host tools. Delivery is derived from the authenticated
+origin, never model-supplied. Native cron remains the sole scheduler. Existing
+transport admission allowlists remain; this is not public signup/open DM access.
+
+Production had uncommitted sharing/identity exceptions absent from the checkout.
+Deployment used a reviewed narrow overlay to preserve unrelated logbook/finance
+work, remove shared-DM expansion only from task/agenda access, and install the
+repository's verified phone/LID identity resolution. No data migration/deletion
+or replay of old reminders was performed. Existing items may be reconciled in
+their own chat; an unchanged intentional cron pause is preserved. Future task
+and agenda mutations reconcile normally in each profile. Other pre-existing
+live logbook/finance policies are outside this change; repo policy is not proof
+of identical live behavior for those features.
+
+Default/owner profiles and the runtime code copy received the business overlay;
+SOUL gained the multi-user policy without replacing other live instructions.
+Private rollback copies are under runtime backups, prefix
+`multiuser-20261108T123840Z`. `john-native` restarted successfully; WhatsApp health
+reported connected with empty queue. Registry audit confirms John agenda/tasks
+available without cronjob_manage, terminal or file/code tools in group profile.
+
+Verification: npm test passed (303 Node tests, module self-tests, runner and 11
+bridge tests). Final full native source-overlay run passed 142 tests, including
+shared-group membership coverage. Live-overlay focused suite passed
+23 agenda/job tests, including two DMs/two groups, foreign-ID denial, reschedule,
+delete/restore, no-agent jobs and fixed origin delivery. No outbound WhatsApp
+probe was sent; actual reminder reception remains unverified in this session.

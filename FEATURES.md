@@ -28,8 +28,8 @@ the current sender's verified phone/LID aliases. It includes no unrelated notes
 or full contact directory. Owner messages in groups retain non-owner privilege.
 
 Native secretary flow uses `john_agenda` as the SQLite-backed personal event and
-reminder interface, with native cron owning delivery. Owner DM can add, update,
-complete, delete, restore and reconcile; event start and follow-up reminders stay
+reminder interface, with native cron owning delivery. Each admitted DM/group can add, update,
+complete, delete, restore and reconcile within its chat scope; event start and follow-up reminders stay
 distinct. Tasks support WIB date/done/assignee filters and scoped soft-delete
 restore. Vault supports allowed-cache ingestion and filename/summary text search.
 SOUL carries reply-target, clarification, mutation-verification and coding
@@ -163,3 +163,13 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - Background jobs cannot discover or execute direct messaging. New owner sessions exclude earlier automatically injected chat history while retaining stored/searchable sessions.
 - Runtime settings normalize prior engine selections to Hermes; unavailable bridge configuration fails explicitly. Dashboard has no Legacy selector.
 - Native tools remain owner-DM only. Verified server reports do not count as proof of personal-data mutations. Fast commands, model/key failover and SQLite ownership stay authoritative.
+
+
+## Multi-user secretary amendment — 2026-11-08
+
+Native `john_tasks` and `john_agenda` support every transport-admitted DM and
+shared group scope. Each chat can manage only its own tasks/events/reminders;
+background alerts are pinned to that chat. Restricted profiles use an internal
+no-agent business cron capability without exposing generic cron, host tools or
+owner data. Native cron remains the sole scheduler. Existing WhatsApp admission
+allowlists remain unchanged. See `native/SECRETARY_FLOW.md`.

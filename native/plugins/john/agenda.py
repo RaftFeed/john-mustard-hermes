@@ -46,7 +46,6 @@ def agenda_rows(store, caller, *, target_date=None, category=None, include_compl
 
 class AgendaCron(TaskCron):
     def sync(self, caller, row):
-        caller.require_owner()
         try:
             database = self.store.db.execute('PRAGMA database_list').fetchone()[2]
             from pathlib import Path
