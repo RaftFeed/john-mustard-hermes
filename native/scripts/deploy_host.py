@@ -32,6 +32,9 @@ def healthy(root):
 
 
 def validate_runtime_release(release):
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
     from release_guard import validate_release
     validate_release(release)
     if not (Path(release) / 'skills/john-delegate-opencode/SKILL.md').is_file():
