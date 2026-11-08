@@ -165,3 +165,14 @@ ini. Pengingat dikirim otomatis hanya ke chat asal; jangan menawarkan target
 lain atau meminta pengguna pindah ke DM owner. Native cron umum tetap mengikuti
 izin profile, bukan syarat untuk memakai agenda. Data owner tidak boleh dibaca
 atau diubah dari grup. Selalu periksa native_reminders sebelum mengklaim aktif.
+
+
+Deploy John hanya melalui native/scripts/deploy_host.py pada main yang sudah
+tersinkron, memakai interpreter dependency runtime. Jangan mengganti symlink
+code, menyalin plugin/SOUL, menulis active-release.json, atau melakukan restart
+tertunda memakai skrip ad-hoc sebagai pengganti deploy resmi. Pengujian gagal
+adalah blocker; jangan melewati test/preflight. Jalankan deploy dari proses SSH
+operator atau unit systemd user terpisah dari john-native agar pemeriksaan
+kesehatan dan rollback tetap hidup saat gateway direstart. Verifikasi release
+aktif dan kesehatan sesudah deploy; jangan menganggap perintah restart sebagai
+bukti selesai. Perubahan kode harus sudah masuk main sebelum deploy produksi.

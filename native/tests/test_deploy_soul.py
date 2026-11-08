@@ -15,7 +15,7 @@ if os.name != 'nt':
 
 @unittest.skipIf(os.name == 'nt', 'Native deployment uses Linux fcntl/systemd.')
 class DeploySoulTests(unittest.TestCase):
-    def exercise(self, fail):
+    def exercise(self, fail, smoke=False, recovered=False):
         with tempfile.TemporaryDirectory(prefix='john-deploy-test-') as directory:
             home = Path(directory)
             root = home / 'native'
@@ -28,7 +28,7 @@ class DeploySoulTests(unittest.TestCase):
             (release / 'native/host/john-native.service').write_text('new unit')
             scripts = release / 'native/scripts'
             scripts.mkdir()
-            for name in ('desktop_runtime.py', 'host_runtime.py', 'session_policy.py', 'model_latency.py'):
+            for name in ('desktop_runtime.py', 'host_runtime.py', 'session_policy.py', 'model_latency.py', 'release_guard.py'):
                 (scripts / name).write_text('# fixture launcher')
             launcher = root / 'launchers/desktop_runtime.py'
             launcher.parent.mkdir()
@@ -51,7 +51,13 @@ class DeploySoulTests(unittest.TestCase):
                 nonlocal failed
                 if '-c' in args:
                     test_interpreters.append(args[0])
-                if fail and not failed and args == ['systemctl', '--user', 'restart', 'john-native']:
+                    if smoke:
+                        raise RuntimeError('fixture upstream import failed')
+                if recovered and not failed and args == ['systemctl', '--user', 'restart', 'john-native']:
+                    failed = True
+                    (root / 'code').unlink()
+                    (root / 'code').symlink_to(previous, target_is_directory=True)
+                elif fail and not failed and args == ['systemctl', '--user', 'restart', 'john-native']:
                     failed = True
                     raise RuntimeError('fixture activation failed')
 
@@ -59,13 +65,14 @@ class DeploySoulTests(unittest.TestCase):
                     patch.object(deploy_host.subprocess, 'check_output', return_value='https://github.com/RaftFeed/john-mustard-hermes.git'), \
                     patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
                     patch.object(deploy_host, 'checked', side_effect=checked), \
-                    patch.object(deploy_host, 'healthy', return_value=True):
+                    patch.object(deploy_host, 'healthy', return_value=True), \
+                    patch.object(deploy_host.time, 'sleep'):
                 if fail:
-                    with self.assertRaisesRegex(RuntimeError, 'fixture activation failed'):
+                    with self.assertRaisesRegex(RuntimeError, 'fixture upstream import failed' if smoke else 'activation rejected' if recovered else 'fixture activation failed'):
                         deploy_host.deploy(repo, sha, root)
                 else:
                     deploy_host.deploy(repo, sha, root)
-            self.assertEqual(test_interpreters, [sys.executable])
+            self.assertEqual(test_interpreters, [sys.executable] if smoke else [sys.executable, sys.executable])
             self.assertEqual((root / 'code').resolve(), previous if fail else release)
             self.assertEqual(launcher.read_text(), 'old launcher' if fail else '# fixture launcher')
             self.assertEqual(unit.read_text(), 'old unit' if fail else 'new unit')
@@ -83,9 +90,30 @@ class DeploySoulTests(unittest.TestCase):
             release = Path(directory)
             scripts = release / 'native/scripts'
             scripts.mkdir(parents=True)
-            for name in ('host_runtime.py', 'session_policy.py', 'model_latency.py'):
+            for name in ('host_runtime.py', 'session_policy.py', 'model_latency.py', 'release_guard.py'):
                 (scripts / name).write_text('# fixture')
             with self.assertRaisesRegex(ValueError, 'missing desktop_runtime.py'):
                 deploy_host.validate_runtime_release(release)
             (scripts / 'desktop_runtime.py').write_text('# complete')
             deploy_host.validate_runtime_release(release)
+
+    def test_activation_requires_consecutive_healthy_checks(self):
+        with patch.object(deploy_host, 'healthy', side_effect=[True, False, True, True, True]) as health, \
+                patch.object(deploy_host.time, 'sleep'):
+            deploy_host.wait_healthy(Path('/fixture'))
+        self.assertEqual(health.call_count, 5)
+
+    def test_deployer_cannot_be_killed_with_gateway_cgroup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cgroup = Path(directory) / 'cgroup'
+            cgroup.write_text('0::/user.slice/user-1001.slice/user@1001.service/app.slice/john-native.service\n')
+            with self.assertRaisesRegex(RuntimeError, 'separate systemd'):
+                deploy_host.ensure_external_deploy(cgroup)
+            cgroup.write_text('0::/user.slice/app.slice/john-native-deploy.service\n')
+            deploy_host.ensure_external_deploy(cgroup)
+
+    def test_failed_upstream_import_leaves_running_release_untouched(self):
+        self.exercise(True, smoke=True)
+
+    def test_guard_recovery_cannot_be_mistaken_for_activation_success(self):
+        self.exercise(True, recovered=True)

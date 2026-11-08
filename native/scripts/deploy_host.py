@@ -32,15 +32,32 @@ def healthy(root):
 
 
 def validate_runtime_release(release):
-    """Reject incomplete releases before changing code, profiles or services."""
-    for name in ('desktop_runtime.py', 'host_runtime.py', 'session_policy.py', 'model_latency.py'):
-        path = Path(release) / 'native/scripts' / name
-        if not path.is_file():
-            raise ValueError('Incomplete native release: missing ' + name)
-        compile(path.read_text(encoding='utf-8'), str(path), 'exec')
+    from release_guard import validate_release
+    validate_release(release)
+
+
+def wait_healthy(root):
+    """A single lucky health response is not sufficient activation proof."""
+    deadline = time.monotonic() + 100
+    consecutive = 0
+    while consecutive < 3:
+        consecutive = consecutive + 1 if healthy(root) else 0
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Native gateway/WhatsApp health did not stabilize.')
+        if consecutive < 3:
+            time.sleep(2)
+
+
+def ensure_external_deploy(cgroup_file=Path('/proc/self/cgroup')):
+    """Do not let restarting John kill the deployer's health/rollback process."""
+    groups = cgroup_file.read_text()
+    if any(part == 'john-native.service' for line in groups.splitlines()
+           for part in line.split('/')):
+        raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not john-native.service.')
 
 
 def deploy(repo, sha, root):
+    ensure_external_deploy()
     repo, root = Path(repo).resolve(strict=True), Path(root).resolve(strict=True)
     if not re.fullmatch('[0-9a-f]{40}', sha):
         raise ValueError('Commit SHA must be explicit.')
@@ -68,6 +85,10 @@ def activate_release(repo, sha, root):
                'import hermes_bootstrap;sys.argv=["unittest","discover","-s","native/tests","-v"];'
                'runpy.run_module("unittest",run_name="__main__")')
     with (root / ('tests-' + sha + '.log')).open('w') as log:
+        smoke = ('import sys;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
+                 'import hermes_bootstrap;from agent.provider_media import GENERATED_SUBDIR,MEDIA_CACHE_MAX_AGE_HOURS;'
+                 'from gateway.platforms.base import BasePlatformAdapter')
+        checked([sys.executable, '-I', '-c', smoke], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=30)
         checked([sys.executable, '-I', '-c', command], cwd=release, env=env,
                 stdout=log, stderr=subprocess.STDOUT, timeout=180)
     current = root / 'code'
@@ -79,6 +100,8 @@ def activate_release(repo, sha, root):
     old_unit = unit.read_bytes() if unit.exists() else None
     launcher = root / 'launchers/desktop_runtime.py'
     old_launcher = launcher.read_bytes() if launcher.exists() else None
+    guard_launcher = root / 'launchers/release_guard.py'
+    old_guard = guard_launcher.read_bytes() if guard_launcher.exists() else None
     plugin_backups = []
     soul_backups = []
     try:
@@ -87,6 +110,10 @@ def activate_release(repo, sha, root):
         shutil.copyfile(release / 'native/scripts/desktop_runtime.py', temporary_launcher)
         temporary_launcher.chmod(0o600)
         temporary_launcher.replace(launcher)
+        temporary_guard = guard_launcher.with_suffix('.py.new')
+        shutil.copyfile(release / 'native/scripts/release_guard.py', temporary_guard)
+        temporary_guard.chmod(0o600)
+        temporary_guard.replace(guard_launcher)
         if current.is_dir() and not current.is_symlink():
             previous = root / ('pre-release-' + str(int(time.time())))
             current.rename(previous)
@@ -116,11 +143,9 @@ def activate_release(repo, sha, root):
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         checked(['systemctl', '--user', 'daemon-reload'])
         checked(['systemctl', '--user', 'restart', 'john-native'])
-        deadline = time.monotonic() + 100
-        while not healthy(root):
-            if time.monotonic() >= deadline:
-                raise RuntimeError('Native gateway/WhatsApp health did not pass.')
-            time.sleep(2)
+        wait_healthy(root)
+        if current.resolve() != release.resolve():
+            raise RuntimeError('Startup guard restored another release; activation rejected.')
     except Exception:
         subprocess.run(['systemctl', '--user', 'stop', 'john-native'], check=False)
         if previous:
@@ -145,6 +170,10 @@ def activate_release(repo, sha, root):
             launcher.unlink(missing_ok=True)
         else:
             launcher.write_bytes(old_launcher)
+        if old_guard is None:
+            guard_launcher.unlink(missing_ok=True)
+        else:
+            guard_launcher.write_bytes(old_guard)
         if old_unit is not None:
             unit.write_bytes(old_unit)
         else:
@@ -152,11 +181,15 @@ def activate_release(repo, sha, root):
         checked(['systemctl', '--user', 'daemon-reload'])
         if was_active and previous:
             checked(['systemctl', '--user', 'restart', 'john-native'])
+            wait_healthy(root)
         raise
     state = {'sha': sha, 'previous': str(previous) if previous else None, 'time': int(time.time())}
     pending = root / '.active-release.json'
     pending.write_text(json.dumps(state))
     pending.replace(root / 'active-release.json')
+    verified = root / '.last-healthy-release.json'
+    verified.write_text(json.dumps(state))
+    verified.replace(root / 'last-healthy-release.json')
     print(json.dumps({'deployed': sha, 'health': 'connected'}))
 
 

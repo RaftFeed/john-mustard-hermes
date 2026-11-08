@@ -480,3 +480,37 @@ and reported connected. Repeated checks retained the same PID with NRestarts=0.
 The VPS working checkout had one local SOUL edit requiring direct image execution;
 that policy is now retained in tracked source rather than left as a divergent
 runtime-only change. No secrets, databases or untracked skills were staged.
+
+
+## Follow-up outage prevention — 2026-11-08 WIB
+
+Work continues directly on main, fast-forwarded to the integrated source. The
+reason prior work used a branch was that the session started on that existing
+branch; the integration and deployment were subsequently pushed to main.
+
+Forensic chat/tool evidence shows the 20:25 and 20:39 incidents bypassed the
+native deployer: ad-hoc Python changed code/plugins/SOUL/active-release.json,
+then transient systemd units only restarted John. No health-check rollback
+controller ran. See native/MERGE_AUDIT.md for the verified timeline.
+
+New stable release_guard.py is installed alongside the desktop launcher and
+runs as systemd ExecStartPre. It restores an incomplete manual release switch
+to last-healthy-release.json, after validating fallback containment and files;
+rejected SOUL files are backed up before restoring code/plugin links/policy.
+Fallback metadata is updated only after three consecutive connected health
+checks. Official deploy also probes shared upstream media/platform imports
+before mutation and refuses to run within john-native.service's cgroup.
+SOUL requires the official main/dependency-runtime deployment flow; no ad-hoc
+copy/symlink/restart bypass. Database, vault, credentials and WA sessions are
+outside recovery. A complete but semantically broken manually edited release
+or arbitrary deletion remains outside static-file recovery; do not bypass the
+official test/health transaction.
+
+Verification: npm test passed; initial expanded native run passed 160 tests.
+Fixtures cover manual-switch recovery, invalid/escaping fallback rejection,
+consecutive health checks, failed activation rollback and deploy process scope.
+Additional upstream-import-failure coverage was added before final activation.
+
+Focused deploy regression suite subsequently passed all seven cases, including
+upstream-import failure and refusal to mark a guard-restored previous release as
+successful activation. Full deploy-time suite is rerun from the commit archive.

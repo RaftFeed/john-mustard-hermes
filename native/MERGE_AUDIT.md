@@ -48,3 +48,42 @@ then deployed through the corrected native deployer. Its deployment run passed
 observed. The remaining VPS-local direct-image SOUL instruction is preserved in
 source. This final prompt/document checkpoint does not change the deployed
 business code. Real outbound reply/reminder receipt still needs a user message.
+
+
+## Follow-up forensic audit and prevention
+
+Chat/tool records identify the exact bypass, not just a release mismatch:
+
+| WIB | Verified action | Consequence |
+| --- | --- | --- |
+| 20:25:30 | An ad-hoc terminal Python script archived workspace HEAD, switched code and overwrote plugin/SOUL links and active-release.json | No official preflight, test gate or rollback transaction |
+| 20:25:43 | A transient user unit scheduled only a gateway restart | Restart loaded a main release lacking the desktop launcher |
+| 20:39:00 | The same ad-hoc release-copy procedure ran for the next commit | The release-local repair disappeared again |
+| 20:39:17 | Another transient unit scheduled only a restart | Same missing-file failure recurred |
+
+The restart itself was detached correctly; the missing step was a deploy
+controller that verifies health and rolls back. This evidence supersedes any
+hypothesis that the two incidents used the official deployer. The first repair
+was insufficient because it patched only one release. Earlier missing media
+constants were a separate live upstream edit; official activation now probes
+those imports before changing the running release.
+
+Production now has two gates: official deploy preflight and an independent
+stable systemd ExecStartPre release guard. If a manual switch points at an
+incomplete release, the guard validates the separately recorded last healthy
+release, backs up rejected profile policies, restores code/plugin links and
+SOUL, then allows startup. It leaves business data and WhatsApp sessions alone.
+The fallback marker is written only after three consecutive healthy checks;
+ad-hoc active-release.json writes do not overwrite it. Missing or invalid
+fallbacks fail closed rather than guessing a release.
+
+The official deployer refuses to run inside john-native.service's cgroup so its
+health/rollback process survives restart. Run it from operator SSH or a separate
+systemd user service. John SOUL explicitly forbids ad-hoc symlink/plugin/metadata
+replacement and test bypass. All production changes must be integrated to main.
+
+Regression fixtures simulate the original incomplete manual switch, verify
+recovery of code and both profile policies, reject escaping/broken fallbacks,
+require sustained health, deny in-gateway deployment and retain the old release
+when upstream import smoke fails. This catches the observed failure modes; it
+does not promise immunity to arbitrary host-level deletion or unrelated outages.

@@ -35,6 +35,9 @@ def prepare(root, legacy, *, live=False):
     launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     shutil.copyfile(Path(__file__).with_name('desktop_runtime.py'), launcher)
     launcher.chmod(0o600)
+    guard = launcher.with_name('release_guard.py')
+    shutil.copyfile(Path(__file__).with_name('release_guard.py'), guard)
+    guard.chmod(0o600)
     home = root / 'home'
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
     (root / 'workspace').mkdir(mode=0o700, exist_ok=True)
