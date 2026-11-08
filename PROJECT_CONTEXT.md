@@ -367,3 +367,23 @@ dengan PATH Node 22 runtime lulus. Audit tool availability mengonfirmasi browser
 computer_use, code_execution dan image_gen tersedia. Tidak ada listener publik
 pada port debug 9222 saat diperiksa. Pemeriksaan ini bukan jaminan seluruh
 provider dan semua integrasi Hermes sudah aktif.
+
+## Pemulihan startup — 2026-11-08 WIB
+
+John native gagal startup sejak restart 14.49 WIB karena perubahan live pada
+upstream `agent/provider_media.py` menghapus `GENERATED_SUBDIR` dan
+`MEDIA_CACHE_MAX_AGE_HOURS`, sementara gateway dan plugin masih mengimpornya.
+Kedua konstanta dipulihkan persis dari HEAD upstream; perubahan cache-path dan
+plugin image yang sudah ada dipertahankan. Backup file sebelum perbaikan berada
+di direktori backup privat runtime, prefiks `startup-repair-20261108T114324Z`.
+
+Impor `gateway.platforms.base.BasePlatformAdapter` berhasil setelah pemulihan.
+Service `john-native` direstart dan health WhatsApp kembali `connected` dengan
+antrean kosong. Ini membuktikan startup/transport; delivery balasan percakapan
+belum diuji dengan pesan nyata. Perbaikan merupakan pemulihan baris upstream
+HEAD, sehingga tidak ada diff task-owned untuk dikomit pada checkout upstream;
+jangan ikut mengomit atau mem-push perubahan live lain ke remote NousResearch.
+
+Verifikasi pemulihan: npm test lulus (303 tes Node, self-test modul, runner dan
+11 tes bridge); pemeriksaan ulang menunjukkan PID dan penghitung restart tetap
+sama, service running dan WhatsApp connected.
