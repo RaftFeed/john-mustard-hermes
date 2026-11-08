@@ -556,3 +556,13 @@ updated entrypoint; npm test passed and all 162 native tests passed in a staged
 source overlay. Deployment tests verify installation and rollback of the owner
 worker skill and preflight refusal when it is missing. The installed worker
 procedure will be read through the native skill loader after activation.
+
+
+Activation verified: `6283af2` was committed/pushed on main and installed via the
+official external deployer; the commit-archive run passed all 162 native tests.
+Native owner skill_view loaded v1.1.0 and its native-deployment reference from
+the managed skill path. The loader emitted an outside-trusted-directory warning
+for the owner profile path but returned the content; no trust/approval setting
+was changed to suppress it. WhatsApp connected and NRestarts remained 0 during
+checks. This verifies policy installation and external worker connectivity;
+an actual future WhatsApp-triggered worker deployment was not exercised.
