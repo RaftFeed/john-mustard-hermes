@@ -471,3 +471,12 @@ Verification: npm test passed; merged native suite passed 155 tests; focused
 launcher/preflight/rollback tests passed after the dependency-interpreter change.
 Identity compatibility coverage now uses bidirectional transport fixtures and
 asserts unverified pairs are denied. No real user/group message was sent.
+
+
+Integration activation: merge `d08d0c0` was pushed to both main and the integration
+branch, then deployed as a complete commit-addressed release using the corrected
+deployer and dependency interpreter. Deployment reran all 155 native tests (pass)
+and reported connected. Repeated checks retained the same PID with NRestarts=0.
+The VPS working checkout had one local SOUL edit requiring direct image execution;
+that policy is now retained in tracked source rather than left as a divergent
+runtime-only change. No secrets, databases or untracked skills were staged.

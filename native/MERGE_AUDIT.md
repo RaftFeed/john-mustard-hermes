@@ -40,3 +40,11 @@ Merge the integrated history forward; do not cherry-pick only group features
 onto the older runtime branch. A future release must pass the runtime preflight
 and tests before the code symlink changes. Existing database, vault, WhatsApp
 session, provider routes and admission allowlists remain outside code rollback.
+
+
+Activation: integrated merge `d08d0c0` was pushed to main and the task branch,
+then deployed through the corrected native deployer. Its deployment run passed
+155 native tests and WhatsApp health connected with no subsequent auto-restarts
+observed. The remaining VPS-local direct-image SOUL instruction is preserved in
+source. This final prompt/document checkpoint does not change the deployed
+business code. Real outbound reply/reminder receipt still needs a user message.
