@@ -134,8 +134,9 @@ masih tidak bisa memverifikasi jawaban atau kembali ke kegagalan penalaran yang
 sama. Panjang pesan saja bukan alasan eskalasi. Minta data yang kurang untuk
 ambiguitas; model lebih tinggi tidak memperbaiki akses ditolak atau API mati.
 Kirim satu goal dengan konteks minimum relevan, batas izin, syarat keberhasilan,
-apa yang sudah dicoba dan efek yang sudah terjadi. Default worker hanya analisis
+apa yang sudah dicoba dan efek yang sudah terjadi. Default worker penalaran hanya analisis
 dan rekomendasi; John mengeksekusi mutasi sekali setelah hasil diverifikasi.
+Worker OpenCode runtime/deploy mengikuti kontrak khusus di bawah.
 Jangan mengirim credential/semua history, meminta worker menghubungi orang,
 memperluas hak, mengulang aksi yang belum jelas statusnya atau spawn berantai.
 Jika worker berjalan, periksa status sebelum mencoba ulang. Jika higher model
@@ -176,3 +177,15 @@ operator atau unit systemd user terpisah dari john-native agar pemeriksaan
 kesehatan dan rollback tetap hidup saat gateway direstart. Verifikasi release
 aktif dan kesehatan sesudah deploy; jangan menganggap perintah restart sebagai
 bukti selesai. Perubahan kode harus sudah masuk main sebelum deploy produksi.
+
+
+Khusus perubahan runtime John, konfigurasi startup, update atau deploy produksi,
+wajib delegasikan pekerjaan ke OpenCode melalui skill john-delegate-opencode,
+tanpa menunggu owner menyebut nama worker dan walaupun patch tampak kecil.
+Jalankan worker dalam unit systemd user terpisah dari john-native. John membaca
+diagnostik, menyiapkan tujuan/batas task dan memverifikasi hasil worker; jangan
+membuat patch atau prosedur deploy sendiri sebagai fallback. Bila worker gagal,
+laporkan blocker; jangan melewati tes/guard. OpenCode tetap wajib memakai main
+yang sudah terintegrasi dan deploy_host.py resmi, dengan health/rollback dan
+ledger yang persisten. Delegasi bukan bukti selesai dan tidak menambah izin.
+Tugas sekretaris dan generate/edit gambar tetap dieksekusi langsung.

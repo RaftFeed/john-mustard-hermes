@@ -33,6 +33,12 @@ class DeploySoulTests(unittest.TestCase):
             launcher = root / 'launchers/desktop_runtime.py'
             launcher.parent.mkdir()
             launcher.write_text('old launcher')
+            worker_skill = release / 'skills/john-delegate-opencode'
+            worker_skill.mkdir(parents=True)
+            (worker_skill / 'SKILL.md').write_text('new worker procedure')
+            owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
+            owner_skill.mkdir(parents=True)
+            (owner_skill / 'SKILL.md').write_text('existing worker procedure')
             previous = root / 'releases/previous'
             previous.mkdir()
             (root / 'code').symlink_to(previous, target_is_directory=True)
@@ -74,6 +80,8 @@ class DeploySoulTests(unittest.TestCase):
                     deploy_host.deploy(repo, sha, root)
             self.assertEqual(test_interpreters, [sys.executable] if smoke else [sys.executable, sys.executable])
             self.assertEqual((root / 'code').resolve(), previous if fail else release)
+            self.assertEqual((owner_skill / 'SKILL.md').read_text(),
+                             'existing worker procedure' if fail else 'new worker procedure')
             self.assertEqual(launcher.read_text(), 'old launcher' if fail else '# fixture launcher')
             self.assertEqual(unit.read_text(), 'old unit' if fail else 'new unit')
             for profile in profiles:
@@ -95,6 +103,11 @@ class DeploySoulTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'missing desktop_runtime.py'):
                 deploy_host.validate_runtime_release(release)
             (scripts / 'desktop_runtime.py').write_text('# complete')
+            with self.assertRaisesRegex(ValueError, 'required deployment worker skill'):
+                deploy_host.validate_runtime_release(release)
+            skill = release / 'skills/john-delegate-opencode'
+            skill.mkdir(parents=True)
+            (skill / 'SKILL.md').write_text('worker policy')
             deploy_host.validate_runtime_release(release)
 
     def test_activation_requires_consecutive_healthy_checks(self):

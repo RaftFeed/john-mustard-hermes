@@ -1,11 +1,28 @@
 ---
 name: john-delegate-opencode
-description: Delegasi coding saat owner WA meminta worker OpenCode.
+description: Delegasi coding owner dan worker wajib untuk perubahan runtime/deploy produksi John.
 metadata:
-  version: 1.0.2
+  version: 1.1.0
 ---
 
 # Delegasi John ke OpenCode
+
+## Runtime native produksi — berlaku lebih dahulu
+
+John produksi berjalan langsung pada host, bukan sandbox hybrid. Untuk perubahan
+runtime John, konfigurasi startup, update dan deployment produksi yang diminta
+owner DM, gunakan worker OpenCode meskipun patch tampak kecil. Owner tidak perlu
+menyebut nama worker. John membaca diagnostik dan memeriksa hasil; jangan menulis
+patch/deploy ad-hoc sendiri jika worker gagal atau belum selesai.
+
+Baca [native-deployment.md](references/native-deployment.md) sebelum tugas tersebut.
+Worker wajib berjalan dalam unit systemd user terpisah dari john-native, memakai
+`.local/bin/opencode` yang mendukung `run --pure` dan konfigurasi 9Router yang
+sudah ada. Jangan memakai executable berbeda hanya karena namanya sama.
+
+Bagian hybrid/operator di bawah hanya berlaku pada instalasi hybrid lama. Pada
+host native jangan mencari manageRemoteServer atau menganggap terminal berada
+di sandbox. Batas owner DM dan scope izin deployment tetap berlaku.
 
 ## Jalur WA John: lakukan ini dahulu
 
@@ -165,8 +182,9 @@ berlaku bila owner memang meminta perubahan.
   proses hanya terikat turn. Jangan buat cron/background job tanpa permintaan.
 - Commit/push branch task tidak berarti merge atau deploy. Gunakan jalur CI/CD
   repo untuk commit terpilih setelah integrasi/deploy memang diizinkan owner.
-  Jangan restart bot langsung dari worker atau memanggil self-update yang masih
-  dinonaktifkan; jangan mengaktifkan flag untuk melewati larangan migrasi.
+  Worker native yang sudah diizinkan deploy mengikuti references/native-deployment.md
+  dan deploy resmi dalam unit terpisah; jangan menggantinya dengan restart langsung
+  atau mengaktifkan flag untuk melewati larangan migrasi.
 - Laporan ringkas bahasa Indonesia ke percakapan asal: perubahan dan file,
   base/hasil SHA, link commit GitHub, perintah/hasil tes dan jumlah bila tersedia,
   status push, review, deploy, health, serta pekerjaan yang belum selesai.

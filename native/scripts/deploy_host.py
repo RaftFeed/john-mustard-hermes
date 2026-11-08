@@ -34,6 +34,8 @@ def healthy(root):
 def validate_runtime_release(release):
     from release_guard import validate_release
     validate_release(release)
+    if not (Path(release) / 'skills/john-delegate-opencode/SKILL.md').is_file():
+        raise ValueError('Release missing the required deployment worker skill.')
 
 
 def wait_healthy(root):
@@ -68,6 +70,19 @@ def deploy(repo, sha, root):
     with (root / '.deploy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return activate_release(repo, sha, root)
+
+
+def install_managed_link(path, target, root, label, backups):
+    original = ('link', path.readlink()) if path.is_symlink() else ('directory', None) if path.exists() else ('absent', None)
+    backups.append((path, original, None))
+    if path.is_dir() and not path.is_symlink():
+        backup = root / ('before-' + label + '-' + str(time.time_ns()))
+        path.rename(backup)
+        backups[-1] = (path, original, backup)
+    if path.is_symlink():
+        path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(target, target_is_directory=True)
 
 
 def activate_release(repo, sha, root):
@@ -131,15 +146,10 @@ def activate_release(repo, sha, root):
                 if not target.is_dir():
                     continue  # rolling back to a release before the optional engine
                 plugin = home / 'plugins' / name
-                original = ('link', plugin.readlink()) if plugin.is_symlink() else ('directory', None) if plugin.exists() else ('absent', None)
-                plugin_backups.append((plugin, original, None))
-                if plugin.is_dir() and not plugin.is_symlink():
-                    backup = root / ('plugin-before-' + label + '-' + name + '-' + str(int(time.time())))
-                    plugin.rename(backup)
-                    plugin_backups[-1] = (plugin, original, backup)
-                if plugin.is_symlink():
-                    plugin.unlink()
-                plugin.symlink_to(target, target_is_directory=True)
+                install_managed_link(plugin, target, root, label + '-' + name, plugin_backups)
+        owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
+        skill_source = current / 'skills/john-delegate-opencode'
+        install_managed_link(owner_skill, skill_source, root, 'owner-deploy-skill', plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         checked(['systemctl', '--user', 'daemon-reload'])
         checked(['systemctl', '--user', 'restart', 'john-native'])

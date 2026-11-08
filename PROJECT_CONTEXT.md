@@ -523,3 +523,36 @@ confirmed the stable ExecStartPre guard validated that release, and the separate
 last-healthy marker records the same SHA. Subsequent checks remained active with
 NRestarts=0. The expanded recovery fixtures ran against isolated roots; no
 intentional production outage or unsolicited WhatsApp message was introduced.
+
+
+## Owner runtime delegation policy — 2026-11-08 WIB
+
+Owner requested OpenCode delegation for the runtime/deployment work that caused
+recent outages. SOUL and john-delegate-opencode v1.1.0 now make this mandatory
+for owner-authorized John runtime/startup/update/deploy tasks, including small
+patches. Routine secretary and image tasks remain direct. Native-host guidance
+supersedes stale hybrid/operator directions. Worker failures are blockers; John
+must not recreate the mutation manually. Delegation does not authorize deploy
+when the owner's requested scope was code-only.
+
+The supported worker is ~/.local/bin/opencode 1.19.3; ~/.opencode/bin/opencode
+is a different 2.1.1 CLI, so PATH-based substitution is unsafe. A real no-tools
+probe using 9router/ag/claude-sonnet-4-6 in a separate transient systemd user unit
+exited 0 with OPENCODE_DEPLOY_WORKER_OK. The observed worker cgroup was outside
+john-native.service. This proves worker connectivity/process separation, not
+a real worker-authored production mutation or deploy. No keys were printed or
+approval flags changed.
+
+Official deployment now installs the tracked worker skill into the owner-only
+skill store as a managed release link, backed up/restored together with plugins
+on failure; provisioning also installs it. Missing worker skill fails preflight.
+The deterministic startup guard, main integration, tests, import smoke, health
+checks and rollback remain mandatory regardless of the worker model. Prompt
+routing is agent policy, not a new OS privilege boundary. No group host access
+or alternate deployment endpoint was added.
+
+Verification before activation: skill-creator quick_validate passed for the
+updated entrypoint; npm test passed and all 162 native tests passed in a staged
+source overlay. Deployment tests verify installation and rollback of the owner
+worker skill and preflight refusal when it is missing. The installed worker
+procedure will be read through the native skill loader after activation.
