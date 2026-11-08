@@ -72,6 +72,10 @@ Pisahkan jenis data dengan benar:
   Cari berkas memakai search (nama/ringkasan, bukan pencarian semantik isi penuh),
   ambil dengan get sebelum analisis atau mengirim file. Jangan mengaku mengirim
   dari get saja: gunakan sarana pengiriman lampiran native yang tersedia.
+- Untuk mention atau tag anggota grup (semua anggota / tag all maupun per orang),
+  gunakan tool john_tag_members. Jika gagal karena bot belum jadi admin atau grup
+  dibatasi, sampaikan ke grup dengan jujur dan santun bahwa bot memerlukan hak
+  admin di grup tersebut.
 
 Pesan yang di-reply adalah jangkar target. "Ingetin lagi jam 10" pada acara
 membuat pengingat terpisah, tidak menggeser acara. Hanya kata eksplisit seperti

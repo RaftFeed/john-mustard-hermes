@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import urllib.error
+import urllib.request
 import uuid
 
 from .identity import resolve_caller, resolve_owner_cron_reader
@@ -62,7 +64,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         finally:
             store.close()
         return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
-    except (ValueError, LookupError, PermissionError, TypeError) as error:
+    except (ValueError, LookupError, PermissionError, TypeError, RuntimeError) as error:
         return json.dumps({'ok': False, 'error_type': type(error).__name__, 'error': str(error)}, ensure_ascii=False)
     except sqlite3.Error:
         return json.dumps({'ok': False, 'error_type': 'StorageError',
@@ -221,7 +223,138 @@ def dispatch(store, caller, name, args, read_config, read_session):
                 'automatic_photos': store.get_setting('logbook_enabled') == '1',
                 'sync_pending': store.get_setting('logbook_dirty') == '1',
                 'sync_error': store.get_setting('logbook_sync_error', '')}
+    if name == 'john_tag_members':
+        return dispatch_tag_members(caller, action, args, read_config)
     raise ValueError('Tool John tidak dikenal.')
+
+
+def dispatch_tag_members(caller, action, args, read_config):
+    if not caller.chat_id.endswith('@g.us'):
+        raise ValueError('Fitur tag member hanya dapat digunakan di dalam grup WhatsApp.')
+
+    bridge_url = (read_config('JOHN_WHATSAPP_BRIDGE_URL', '') or
+                  f"http://127.0.0.1:{read_config('HERMES_WHATSAPP_BRIDGE_PORT', '3010')}").rstrip('/')
+
+    # 1. Fetch group metadata & participants
+    req = urllib.request.Request(f"{bridge_url}/chat/{caller.chat_id}")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            chat_info = json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as err:
+        body = err.read().decode('utf-8', errors='ignore') if err.fp else ''
+        if err.code in (401, 403) or 'admin' in body.lower() or 'forbidden' in body.lower():
+            raise PermissionError('Gagal mengakses anggota grup: bot memerlukan akses admin di grup ini untuk melihat anggota.')
+        raise RuntimeError(f"Gagal menghubungi WhatsApp bridge ({err.code}): {body or err.reason}")
+    except Exception as err:
+        raise RuntimeError(f"Gagal menghubungi WhatsApp bridge: {err}")
+
+    raw_participants = chat_info.get('participants', [])
+    members = chat_info.get('members', [])
+    announce_only = bool(chat_info.get('announce', False))
+    is_bot_admin = bool(chat_info.get('isBotAdmin', False))
+    bot_id = chat_info.get('botId', '')
+
+    if announce_only and not is_bot_admin:
+        raise PermissionError('Gagal melakukan tag: grup ini diatur hanya admin yang dapat mengirim pesan, dan bot belum menjadi admin.')
+
+    participant_jids = []
+    if members:
+        participant_jids = [m['id'] for m in members if isinstance(m, dict) and m.get('id')]
+    elif raw_participants:
+        participant_jids = [p if isinstance(p, str) else p.get('id') for p in raw_participants if p]
+
+    if not participant_jids:
+        raise PermissionError('Gagal mengambil daftar anggota grup. Kemungkinan bot memerlukan akses admin untuk melihat anggota grup ini.')
+
+    if action == 'list':
+        return {
+            'chat_id': caller.chat_id,
+            'group_name': chat_info.get('name', ''),
+            'total_members': len(participant_jids),
+            'is_bot_admin': is_bot_admin,
+            'announce_only': announce_only,
+            'members': members if members else [{'id': p} for p in participant_jids]
+        }
+
+    target_jids = []
+    if action == 'all':
+        target_jids = [jid for jid in participant_jids if jid and jid != bot_id]
+        if not target_jids:
+            target_jids = list(participant_jids)
+        if not target_jids:
+            raise ValueError('Tidak ada anggota grup yang dapat di-tag.')
+
+    elif action == 'members':
+        targets = args.get('targets') or []
+        if not targets:
+            raise ValueError('Tentukan target anggota yang ingin di-tag (nama, nomor telepon, atau ID).')
+
+        matched = []
+        for t in targets:
+            t_str = str(t).strip().lower()
+            t_digits = re.sub(r'\D', '', t_str)
+            found = False
+            for m in members:
+                m_id = str(m.get('id', '')).lower()
+                m_phone = str(m.get('phoneNumber', ''))
+                m_user = str(m.get('username', '')).lower()
+                if (t_str and (t_str == m_id or t_str in m_user)) or (t_digits and (t_digits in m_phone or t_digits in m_id)):
+                    if m['id'] not in matched:
+                        matched.append(m['id'])
+                    found = True
+            if not found:
+                for jid in participant_jids:
+                    jid_lower = jid.lower()
+                    if (t_str and t_str in jid_lower) or (t_digits and t_digits in jid_lower):
+                        if jid not in matched:
+                            matched.append(jid)
+                        found = True
+            if not found and t_digits and len(t_digits) >= 6:
+                formatted_jid = f"{t_digits}@s.whatsapp.net"
+                if formatted_jid not in matched:
+                    matched.append(formatted_jid)
+        if not matched:
+            raise ValueError(f"Tidak dapat menemukan anggota yang sesuai dengan target: {targets}")
+        target_jids = matched
+
+    user_msg = (args.get('message') or '').strip()
+    tag_tokens = ' '.join(f"@{jid.split('@')[0]}" for jid in target_jids)
+    if user_msg:
+        full_message = f"{user_msg}\n\n{tag_tokens}"
+    else:
+        full_message = tag_tokens if tag_tokens else "Halo semuanya! 👋"
+
+    send_payload = {
+        'chatId': caller.chat_id,
+        'message': full_message,
+        'mentions': target_jids
+    }
+    send_req = urllib.request.Request(
+        f"{bridge_url}/send",
+        data=json.dumps(send_payload).encode('utf-8'),
+        headers={'Content-Type': 'application/json'}
+    )
+    try:
+        with urllib.request.urlopen(send_req, timeout=30) as send_resp:
+            resp_data = json.loads(send_resp.read().decode('utf-8'))
+            if not resp_data.get('success'):
+                raise RuntimeError(resp_data.get('error', 'Gagal mengirim pesan tag.'))
+    except urllib.error.HTTPError as err:
+        body = err.read().decode('utf-8', errors='ignore') if err.fp else ''
+        if err.code in (401, 403) or 'admin' in body.lower() or 'forbidden' in body.lower():
+            raise PermissionError('Gagal mengirim tag: bot memerlukan akses admin untuk mengirim pesan atau me-mention anggota di grup ini.')
+        raise RuntimeError(f"Gagal mengirim pesan tag ({err.code}): {body or err.reason}")
+    except Exception as err:
+        raise RuntimeError(f"Gagal mengirim pesan tag ke grup: {err}")
+
+    return {
+        'success': True,
+        'action': action,
+        'group_name': chat_info.get('name', ''),
+        'tagged_count': len(target_jids),
+        'tagged_members': target_jids,
+        'message_sent': user_msg or full_message
+    }
 
 
 def register_tools(ctx):
