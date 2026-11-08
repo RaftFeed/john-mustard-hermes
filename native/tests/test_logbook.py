@@ -64,10 +64,29 @@ class LogbookTests(unittest.TestCase):
                       {'mulai': '19:00', 'selesai': '18:00'}, {'invented_field': 'no'}]:
             with self.assertRaises(ValueError):
                 self.logbook.update(self.caller, row['id'], patch)
-        updated = self.logbook.update(self.caller, row['id'], {'tanggal': '30/10/2026', 'mulai': '18:00', 'selesai': '19:00'})
+        updated = self.logbook.update(self.caller, row['id'], {'tanggal': '30/10/2026', 'mulai': '18:00', 'selesai': '19:00',
+                                                               'kategori': 'Makanan & Minuman', 'nominal': '25000'})
         self.assertEqual(updated['revision'], 2)
+        self.assertEqual(updated['kategori'], 'Makanan & Minuman')
+        self.assertEqual(updated['nominal'], '25000')
         self.assertNotIn('tanggal', updated['missing'])
         self.assertIn('lokasi', updated['missing'])
+
+    def test_record_creates_manual_entry_with_category(self):
+        entry = self.logbook.record(self.caller, {
+            'tanggal': '2026-11-09',
+            'mulai': '12:00:00',
+            'tipe': 'pengeluaran',
+            'keterangan': 'Ayam geprek',
+            'kategori': 'Makanan & Minuman',
+            'nominal': '15000',
+            'berita': 'Nominal: Rp 15,000 | Ref: chat'
+        })
+        self.assertIsNotNone(entry['id'])
+        self.assertEqual(entry['kategori'], 'Makanan & Minuman')
+        self.assertEqual(entry['nominal'], '15000')
+        self.assertEqual(entry['tipe'], 'pengeluaran')
+        self.assertIn('manual', entry['source'])
 
     def test_export_has_exact_columns_original_evidence_and_formula_escaping(self):
         row = self.logbook.draft(self.caller, self.photo, 'first')
