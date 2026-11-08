@@ -605,3 +605,13 @@ record-ID maps are not guessed. A copied-data handler probe on VPS completed
 combined todo/acara rendering in 7.77 ms (server compute only, no WA delivery or
 provider call). npm test completed successfully. Manifest declares the new
 post_gateway_admission hook; deployment reruns the expanded native suite.
+
+
+Activation verified: `3da8113` was pushed to main and deployed through the
+official controller. Its commit-archive run passed 171 native tests; WhatsApp
+health reported connected with NRestarts=0. Native plugin discovery confirmed
+post_gateway_admission registered, and a real owner-profile hook invocation
+handled combined todo/acara rendering in 51.16 ms without agent/provider calls.
+This was an internal hook invocation with no outbound WhatsApp message, so it
+measures server handling rather than end-to-end delivery latency. Live snapshots
+are scoped and bounded; no private list contents were logged in this checkpoint.
