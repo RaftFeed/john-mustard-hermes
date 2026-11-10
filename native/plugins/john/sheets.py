@@ -120,6 +120,28 @@ class GoogleClient:
             raise ValueError('Google tidak mengembalikan ID folder.')
         return ident
 
+    def share_reader(self, ident, email):
+        email = validate_email(email)
+        if not ID_PATTERN.fullmatch(ident or ''):
+            raise ValueError('ID folder tidak valid.')
+        base = f'https://www.googleapis.com/drive/v3/files/{ident}/permissions'
+        params = {'fields': 'nextPageToken,permissions(id,type,role,emailAddress)', 'pageSize': '100'}
+        while True:
+            result = self.request('GET', base + '?' + urllib.parse.urlencode(params), headers=self.headers())
+            for permission in result.get('permissions', []):
+                if permission.get('type') == 'user' and permission.get('emailAddress', '').casefold() == email.casefold():
+                    if permission.get('role') in {'reader', 'writer', 'owner'}:
+                        return permission
+            if not result.get('nextPageToken'):
+                break
+            params['pageToken'] = result['nextPageToken']
+        permission = self.request('POST', base + '?fields=id,type,role,emailAddress',
+                                  {'type': 'user', 'role': 'reader', 'emailAddress': email}, self.headers())
+        if (not permission.get('id') or permission.get('role') != 'reader' or
+                permission.get('emailAddress', '').casefold() != email.casefold()):
+            raise ValueError('Akses email belum terverifikasi.')
+        return permission
+
     def ensure_parent(self, ident, folder):
         if not ID_PATTERN.fullmatch(ident or '') or not ID_PATTERN.fullmatch(folder or ''):
             raise ValueError('ID file atau folder tidak valid.')
@@ -299,6 +321,24 @@ def extract_nominal(entry):
     return str(ket)
 
 
+def validate_email(email):
+    if not isinstance(email, str) or len(email) > 254 or not re.fullmatch(
+            r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?\.[a-zA-Z]{2,63}", email):
+        raise ValueError('Alamat email tidak valid.')
+    return email
+
+
+def finance_target_folder(caller, client, book, folder_id, owner_folder_id=''):
+    scope = (book or {}).get('name', '')
+    scope = scope.removeprefix('Keuangan - ') if scope.startswith('Keuangan - ') else caller.chat_id
+    if scope.endswith('@g.us'):
+        return folder_id
+    if caller.owner and scope == caller.chat_id and owner_folder_id:
+        return owner_folder_id
+    safe_scope = re.sub(r'[^a-zA-Z0-9_-]', '_', scope)
+    return client.ensure_subfolder(folder_id, f"Keuangan - {safe_scope}")
+
+
 def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, owner_folder_id='', relocate=False):
     if not folder_id:
         raise ValueError('Folder Google Drive belum dikonfigurasi.')
@@ -312,12 +352,7 @@ def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None
     spreadsheet_key = f"fin_{safe_chat}_{now_year}"
     target_folder_id = folder_id
     spreadsheet_id = (book or {}).get('spreadsheet_id', '')
-    # DM books get their own folder; existing group books stay at the finance root.
-    if not scope.endswith('@g.us'):
-        if caller.owner and scope == caller.chat_id and owner_folder_id:
-            target_folder_id = owner_folder_id
-        else:
-            target_folder_id = client.ensure_subfolder(folder_id, f"Keuangan - {safe_chat}")
+    target_folder_id = finance_target_folder(caller, client, book, folder_id, owner_folder_id)
     if spreadsheet_id and relocate:
         client.ensure_parent(spreadsheet_id, target_folder_id)
 

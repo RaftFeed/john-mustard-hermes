@@ -56,9 +56,12 @@ SCHEMAS = [
                         'description': 'List of names, phone numbers, or JIDs to tag (for action=members).'}}),
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
            'Draft evidence before analysis. Fill date/time/location/type/category only from explicit user data; '
-           'leave unknown fields empty. Update the existing draft ID instead of creating another.',
-           ['status', 'books', 'new', 'use', 'list', 'draft', 'update', 'record', 'add', 'enable', 'disable', 'export', 'sync'],
-           {'id': ID, 'name': STRING, 'path': STRING,
+           'leave unknown fields empty. Update the existing draft ID instead of creating another. '
+           'Use link to return the active spreadsheet URL without making it public. '
+           'Use share only when the current DM user explicitly requests email access and supplies that email; '
+           'grants read access to their own finance folder and its files, never another user or group folder.',
+           ['status', 'books', 'new', 'use', 'list', 'draft', 'update', 'record', 'add', 'enable', 'disable', 'export', 'sync', 'link', 'share'],
+           {'id': ID, 'name': STRING, 'path': STRING, 'email': STRING,
             'changes': {'type': 'object', 'properties': {key: STRING for key in
                         ['tanggal', 'mulai', 'selesai', 'keterangan', 'tipe', 'lokasi', 'berita', 'kategori', 'nominal']},
                         'additionalProperties': False}}),

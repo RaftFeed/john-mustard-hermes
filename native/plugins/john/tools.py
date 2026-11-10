@@ -198,6 +198,32 @@ def dispatch(store, caller, name, args, read_config, read_session):
             root = Path(root)
             root.mkdir(parents=True, mode=0o700, exist_ok=True)
             return logbook.export(caller, root / (uuid.uuid4().hex + '.tar.gz'))
+        if action in {'link', 'share'}:
+            book = logbook.active(caller)
+            ident = book.get('spreadsheet_id')
+            if not ident:
+                return {'available': False, 'reason': 'Spreadsheet belum disinkronkan. Jalankan sync dulu.'}
+            url = f'https://docs.google.com/spreadsheets/d/{ident}/edit'
+            if action == 'link':
+                return {'available': True, 'url': url, 'sharing_unchanged': True}
+            # Sharing is only for the authenticated DM's own finance folder.
+            if caller.chat_id.endswith('@g.us') or 'keuangan' not in book['name'].lower():
+                raise PermissionError('Akses email hanya untuk folder keuangan pribadi melalui DM.')
+            if book['name'].startswith('Keuangan - ') and book['name'].removeprefix('Keuangan - ') not in {caller.chat_id, *caller.aliases}:
+                raise PermissionError('Hanya boleh membagikan folder keuangan milik sendiri.')
+            from .sheets import GoogleClient, finance_target_folder, validate_email
+            email = validate_email(args.get('email'))
+            credentials = read_config('LOGBOOK_GOOGLE_CREDENTIALS', '')
+            folder = read_config('FINANCE_FOLDER_ID', '')
+            if not credentials or not folder:
+                raise ValueError('Folder keuangan Google belum dikonfigurasi.')
+            client = GoogleClient(json.loads(Path(credentials).read_text(encoding='utf-8')))
+            target = finance_target_folder(caller, client, book, folder,
+                                           read_config('FINANCE_OWNER_FOLDER_ID', '') or '')
+            client.ensure_parent(ident, target)
+            permission = client.share_reader(target, email)
+            return {'shared': True, 'email': email, 'role': permission['role'],
+                    'url': url, 'folder_url': f'https://drive.google.com/drive/folders/{target}'}
         if action == 'sync':
             from .sheets import GoogleClient, sync_logbooks, sync_user_finance
             credentials = read_config('LOGBOOK_GOOGLE_CREDENTIALS', '')

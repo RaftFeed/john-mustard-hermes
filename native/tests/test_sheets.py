@@ -211,3 +211,67 @@ class FinanceFolderIsolationTests(unittest.TestCase):
         client._token = 'fixture'
         self.assertEqual(client.ensure_finance_sheet('Finance', 'user_folder', 'user_key'), 'new_private_sheet')
         self.assertTrue(all('/permissions' not in url for _, url, _ in calls))
+
+
+class FinanceSharingTests(unittest.TestCase):
+    setUpClass = SheetsSyncTests.__dict__['setUpClass']
+    setUp = SheetsSyncTests.setUp
+
+    def test_email_reader_is_verified_and_repeated_request_is_idempotent(self):
+        calls = []
+        permission = {'id': 'perm', 'type': 'user', 'role': 'reader', 'emailAddress': 'user@example.com'}
+        def request(method, url, body=None, headers=None):
+            calls.append((method, url, body))
+            if method == 'GET':
+                return {'permissions': [] if len(calls) == 1 else [permission]}
+            return permission
+        client = GoogleClient({}, request=request)
+        client._token = 'fixture'
+        client.share_reader('own_folder', 'user@example.com')
+        client.share_reader('own_folder', 'user@example.com')
+        posts = [body for method, _, body in calls if method == 'POST']
+        self.assertEqual(posts, [{'type': 'user', 'role': 'reader', 'emailAddress': 'user@example.com'}])
+        with self.assertRaises(ValueError):
+            client.share_reader('own_folder', 'user@example.com\nother@example.com')
+
+    def test_dm_sharing_ignores_foreign_id_and_only_shares_own_folder(self):
+        from john.identity import Caller
+        from john.tools import dispatch
+        from unittest.mock import patch
+        caller = Caller('10001@s.whatsapp.net', (), False)
+        book = self.logbook.active(caller)
+        with self.store.db:
+            self.store.db.execute("UPDATE logbook_books SET spreadsheet_id='own_sheet' WHERE id=?", (book['id'],))
+        credentials = Path(self.home.name) / 'fixture-credential.json'
+        credentials.write_text('{}')
+        config = {'JOHN_VAULT_ROOT': str(Path(self.home.name) / 'vault'), 'LOGBOOK_GOOGLE_CREDENTIALS': str(credentials),
+                  'FINANCE_FOLDER_ID': 'finance_root'}
+        calls = []
+        class Client:
+            def __init__(self, credentials): pass
+            def ensure_subfolder(self, parent, name):
+                self_name = 'Keuangan - 10001_s_whatsapp_net'
+                if name != self_name: raise AssertionError('Foreign user folder')
+                return 'own_folder'
+            def ensure_parent(self, ident, target): calls.append(('move', ident, target))
+            def share_reader(self, target, email):
+                calls.append(('share', target, email))
+                return {'role': 'reader'}
+        with patch('john.sheets.GoogleClient', Client):
+            result = dispatch(self.store, caller, 'john_logbook',
+                              {'action': 'share', 'id': 99999, 'email': 'user@example.com'}, config.get, {}.get)
+        self.assertTrue(result['shared'])
+        self.assertEqual(calls, [('move', 'own_sheet', 'own_folder'), ('share', 'own_folder', 'user@example.com')])
+        link = dispatch(self.store, caller, 'john_logbook', {'action': 'link'}, config.get, {}.get)
+        self.assertIn('/own_sheet/', link['url'])
+
+    def test_group_sharing_is_rejected_before_google_calls(self):
+        from john.identity import Caller
+        from john.tools import dispatch
+        caller = Caller('123@g.us', (), False)
+        book = self.logbook.active(caller)
+        with self.store.db:
+            self.store.db.execute("UPDATE logbook_books SET spreadsheet_id='group_sheet' WHERE id=?", (book['id'],))
+        with self.assertRaises(PermissionError):
+            dispatch(self.store, caller, 'john_logbook', {'action': 'share', 'email': 'user@example.com'},
+                     {'JOHN_VAULT_ROOT': str(Path(self.home.name) / 'vault')}.get, {}.get)

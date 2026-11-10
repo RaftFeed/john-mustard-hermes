@@ -696,3 +696,21 @@ profile as well as owner profile; existing WhatsApp admission and contact
 whitelist guards still apply. No terminal/tool privileges or Google OAuth scopes
 were expanded. Eleven focused Sheets tests and npm test passed after the DM
 clarification. Final activation/live readback remains pending.
+
+
+### Private email access and file links — 2026-11-10 WIB
+
+Owner requested DM users supply an email for access to only their own finance
+folder/files. john_logbook now offers link (returns the stored spreadsheet URL
+without changing sharing) and share (explicit user-requested email, reader role,
+verified Google permission, idempotent when already shared). Sharing rejects
+group chats and owner-selected foreign finance books; the scoped active book
+is authoritative and caller-provided record IDs cannot redirect the target.
+Folder sharing covers its child files. Schema instructs John to share only when
+the current DM user explicitly requests it and supplies the email. No real
+recipient was supplied in this session, so no live email permission was granted.
+
+Fourteen focused Sheets tests passed, including two-user folder separation,
+foreign-ID sharing denial, group denial, link retrieval, idempotent reader
+permissions, and absence of public-link creation. Final activation/readback
+will be verified after required npm checks finish.
