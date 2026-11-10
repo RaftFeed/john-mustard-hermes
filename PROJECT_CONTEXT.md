@@ -714,3 +714,26 @@ Fourteen focused Sheets tests passed, including two-user folder separation,
 foreign-ID sharing denial, group denial, link retrieval, idempotent reader
 permissions, and absence of public-link creation. Final activation/readback
 will be verified after required npm checks finish.
+
+
+### Activation and live acceptance — 2026-11-10 WIB
+
+Business code 89cbe32 was pushed to main and activated through the official
+external deployer; 181 native tests passed and sustained WhatsApp health was
+connected, with NRestarts=0. npm test passed after the final feature change.
+VPS GitHub fetch could not authenticate, so the exact reviewed Git history was
+transferred in a Git bundle and fast-forwarded without changing credentials.
+Pre-existing untracked files were preserved on both workspaces.
+
+Backed up business SQLite and existing spreadsheet grid data privately on VPS
+before live sync. Live maintenance sync succeeded and readback matched all
+written rows in three existing spreadsheet files: activity logbook first tab,
+owner finance November and existing group finance November. Dirty state is 0.
+Drive parent readback confirms activity under Logbook/Rafid, personal finance
+under Keuangan/Rafid, and group finance remains at Keuangan root. Original
+spreadsheet IDs are preserved; no duplicate spreadsheets were created.
+
+Email-sharing behavior was tested with mocked Google responses and scoped
+callers; no real email was supplied or shared. A future real user request is
+still needed for actual email permission and WhatsApp delivery acceptance.
+This documentation checkpoint does not require redeploying the unchanged code.
