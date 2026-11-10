@@ -6,9 +6,10 @@ The reproducible, secret-free configuration is [firecrawl.compose.yaml](firecraw
 
 ## Access and capacity
 
-- Public API: `https://firecrawl.raftfeed.dev`, protected by Google login through
+- Workspace and API: `https://firecrawl.raftfeed.dev`, protected by Google login through
   Cloudflare Access with the same `John owner only` policy used by John.
 - Host API: `http://127.0.0.1:3002`, retained for trusted local processes.
+- Workspace: `http://127.0.0.1:3102`, published through the protected hostname.
 - Core routes: `/v2/scrape`, `/v2/crawl`, `/v2/crawl/{id}`.
 - One NuQ worker and one concurrent browser page; queue large crawls rather than
   increasing concurrency on this shared 2-core / 12-GB ARM64 host.
@@ -24,7 +25,7 @@ The reproducible, secret-free configuration is [firecrawl.compose.yaml](firecraw
 
 The API itself is unauthenticated; its host port remains loopback-only. The
 proxied DNS CNAME points to tunnel `b5673773-1125-43ab-95ef-64a52d2fd303`.
-Its published application routes this hostname to `http://localhost:3002`.
+Its published application routes this hostname to `http://localhost:3102`.
 Access application `fa4a79a8-cb0e-4940-8d5c-ce50ab4eaf81` allows only Google,
 uses instant authentication, and reuses the existing owner policy with a 24-hour
 application session. No new Google OAuth client or broader allow rule was added.
@@ -43,7 +44,13 @@ are not configured. Scraping still depends on each target website allowing acces
 Manage the existing `firecrawl-private` service in Coolify rather than installing
 a second stack. Leave its API application's domain empty: public hostname and
 Google login are managed in Cloudflare Tunnel/Access. Coolify owns the containers,
-volumes and resource limits; the existing tunnel connector reaches localhost:3002.
+volumes and resource limits; the existing tunnel connector reaches localhost:3102.
+
+The `workspace` component serves a custom cloud-inspired UI with Scrape, Crawl,
+Map, persistent activity, result preview and downloads. Its additional memory
+ceiling is 384 MiB, with approximately 54 MiB idle observed. Jobs and results use
+the separate `workspace-data` volume. See [workspace operation notes](firecrawl-ui/README.md)
+for build/update commands, limits, verification and storage behavior.
 
 The Firecrawl images are pinned by digest for repeatable deployments. To upgrade,
 update the intended image digests in Coolify's Compose editor and this tracked

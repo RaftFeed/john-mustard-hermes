@@ -1,5 +1,14 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Firecrawl workspace — 2026-11-10
+
+An independent owner-only Firecrawl workspace runs in the existing Coolify crawler
+service. Its UI follows the public Firecrawl playground with Scrape, Crawl, Map,
+server-persisted activity, progress/cancel, safe text output, pagination and exports.
+Google/Cloudflare Access protects the hostname; the tunnel targets loopback 3102.
+The engine stays at loopback 3002. No John runtime, WhatsApp tool scope or npm
+dependencies change. See `native/FIRECRAWL.md` and `native/firecrawl-ui/README.md`.
+
 ## Active runtime amendment — 2026-11-04
 
 Owner VPS tools now include a local Chromium browser, Linux computer-use,

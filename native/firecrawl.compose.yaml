@@ -159,6 +159,46 @@ services:
     cpus: 0.2
     volumes:
     - postgres-data:/var/lib/postgresql/data
+  workspace:
+    image: local/firecrawl-workspace:20261110-4
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: '3102'
+      FIRECRAWL_URL: http://api:3002
+      PUBLIC_ORIGIN: https://firecrawl.raftfeed.dev
+      DATA_DIR: /data
+    networks:
+    - backend
+    ports:
+    - 127.0.0.1:3102:3102
+    volumes:
+    - workspace-data:/data
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 0.25
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    labels:
+    - traefik.enable=false
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3102/api/session').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 networks:
   backend:
     driver: bridge
@@ -166,3 +206,4 @@ volumes:
   redis-data: {}
   postgres-data: {}
   rabbitmq-data: {}
+  workspace-data: {}

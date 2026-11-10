@@ -842,3 +842,39 @@ catalog scrape content after container recreation. npm test passed in this run.
 Fresh manual Google credential entry and external programmatic Access service
 auth were not tested/configured. Hermes runtime settings were not changed.
 See native/FIRECRAWL.md for update invariants and current access architecture.
+
+
+### Firecrawl workspace UI - 2026-11-10 WIB
+
+Owner requested a cloud-like dashboard limited to self-hosted features. Added
+native/firecrawl-ui: a dependency-free Node 22 workspace with Scrape, Crawl, Map,
+Markdown/HTML text preview, JSON/Markdown export, cURL examples, persistent SQLite
+activity, pagination and cancellation. Public playground was visually inspected;
+cloud account dashboard required sign-in, so no pixel-perfect cloud parity claimed.
+The separate surface uses warm white/orange with locally licensed DM Sans and
+preserves John's own design system. See native/firecrawl-ui/DESIGN.md and README.md.
+
+Coolify firecrawl-private now includes workspace image
+local/firecrawl-workspace:20261110-4, localhost:3102, 384 MiB/0.25 CPU ceiling and
+workspace-data volume. Cloudflare's existing protected hostname tunnel route now
+targets localhost:3102; local engine stays at 3002. Existing supported /v2 routes
+proxy to that engine; raw API jobs do not appear in workspace history. No John
+runtime, WhatsApp tool permissions, auth-provider settings or npm dependencies
+changed. The workspace's public network boundary remains Google owner-only Access.
+
+Live browser checks passed: scrape with Markdown/HTML, completed three-page crawl,
+next-page navigation, JSON download, cancel, zero-URL Map handling, restored request
+options from activity, API examples, and desktop/mobile layouts without overflow.
+Container recreation retained activity and results. Mock integration checks cover
+origin/CSRF, validation, exports, cancellation, pagination host confinement and
+restart persistence. Final npm test passed (305 Node tests, runner and 11 bridge
+tests). Anonymous public / and /api/jobs redirect to Access; direct origin returns
+proxy fallback 503; engine readiness passed and John remained active/NRestarts=0.
+
+Limits: 500 pages/request, five active workspace jobs, 16 MiB engine response,
+32 MiB result/job, 1 GiB soft storage stop and 200 recent activity rows. Large-volume
+throughput remains unbenchmarked. Interrupted synchronous calls are not replayed;
+known crawl IDs resume polling. Cancelled partial results are not collected. Map
+may return no URLs without a discoverable sitemap/index. Screenshots/AI extraction,
+Search, billing, Agent and Browser are omitted. Build a new local image before
+changing its Coolify tag; retain the data volume and disabled public Traefik route.
