@@ -764,6 +764,30 @@ pending that worker becoming available; do not substitute manual runtime edits.
 The native John service remained active/running during final checks.
 
 
+## Simplified Sheets and original photo links - 2026-11-10 WIB
+
+Owner requested one message-time column (WIB), original chat in Berita, private
+photo URLs from a per-user files subfolder, and removal of start/end/location/
+internal ID/status from Sheets. Finance keeps separate category/nominal columns.
+Legacy finance Sheet1 migrates in-place to Ringkasan with the same clean format
+as monthly tabs; stale rows/removed columns are cleared. Historical manual rows
+used a placeholder vault_id and fabricated noon times: render no evidence link
+or send time unless real transport provenance exists; recover original text
+from the old Ref field without the synthetic Nominal prefix. No local records
+are deleted. Original CSV IPB export remains separate.
+
+Native inbound hook captures bounded authenticated message provenance before
+rewrites; record/draft/update persist it with the business entry. Model fields
+cannot overwrite it. Photo uploads are scoped through Vault containment and
+Drive user folders, reuse stable evidence keys, retry partial uploads and verify
+size/checksum; inherited permissions are retained, no public-link grant. SOUL,
+tool schema, inbound hint and logbook skill document the revised rules for John.
+Verification: 22 Sheets/format tests, seven legacy logbook tests and npm test
+passed. Native activation/live readback remain pending. GitHub fetch currently
+fails to connect; an unrelated outgoing crawler commit must not be published
+as part of this task. Preserve all unrelated crawler work.
+
+
 ### Firecrawl HTTPS domain - 2026-11-10 WIB
 
 Owner requested firecrawl.raftfeed.dev and continued Coolify management. Added

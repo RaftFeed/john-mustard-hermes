@@ -3,6 +3,24 @@ name: logbook_ipb
 description: Catat dan koreksi logbook kegiatan dari foto WhatsApp, pantau di Google Sheets, ekspor CSV IPB Auto Logbook
 ---
 
+## Native Hermes: Sheets dan keuangan DM
+
+Gunakan `john_logbook`, bukan perintah # legacy. Sheets kegiatan memakai
+`tanggal,jam,keterangan,file,tipe,berita`; keuangan memakai
+`Tanggal,Jam,Tipe,Kategori,Nominal,Keterangan,File,Berita`. Jam dari waktu pesan
+WhatsApp dalam WIB; berita dari chat asli otomatis. Jangan meminta mulai,
+selesai atau lokasi untuk Sheets, dan jangan menaruh awalan Nominal/Ref di berita.
+Tanggal transaksi dan nominal tetap berdasarkan data pengguna.
+
+Folder tiap DM: `Keuangan/<user>/` atau `Logbook/<user>/`; foto asli ada di
+subfolder `files` dan kolom File berisi URL Drive privat. Catatan teks tanpa
+foto tidak diberi link palsu. Action `link` mengambil tautan spreadsheet;
+`share` hanya atas permintaan eksplisit pengirim DM dengan emailnya, untuk
+folder keuangannya sendiri. Baca hasil `sync` sebelum mengaku berhasil.
+Bagian di bawah mendokumentasikan kontrak ekspor CSV IPB/legacy terpisah.
+
+
+
 Khusus DM owner. Banyak logbook dapat dibuat melalui #logbook new <nama>,
 didaftar melalui #logbook books, dipilih melalui #logbook use <ID>. manageLogbook
 action new dengan name, books, atau use dengan ID buku juga tersedia untuk

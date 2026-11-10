@@ -43,15 +43,17 @@ def capture_photo(event, *, read_config):
                 message_id = str(event.message_id or '')
                 if index:
                     message_id += f':{index}'
-                drafts.append(logbook.draft(caller, path, message_id))
+                from .message_evidence import message_evidence
+                drafts.append(logbook.draft(caller, path, message_id, message=message_evidence(event)))
         finally:
             store.close()
         details = ', '.join(f"Draft ID {row['id']}" for row in drafts)
         return {'action': 'rewrite', 'text': (event.text or '') +
                 f'\n[John logbook: {details}; bukti asli dan draft sudah tersimpan. '
                 'Gunakan john_logbook update pada ID tersebut. Jangan membuat entri lain. '
-                'Deskripsi harus faktual; tanggal, jam, tipe, lokasi dan kategori hanya dari data eksplisit '
-                'pengguna. Biarkan metadata yang belum diketahui kosong dan tanyakan sekaligus.]'}
+                'Jam Sheets dan berita memakai waktu pesan dan chat asli yang disimpan otomatis. '
+                'Jangan meminta jam mulai/selesai atau lokasi untuk Sheets. '
+                'Deskripsi, tanggal transaksi, tipe, nominal dan kategori harus faktual.]'}
     except Exception:
         if requested and (caller.owner or (store and store.is_whitelisted_phone(re.sub(r'\D', '', caller.chat_id.split('@')[0])))):
             return {'action': 'rewrite', 'text': (event.text or '') +
@@ -98,6 +100,8 @@ def pre_gateway_dispatch(event, **kwargs):
     from .persona import addressed_group, speaker_prompt
     if not addressed_group(event):
         return {'action': 'skip'}
+    from .message_evidence import capture_message
+    capture_message(event)
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
     if reset_rewrite is not None:
         return reset_rewrite

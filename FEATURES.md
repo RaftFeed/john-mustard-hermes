@@ -189,3 +189,17 @@ ID mappings for one hour; only an exact reply to the bot's list in that same cha
 adds its mapping to context. Failed list reads return a bounded failure response
 instead of probing files/backups or guessing database paths. Future agenda lists
 exclude past one-shot events; recurring schedules remain visible.
+
+
+## Sheets presentation amendment - 2026-11-10
+
+Owner requested Sheets use message-send time in WIB and original chat text,
+with no start/end/location/internal ID/status columns. Finance retains category
+and nominal in separate columns. Original photo evidence is uploaded privately
+to each user's files subfolder and linked from Sheets; text-only/manual entries
+never reuse the historical vault_id placeholder as photo evidence. Existing
+legacy finance Sheet1 is migrated in-place to Ringkasan; month tabs share the
+new format. Removed columns and stale rows are cleared. Transport provenance
+is captured before model rewrites, scoped to authenticated chat/user/message,
+and cannot be supplied through model fields. SQLite/evidence and the separate
+eight-column IPB CSV contract remain authoritative.

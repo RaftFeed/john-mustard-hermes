@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import json
+import hashlib
 from pathlib import Path
 import re
 import time
@@ -174,6 +175,58 @@ class GoogleClient:
             raise ValueError('Google tidak mengembalikan ID spreadsheet.')
         return ident
 
+    def upload_evidence(self, folder, key, evidence):
+        if not ID_PATTERN.fullmatch(folder or '') or not ID_PATTERN.fullmatch(key or ''):
+            raise ValueError('ID folder atau bukti tidak valid.')
+        mime = evidence['mimetype']
+        extension = {'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf'}[mime]
+        path = Path(evidence['path'])  # Already resolved and contained by Vault.get.
+        from .vault import LIMIT
+        if path.stat().st_size > LIMIT:
+            raise ValueError('Bukti terlalu besar.')
+        data = path.read_bytes()
+        if len(data) > LIMIT:
+            raise ValueError('Bukti terlalu besar.')
+        checksum = hashlib.md5(data, usedforsecurity=False).hexdigest()
+        query = f"trashed=false and appProperties has {{ key='johnEvidence' and value='{key}' }}"
+        params = urllib.parse.urlencode({'q': query, 'fields': 'files(id,size,md5Checksum)', 'pageSize': '2'})
+        found = self.request('GET', 'https://www.googleapis.com/drive/v3/files?' + params, headers=self.headers()).get('files', [])
+        if len(found) > 1:
+            raise ValueError('Ada duplikat bukti Drive.')
+        if found:
+            item = found[0]
+        else:
+            item = self.request('POST', 'https://www.googleapis.com/drive/v3/files?fields=id',
+                                {'name': key + extension, 'mimeType': mime, 'parents': [folder],
+                                 'appProperties': {'johnEvidence': key}}, self.headers())
+        ident = item.get('id', '')
+        if not ID_PATTERN.fullmatch(ident):
+            raise ValueError('ID bukti Drive tidak valid.')
+        if item.get('md5Checksum') != checksum or str(item.get('size')) != str(len(data)):
+            item = self.request('PATCH', 'https://www.googleapis.com/upload/drive/v3/files/' + ident +
+                                '?uploadType=media&fields=id,size,md5Checksum', data,
+                                {**self.headers(), 'Content-Type': mime})
+            if item.get('md5Checksum') != checksum or str(item.get('size')) != str(len(data)):
+                raise ValueError('Unggahan bukti belum terverifikasi.')
+        if found:
+            self.ensure_parent(ident, folder)
+        return f'https://drive.google.com/file/d/{ident}/view'
+
+    def write_finance_summary(self, ident, values):
+        base = f'https://sheets.googleapis.com/v4/spreadsheets/{ident}'
+        meta = self.request('GET', base + '?fields=sheets.properties(title,sheetId)', headers=self.headers())
+        for item in meta.get('sheets', []):
+            props = item['properties']
+            if props['title'] != 'Sheet1':
+                continue
+            header = self.request('GET', base + '/values/Sheet1!A1:J1', headers=self.headers()).get('values', [])
+            if not any(part['properties']['title'] == 'Ringkasan' for part in meta.get('sheets', [])) and (
+                    not header or header[0] == list(COLUMNS) + ['id', 'status']):
+                self.request('POST', base + ':batchUpdate', {'requests': [{'updateSheetProperties': {
+                    'properties': {'sheetId': props['sheetId'], 'title': 'Ringkasan'}, 'fields': 'title'}}]}, self.headers())
+                break
+        return self.write_sheet(ident, values, tab='Ringkasan')
+
     def write_sheet(self, ident, values, tab='Logbook'):
         if not ID_PATTERN.fullmatch(ident or ''):
             raise ValueError('ID spreadsheet tidak valid.')
@@ -186,16 +239,22 @@ class GoogleClient:
         requests = []
         if existing is None:
             requests.append({'addSheet': {'properties': {'title': tab,
-                             'gridProperties': {'rowCount': max(1000, len(values)), 'columnCount': 10}}}})
+                             'gridProperties': {'rowCount': max(1000, len(values) + 1), 'columnCount': 10}}}})
         else:
             grid = existing.get('gridProperties', {})
-            for dimension, current, needed in [('ROWS', grid.get('rowCount', 0), len(values)),
+            for dimension, current, needed in [('ROWS', grid.get('rowCount', 0), len(values) + 1),
                                                 ('COLUMNS', grid.get('columnCount', 0), 10)]:
                 if needed > current:
                     requests.append({'appendDimension': {'sheetId': existing['sheetId'], 'dimension': dimension,
                                                          'length': needed - current}})
         if requests:
             self.request('POST', base + ':batchUpdate', {'requests': requests}, self.headers())
+        quoted = "'" + tab.replace("'", "''") + "'!"
+        width = max(len(row) for row in values)
+        stale = [quoted + f'A{len(values) + 1}:J']
+        if width < 10:
+            stale.append(quoted + chr(ord('A') + width) + ':J')
+        self.request('POST', base + '/values:batchClear', {'ranges': stale}, self.headers())
         cell_range = "'" + tab.replace("'", "''") + f"'!A1:J{len(values)}"
         url = base + '/values/' + urllib.parse.quote(cell_range, safe='') + '?valueInputOption=RAW'
         self.request('PUT', url, {'majorDimension': 'ROWS', 'values': values}, self.headers())
@@ -220,18 +279,19 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id='', owner_f
                 store.set_setting('logbook_instance_id', str(uuid.uuid4()))
             if not owner_folder_id:
                 owner_folder_id = client.ensure_subfolder(folder_id, 'Logbook Rafid') if folder_id else ''
+            if owner_folder_id:
+                client.ensure_subfolder(owner_folder_id, 'files')
             for book in logbook.books(caller):
                 rows = logbook.entries(caller, book['id'])
                 if finance_folder_id and 'keuangan' in book['name'].lower():
                     sync_user_finance(store, caller, client, rows, folder_id=finance_folder_id,
-                                      book=book, owner_folder_id=finance_owner_folder_id, relocate=True)
+                                      book=book, owner_folder_id=finance_owner_folder_id, relocate=True, vault=logbook.vault)
                     continue
-                values = [list(COLUMNS) + ['id', 'status']]
+                values = [SHEET_HEADERS]
                 for row in rows:
-                    evidence = logbook.vault.get(caller, row['vault_id'])
-                    extension = {'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf'}[evidence['mimetype']]
-                    values.append([f"files/{row['id']}{extension}" if key == 'file' else row.get(key, '') for key in COLUMNS]
-                                  + [str(row['id']), 'draft: ' + ', '.join(row['missing']) if row['missing'] else 'siap ekspor'])
+                    link = evidence_link(logbook.vault, caller, client, row, str(book['id']), owner_folder_id)
+                    values.append([row.get('tanggal', ''), message_time(row), row.get('keterangan', ''),
+                                   link, row.get('tipe', ''), chat_log(row)])
                 if folder_id:
                     ident = client.ensure_book(book, owner_folder_id, f"{store.get_setting('logbook_instance_id')}:{book['id']}")
                     with store.db:
@@ -259,7 +319,40 @@ MONTH_NAMES = {
     '05': 'Mei', '06': 'Juni', '07': 'Juli', '08': 'Agustus',
     '09': 'September', '10': 'Oktober', '11': 'November', '12': 'Desember'
 }
-FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Kategori', 'Nominal', 'Keterangan', 'Bukti Chat / Referensi', 'ID Bukti']
+SHEET_HEADERS = ['tanggal', 'jam', 'keterangan', 'file', 'tipe', 'berita']
+FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Kategori', 'Nominal', 'Keterangan', 'File', 'Berita']
+
+
+def message_time(row):
+    try:
+        moment = datetime.fromisoformat(row.get('_message_at') or '')
+        if moment.tzinfo:
+            return moment.astimezone(timezone(timedelta(hours=7))).strftime('%H:%M:%S')
+    except (ValueError, TypeError):
+        pass
+    return ''
+
+
+def chat_log(row):
+    if '_chat_log' in row:
+        return '\n'.join(item['text'] for item in row['_chat_log'] if item.get('text'))
+    legacy = row.get('berita', '')
+    if re.match(r'^Nominal\s*:', legacy, re.IGNORECASE):
+        parts = re.split(r'\s*\|\s*Ref:\s*', legacy, maxsplit=1, flags=re.IGNORECASE)
+        return parts[1] if len(parts) == 2 else ''
+    return legacy
+
+
+def evidence_link(vault, caller, client, row, book_key, folder):
+    # Legacy manual rows use vault_id=1 as a placeholder, never as real evidence.
+    if ':manual:' in row.get('source', '') or not row.get('vault_id') or not folder:
+        return ''
+    if vault is None:
+        raise ValueError('Vault bukti belum dikonfigurasi.')
+    evidence = vault.get(caller, row['vault_id'])
+    files = client.ensure_subfolder(folder, 'files')
+    key = hashlib.sha256((book_key + ':' + row['source']).encode()).hexdigest()
+    return client.upload_evidence(files, key, evidence)
 
 
 def detect_category(keterangan='', berita='', tipe=''):
@@ -339,7 +432,7 @@ def finance_target_folder(caller, client, book, folder_id, owner_folder_id=''):
     return client.ensure_subfolder(folder_id, f"Keuangan - {safe_scope}")
 
 
-def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, owner_folder_id='', relocate=False):
+def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, owner_folder_id='', relocate=False, vault=None):
     if not folder_id:
         raise ValueError('Folder Google Drive belum dikonfigurasi.')
     if not caller.chat_id:
@@ -353,6 +446,8 @@ def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None
     target_folder_id = folder_id
     spreadsheet_id = (book or {}).get('spreadsheet_id', '')
     target_folder_id = finance_target_folder(caller, client, book, folder_id, owner_folder_id)
+    if vault is not None and not scope.endswith('@g.us'):
+        client.ensure_subfolder(target_folder_id, 'files')
     if spreadsheet_id and relocate:
         client.ensure_parent(spreadsheet_id, target_folder_id)
 
@@ -383,6 +478,7 @@ def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None
         cur_month = datetime.now(timezone(timedelta(hours=7))).strftime('%m')
         by_month[MONTH_NAMES.get(cur_month, f"Bulan {cur_month}")] = []
 
+    all_rows = []
     for tab_name, items in by_month.items():
         rows = [FINANCE_HEADERS]
         for it in items:
@@ -390,14 +486,17 @@ def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None
             cat_val = (it.get('kategori') or '').strip() or detect_category(it.get('keterangan', ''), it.get('berita', ''), it.get('tipe', ''))
             rows.append([
                 it.get('tanggal', ''),
-                it.get('mulai', ''),
+                message_time(it),
                 it.get('tipe', ''),
                 cat_val,
                 nominal_val,
                 it.get('keterangan', ''),
-                it.get('berita', ''),
-                str(it.get('id', ''))
+                evidence_link(vault, caller, client, it, spreadsheet_id, target_folder_id),
+                chat_log(it)
             ])
         client.write_sheet(spreadsheet_id, rows, tab=tab_name)
+        all_rows.extend(rows[1:])
 
+    if book is not None:
+        client.write_finance_summary(spreadsheet_id, [FINANCE_HEADERS] + all_rows)
     return f'https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit'

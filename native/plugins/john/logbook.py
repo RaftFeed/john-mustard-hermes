@@ -42,6 +42,27 @@ def validate(data):
         raise ValueError('Jam selesai harus setelah mulai pada hari yang sama.')
 
 
+def with_message(data, message, *, initial=True):
+    if not message:
+        return data
+    data = dict(data)
+    if initial and message.get('at') and not data.get('_message_at'):
+        data['_message_at'] = message['at']
+    history = list(data.get('_chat_log') or [])
+    if not initial and '_chat_log' not in data:
+        legacy = data.get('berita', '')
+        if re.match(r'^Nominal\s*:', legacy, re.IGNORECASE):
+            parts = re.split(r'\s*\|\s*Ref:\s*', legacy, maxsplit=1, flags=re.IGNORECASE)
+            legacy = parts[1] if len(parts) == 2 else ''
+        if legacy:
+            history.append({'id': 'legacy', 'text': legacy})
+    item = {'id': message.get('message_id', ''), 'text': message.get('text', '')}
+    if item['id'] and not any(old['id'] == item['id'] for old in history):
+        history.append(item)
+    data['_chat_log'] = history
+    return data
+
+
 class Logbook:
     def __init__(self, store, vault):
         self.store, self.vault = store, vault
@@ -97,13 +118,15 @@ class Logbook:
             active_id = self.active(caller)['id']
             if ident != active_id:
                 raise PermissionError('Tidak dapat mengakses buku orang lain.')
+        book = self.store.db.execute('SELECT name FROM logbook_books WHERE id=?', (ident,)).fetchone()
+        required = ('tanggal', 'keterangan', 'tipe') if book and 'keuangan' in book[0].lower() else REQUIRED_FIELDS
         result = []
         for row in self.store._rows('SELECT * FROM logbook_entries WHERE book_id=? ORDER BY id', (ident,)):
             data = json.loads(row.pop('data'))
-            result.append({**row, **data, 'missing': missing(data)})
+            result.append({**row, **data, 'missing': [field for field in required if not str(data.get(field) or '').strip()]})
         return result
 
-    def draft(self, caller, source_path, message_id):
+    def draft(self, caller, source_path, message_id, *, message=None):
         if caller.chat_id.endswith('@g.us'):
             raise PermissionError('Fitur logbook dan keuangan hanya tersedia di DM.')
         message_id = text(message_id, 'ID pesan', maximum=1000)
@@ -130,11 +153,11 @@ class Logbook:
                 canonical_key = f'{book_id}:' + hashlib.sha256(caller.chat_id.encode() + message_id.encode() + data).hexdigest()
                 ident = self.store.db.execute('INSERT INTO logbook_entries(source,book_id,vault_id,data) VALUES (?,?,?,?)',
                                                (canonical_key, book_id, evidence['id'],
-                                                json.dumps({field: '' for field in FIELDS}))).lastrowid
+                                                json.dumps(with_message({field: '' for field in FIELDS}, message)))).lastrowid
             self._dirty()
         return next(row for row in self.entries(caller) if row['id'] == ident)
 
-    def record(self, caller, patch):
+    def record(self, caller, patch, *, message=None):
         if caller.chat_id.endswith('@g.us'):
             raise PermissionError('Fitur logbook dan keuangan hanya tersedia di DM.')
         if not isinstance(patch, dict) or not patch or patch.keys() - set(FIELDS):
@@ -143,6 +166,7 @@ class Logbook:
         data = {field: '' for field in FIELDS}
         data.update(patch)
         validate(data)
+        data = with_message(data, message)
         canonical_key = f"{book_id}:manual:{now_ms()}:{caller.chat_id}"
         with self.store.db:
             ident = self.store.db.execute(
@@ -151,7 +175,7 @@ class Logbook:
             self._dirty()
         return next(row for row in self.entries(caller) if row['id'] == ident)
 
-    def update(self, caller, ident, patch):
+    def update(self, caller, ident, patch, *, message=None):
         ident = record_id(ident)
         if not isinstance(patch, dict) or not patch or patch.keys() - set(FIELDS):
             raise ValueError('Kolom pembaruan logbook tidak valid.')
@@ -162,7 +186,8 @@ class Logbook:
             if row is None:
                 raise LookupError('Entri tidak ditemukan dalam logbook aktif.')
             data = {**json.loads(row[0]), **patch}
-            validate(data)
+            validate({key: value for key, value in data.items() if not key.startswith('_')})
+            data = with_message(data, message, initial=False)
             self.store.db.execute('UPDATE logbook_entries SET data=?,revision=revision+1 WHERE id=? AND book_id=?',
                                   (json.dumps(data, ensure_ascii=False), ident, book_id))
             self._dirty()
@@ -170,7 +195,7 @@ class Logbook:
 
     def export(self, caller, destination):
         caller.require_owner()
-        rows = [row for row in self.entries(caller) if not row['missing']]
+        rows = [row for row in self.entries(caller) if not missing(row) and ':manual:' not in row.get('source', '')]
         if not rows:
             raise ValueError('Belum ada entri lengkap untuk diekspor.')
         buffer = io.StringIO(newline='')

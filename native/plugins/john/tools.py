@@ -175,6 +175,8 @@ def dispatch(store, caller, name, args, read_config, read_session):
     if name == 'john_logbook':
         from .logbook import Logbook
         logbook = Logbook(store, configured_vault(store, read_config))
+        from .message_evidence import current_message
+        message = current_message(read_session)
         if action == 'books':
             return logbook.books(caller)
         if action == 'new':
@@ -184,11 +186,11 @@ def dispatch(store, caller, name, args, read_config, read_session):
         if action == 'list':
             return logbook.entries(caller)
         if action == 'draft':
-            return logbook.draft(caller, args.get('path'), read_session('HERMES_SESSION_MESSAGE_ID', ''))
+            return logbook.draft(caller, args.get('path'), read_session('HERMES_SESSION_MESSAGE_ID', ''), message=message)
         if action == 'update':
-            return logbook.update(caller, args.get('id'), args.get('changes'))
+            return logbook.update(caller, args.get('id'), args.get('changes'), message=message)
         if action in {'record', 'add'}:
-            return logbook.record(caller, args.get('changes') or args.get('data') or {})
+            return logbook.record(caller, args.get('changes') or args.get('data') or {}, message=message)
         if action in {'enable', 'disable'}:
             store.set_setting('logbook_enabled', '1' if action == 'enable' else '0')
         if action == 'export':
@@ -236,14 +238,14 @@ def dispatch(store, caller, name, args, read_config, read_session):
                 url = sync_user_finance(store, caller, client, logbook.entries(caller),
                                         folder_id=finance_folder or folder_id, book=logbook.active(caller),
                                         owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
-                                        relocate=bool(finance_folder))
+                                        relocate=bool(finance_folder), vault=logbook.vault)
                 return {'synced': True, 'url': url}
             book_active = logbook.active(caller)
             if 'keuangan' in book_active.get('name', '').lower():
                 url = sync_user_finance(store, caller, client, logbook.entries(caller),
                                         folder_id=finance_folder or folder_id, book=logbook.active(caller),
                                         owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
-                                        relocate=bool(finance_folder))
+                                        relocate=bool(finance_folder), vault=logbook.vault)
                 return {'synced': True, 'url': url}
             return sync_logbooks(logbook, caller, client, folder_id=folder_id,
                                   sheet_id=read_config('LOGBOOK_SHEET_ID', '') or '',

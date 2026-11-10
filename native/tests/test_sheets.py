@@ -73,6 +73,8 @@ class SheetsSyncTests(unittest.TestCase):
                 return f"subfolder_{name}"
             def ensure_book(self, book, folder, key):
                 return f"fixture_sheet_{book['id']}"
+            def write_finance_summary(self, ident, values):
+                pass
             def write_sheet(self, ident, values, tab=None):
                 written.append((ident, values))
         result = sync_logbooks(self.logbook, self.caller, Client(), folder_id='fixture_folder')
@@ -88,6 +90,8 @@ class SheetsSyncTests(unittest.TestCase):
                 return f"subfolder_{name}"
             def ensure_finance_sheet(self, title, folder, key):
                 return 'fixture_finance_sheet'
+            def write_finance_summary(self, ident, values):
+                pass
             def write_sheet(self, ident, values, tab=None):
                 written.append((ident, values, tab))
 
@@ -134,8 +138,10 @@ class MovedFolderTests(unittest.TestCase):
             self.store.db.execute("UPDATE logbook_books SET spreadsheet_id='moved_' || id")
         writes = []
         class Client:
-            def ensure_subfolder(self, *args):
-                raise AssertionError('Must not recreate the old folder hierarchy')
+            def ensure_subfolder(self, parent, name):
+                if name != 'files' or parent not in {'rafid_folder', 'rafid_finance'}:
+                    raise AssertionError('Must not recreate the old folder hierarchy')
+                return 'private_files'
             def ensure_parent(self, ident, folder):
                 if folder != 'rafid_finance':
                     raise AssertionError('Wrong finance user folder')
@@ -145,6 +151,8 @@ class MovedFolderTests(unittest.TestCase):
                 if folder != 'rafid_folder':
                     raise AssertionError('Wrong logbook target')
                 return book['spreadsheet_id']
+            def write_finance_summary(self, ident, values):
+                pass
             def write_sheet(self, ident, values, tab=None):
                 writes.append((ident, tab))
         result = sync_logbooks(self.logbook, self.caller, Client(), folder_id='root',
@@ -157,6 +165,8 @@ class MovedFolderTests(unittest.TestCase):
     def test_finance_existing_id_and_logbook_date_keep_the_correct_month(self):
         writes = []
         class Client:
+            def write_finance_summary(self, ident, values):
+                pass
             def write_sheet(self, ident, values, tab=None):
                 writes.append((ident, tab, values))
         url = sync_user_finance(self.store, self.caller, Client(),
@@ -178,6 +188,8 @@ class FinanceFolderIsolationTests(unittest.TestCase):
                 return name
             def ensure_parent(self, ident, folder):
                 moves.append((ident, folder))
+            def write_finance_summary(self, ident, values):
+                pass
             def write_sheet(self, ident, rows, tab=None):
                 writes.append(ident)
         for number in ['10001', '10002']:
