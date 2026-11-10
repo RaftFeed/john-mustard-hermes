@@ -1,0 +1,166 @@
+services:
+  playwright-service:
+    environment:
+      PORT: '3000'
+      MAX_CONCURRENT_PAGES: '1'
+      BLOCK_MEDIA: 'true'
+    networks:
+    - backend
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    cpus: 0.5
+    mem_limit: 640m
+    memswap_limit: 640m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+    tmpfs:
+    - /tmp/.cache:noexec,nosuid,size=256m
+    image: ghcr.io/firecrawl/playwright-service@sha256:eacaf2c256a6ff7fd1869e470d2969e97a037ff6c75ac01d38784d138a33f8eb
+    restart: unless-stopped
+  api:
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    networks:
+    - backend
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+    environment:
+      HOST: 0.0.0.0
+      PORT: '3002'
+      ENV: local
+      USE_DB_AUTHENTICATION: 'false'
+      REDIS_URL: redis://redis:6379
+      REDIS_RATE_LIMIT_URL: redis://redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-service:3000/scrape
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: postgres
+      POSTGRES_HOST: nuq-postgres
+      POSTGRES_PORT: '5432'
+      NUQ_RABBITMQ_URL: amqp://rabbitmq:5672
+      NUQ_WORKER_COUNT: '1'
+      NUM_WORKERS_PER_QUEUE: '1'
+      CRAWL_CONCURRENT_REQUESTS: '1'
+      MAX_CONCURRENT_JOBS: '1'
+      BROWSER_POOL_SIZE: '1'
+      HARNESS_STARTUP_TIMEOUT_MS: '180000'
+      NODE_OPTIONS: --max-old-space-size=256
+      MAX_RAM: '0.92'
+    depends_on:
+      redis:
+        condition: service_started
+      playwright-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      nuq-postgres:
+        condition: service_healthy
+    ports:
+    - 127.0.0.1:3002:3002
+    command: node dist/src/harness.js --start-docker
+    cpus: 0.85
+    mem_limit: 1792m
+    memswap_limit: 1792m
+    image: ghcr.io/firecrawl/firecrawl@sha256:dbb33ee9df9f3f5d8ba72d7d81a168a7b50923d574720da9b6afcae6ebee09e7
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:3002/v0/health/readiness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+  redis:
+    image: redis:alpine
+    networks:
+    - backend
+    command: redis-server --appendonly yes --maxmemory 48mb --maxmemory-policy noeviction
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+    restart: unless-stopped
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.1
+    volumes:
+    - redis-data:/data
+  rabbitmq:
+    image: rabbitmq:3-management
+    networks:
+    - backend
+    command: rabbitmq-server
+    healthcheck:
+      test:
+      - CMD
+      - rabbitmq-diagnostics
+      - -q
+      - check_running
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+    restart: unless-stopped
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.3
+    volumes:
+    - rabbitmq-data:/var/lib/rabbitmq
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: +S 1:1 +A 4 -rabbit vm_memory_high_watermark
+        0.75
+  nuq-postgres:
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: postgres
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+    - backend
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+    image: ghcr.io/firecrawl/nuq-postgres@sha256:d719b36160eac2fcbe16dc7e7360ddb9c82c40ea5da183d07bf4a755c6a0b2ae
+    restart: unless-stopped
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.2
+    volumes:
+    - postgres-data:/var/lib/postgresql/data
+networks:
+  backend:
+    driver: bridge
+volumes:
+  redis-data: {}
+  postgres-data: {}
+  rabbitmq-data: {}

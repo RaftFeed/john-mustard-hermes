@@ -737,3 +737,28 @@ Email-sharing behavior was tested with mocked Google responses and scoped
 callers; no real email was supplied or shared. A future real user request is
 still needed for actual email permission and WhatsApp delivery acceptance.
 This documentation checkpoint does not require redeploying the unchanged code.
+
+
+### Private Firecrawl crawler - 2026-11-10 WIB
+
+Owner requested high-volume crawling on the existing Oracle 2-core / 12-GB ARM64
+host through Coolify. Installed independent `firecrawl-private`, UUID
+`a4xz5djllasxatkqqvbrkb0y`, with loopback-only API `127.0.0.1:3002`, no public
+domain, persistent PostgreSQL/RabbitMQ/Redis volumes and one concurrent crawl
+worker/browser page. See [native/FIRECRAWL.md](native/FIRECRAWL.md) and the
+secret-free [Compose configuration](native/firecrawl.compose.yaml).
+
+The existing Minecraft workload used approximately 5.7 GiB before installation.
+Aggregate Firecrawl memory ceilings are 2912 MiB; API admission uses MAX_RAM=0.92
+because the default shared-host memory threshold stalled the legacy queue worker.
+Container CPU/memory ceilings remain enforced. After final tuning, readiness,
+HTTP-200 scrape content and a three-page crawl with readable Markdown all passed;
+API was healthy with zero restarts/OOM and approximately 1.3 GiB host memory
+available. Large-crawl throughput and reboot recovery have not been benchmarked.
+Repository `npm test` passed; existing unrelated untracked attachments preserved.
+
+No Hermes runtime/provider changes were made. The required OpenCode no-tools
+probe, unit `john-opencode-firecrawl-probe`, hit its 90-second runtime limit with
+no response. Hermes provider activation and an actual Hermes tool-call test are
+pending that worker becoming available; do not substitute manual runtime edits.
+The native John service remained active/running during final checks.
