@@ -822,3 +822,23 @@ The first npm test run passed all 303 Node tests but hit a local runner connecti
 reset; a complete retry passed, including runner and 11 bridge tests. Preserve
 unrelated in-progress Sheets edits in this shared workspace. See native/FIRECRAWL.md
 for access controls, private credential locations and digest-pinned update steps.
+
+
+### Firecrawl Google login - 2026-11-10 WIB
+
+Replaced public Basic Auth with Cloudflare Access Google-only instant login,
+24-hour application sessions and the existing John owner only allow policy.
+Access app fa4a79a8-cb0e-4940-8d5c-ce50ab4eaf81 protects the whole hostname.
+Proxied CNAME now targets existing tunnel b5673773-1125-43ab-95ef-64a52d2fd303;
+its new published route sends firecrawl.raftfeed.dev to localhost:3002.
+Coolify still manages firecrawl-private but its API domain is cleared and raw
+Compose disables Traefik exposure. No direct public-origin Firecrawl router
+remains; old Basic Auth files are historical and not used for public login.
+
+Verified saved Google provider/owner policy, anonymous HTTPS redirect to Access,
+existing authenticated browser access to API without password prompt, direct
+origin proxy fallback 503 plus absence of router labels, local readiness and
+catalog scrape content after container recreation. npm test passed in this run.
+Fresh manual Google credential entry and external programmatic Access service
+auth were not tested/configured. Hermes runtime settings were not changed.
+See native/FIRECRAWL.md for update invariants and current access architecture.
