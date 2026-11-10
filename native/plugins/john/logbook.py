@@ -13,11 +13,13 @@ from .store import record_id, text, now_ms
 from .vault import LIMIT
 
 COLUMNS = ('tanggal', 'mulai', 'selesai', 'keterangan', 'file', 'tipe', 'lokasi', 'berita')
-FIELDS = tuple(field for field in COLUMNS if field != 'file')
+REQUIRED_FIELDS = tuple(field for field in COLUMNS if field != 'file')
+OPTIONAL_FIELDS = ('kategori', 'nominal')
+FIELDS = REQUIRED_FIELDS + OPTIONAL_FIELDS
 
 
 def missing(data):
-    return [field for field in FIELDS if not str(data.get(field) or '').strip()]
+    return [field for field in REQUIRED_FIELDS if not str(data.get(field) or '').strip()]
 
 
 def validate(data):
@@ -26,12 +28,16 @@ def validate(data):
             raise ValueError('Kolom logbook tidak dikenal.')
         text(value, key, maximum=4000, empty=True)
     if data.get('tanggal'):
-        if not re.fullmatch(r'\d{2}/\d{2}/\d{4}', data['tanggal']):
-            raise ValueError('Tanggal harus DD/MM/YYYY.')
-        datetime.strptime(data['tanggal'], '%d/%m/%Y')
+        val = data['tanggal']
+        if re.fullmatch(r'\d{2}/\d{2}/\d{4}', val):
+            datetime.strptime(val, '%d/%m/%Y')
+        elif re.fullmatch(r'\d{4}-\d{2}-\d{2}', val):
+            datetime.strptime(val, '%Y-%m-%d')
+        else:
+            raise ValueError('Tanggal harus DD/MM/YYYY atau YYYY-MM-DD.')
     for key in ('mulai', 'selesai'):
-        if data.get(key) and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', data[key]):
-            raise ValueError('Jam harus HH:MM.')
+        if data.get(key) and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?', data[key]):
+            raise ValueError('Jam harus HH:MM atau HH:MM:SS.')
     if data.get('mulai') and data.get('selesai') and data['selesai'] <= data['mulai']:
         raise ValueError('Jam selesai harus setelah mulai pada hari yang sama.')
 
@@ -125,6 +131,23 @@ class Logbook:
                 ident = self.store.db.execute('INSERT INTO logbook_entries(source,book_id,vault_id,data) VALUES (?,?,?,?)',
                                                (canonical_key, book_id, evidence['id'],
                                                 json.dumps({field: '' for field in FIELDS}))).lastrowid
+            self._dirty()
+        return next(row for row in self.entries(caller) if row['id'] == ident)
+
+    def record(self, caller, patch):
+        if caller.chat_id.endswith('@g.us'):
+            raise PermissionError('Fitur logbook dan keuangan hanya tersedia di DM.')
+        if not isinstance(patch, dict) or not patch or patch.keys() - set(FIELDS):
+            raise ValueError('Kolom pembaruan logbook tidak valid.')
+        book_id = self.active(caller)['id']
+        data = {field: '' for field in FIELDS}
+        data.update(patch)
+        validate(data)
+        canonical_key = f"{book_id}:manual:{now_ms()}:{caller.chat_id}"
+        with self.store.db:
+            ident = self.store.db.execute(
+                'INSERT INTO logbook_entries(source,book_id,vault_id,data) VALUES (?,?,?,?)',
+                (canonical_key, book_id, 1, json.dumps(data, ensure_ascii=False))).lastrowid
             self._dirty()
         return next(row for row in self.entries(caller) if row['id'] == ident)
 

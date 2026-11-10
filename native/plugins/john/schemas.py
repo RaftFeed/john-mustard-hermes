@@ -57,9 +57,9 @@ SCHEMAS = [
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
            'Draft evidence before analysis. Fill date/time/location/type/category only from explicit user data; '
            'leave unknown fields empty. Update the existing draft ID instead of creating another.',
-           ['status', 'books', 'new', 'use', 'list', 'draft', 'update', 'enable', 'disable', 'export', 'sync'],
+           ['status', 'books', 'new', 'use', 'list', 'draft', 'update', 'record', 'add', 'enable', 'disable', 'export', 'sync'],
            {'id': ID, 'name': STRING, 'path': STRING,
             'changes': {'type': 'object', 'properties': {key: STRING for key in
-                        ['tanggal', 'mulai', 'selesai', 'keterangan', 'tipe', 'lokasi', 'berita']},
+                        ['tanggal', 'mulai', 'selesai', 'keterangan', 'tipe', 'lokasi', 'berita', 'kategori', 'nominal']},
                         'additionalProperties': False}}),
 ]

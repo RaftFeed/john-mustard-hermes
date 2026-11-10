@@ -224,7 +224,66 @@ MONTH_NAMES = {
     '05': 'Mei', '06': 'Juni', '07': 'Juli', '08': 'Agustus',
     '09': 'September', '10': 'Oktober', '11': 'November', '12': 'Desember'
 }
-FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Nominal', 'Keterangan', 'Bukti Chat / Referensi', 'ID Bukti']
+FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Kategori', 'Nominal', 'Keterangan', 'Bukti Chat / Referensi', 'ID Bukti']
+
+
+def detect_category(keterangan='', berita='', tipe=''):
+    text_content = f"{keterangan} {berita}".casefold()
+    if any(k in text_content for k in [
+        'makan', 'minum', 'kopi', 'ayam', 'dimsum', 'batagor', 'gc', 'nasi', 'mie', 'sate',
+        'bakso', 'resto', 'kafe', 'cafe', 'snack', 'sarapan', 'lunch', 'dinner', 'roti', 'es '
+    ]):
+        return 'Makanan & Minuman'
+    if any(k in text_content for k in [
+        'bensin', 'pertalite', 'pertamax', 'gojek', 'goride', 'gocar', 'grab', 'maxim',
+        'parkir', 'tol', 'kereta', 'krl', 'mrt', 'ojek', 'transport', 'verza'
+    ]):
+        return 'Transportasi'
+    if any(k in text_content for k in [
+        'listrik', 'pln', 'wifi', 'indihome', 'pulsa', 'kuota', 'air', 'pdam', 'tagihan',
+        'iuran', 'kontrakan', 'kost', 'kos', 'sewa', 'langganan', 'subscription', 'icloud', 'netflix', 'spotify'
+    ]):
+        return 'Tagihan & Langganan'
+    if any(k in text_content for k in [
+        'belanja', 'indomaret', 'alfamart', 'supermarket', 'pasar', 'sabun', 'shampoo',
+        'odol', 'deterjen', 'tisu', 'galon'
+    ]):
+        return 'Kebutuhan Harian'
+    if any(k in text_content for k in [
+        'obat', 'dokter', 'klinik', 'apotek', 'paracetamol', 'vitamin', 'sakit', 'rumahsakit', 'rs'
+    ]):
+        return 'Kesehatan'
+    if any(k in text_content for k in [
+        'buku', 'kuliah', 'ipb', 'semester', 'spp', 'ukt', 'kursus', 'ujian', 'print', 'fotokopi'
+    ]):
+        return 'Pendidikan'
+    if any(k in text_content for k in [
+        'nonton', 'bioskop', 'game', 'steam', 'topup', 'hiburan', 'liburan', 'jalan-jalan'
+    ]):
+        return 'Hiburan'
+    if tipe == 'pemasukan':
+        if any(k in text_content for k in ['gaji', 'honor', 'upah', 'salary']):
+            return 'Gaji & Honor'
+        if any(k in text_content for k in ['client', 'klien', 'proyek', 'freelance']):
+            return 'Proyek & Klien'
+        if any(k in text_content for k in ['cashback', 'refund', 'kembalian']):
+            return 'Cashback & Refund'
+        return 'Pemasukan Lain'
+    return 'Lain-lain'
+
+
+def extract_nominal(entry):
+    if entry.get('nominal'):
+        return str(entry['nominal'])
+    berita = entry.get('berita') or ''
+    m = re.search(r'Nominal:\s*(?:Rp\.?\s*)?([\d.,]+)', berita, re.IGNORECASE)
+    if m:
+        return 'Rp ' + m.group(1)
+    ket = entry.get('keterangan') or ''
+    m2 = re.search(r'\((?:Rp\.?\s*)?([\d.,]+)\)', ket, re.IGNORECASE)
+    if m2:
+        return 'Rp ' + m2.group(1)
+    return str(ket)
 
 
 def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, direct_folder=False):
@@ -257,9 +316,13 @@ def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None
     by_month = {}
     for entry in entries:
         tgl = (entry.get('tanggal') or '').strip()
-        month_key = (tgl[5:7] if len(tgl) >= 7 and tgl[4] == '-' else
-                     tgl[3:5] if len(tgl) == 10 and tgl[2] == '/' else
-                     datetime.now(timezone(timedelta(hours=7))).strftime('%m'))
+        if len(tgl) >= 7 and tgl[4] == '-':
+            month_key = tgl[5:7]
+        elif len(tgl) >= 5 and '/' in tgl:
+            parts = tgl.split('/')
+            month_key = parts[1].zfill(2) if len(parts) >= 2 else datetime.now(timezone(timedelta(hours=7))).strftime('%m')
+        else:
+            month_key = datetime.now(timezone(timedelta(hours=7))).strftime('%m')
         tab_name = MONTH_NAMES.get(month_key, f"Bulan {month_key}")
         by_month.setdefault(tab_name, []).append(entry)
 
@@ -270,11 +333,14 @@ def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None
     for tab_name, items in by_month.items():
         rows = [FINANCE_HEADERS]
         for it in items:
+            nominal_val = extract_nominal(it)
+            cat_val = (it.get('kategori') or '').strip() or detect_category(it.get('keterangan', ''), it.get('berita', ''), it.get('tipe', ''))
             rows.append([
                 it.get('tanggal', ''),
                 it.get('mulai', ''),
                 it.get('tipe', ''),
-                str(it.get('nominal', it.get('keterangan', ''))),
+                cat_val,
+                nominal_val,
                 it.get('keterangan', ''),
                 it.get('berita', ''),
                 str(it.get('id', ''))

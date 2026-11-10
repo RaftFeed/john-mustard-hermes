@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
-from john.sheets import GoogleClient, sync_logbooks, sync_user_finance
+from john.sheets import GoogleClient, sync_logbooks, sync_user_finance, FINANCE_HEADERS
 import test_logbook as logbook_tests
 
 
@@ -81,6 +81,49 @@ class SheetsSyncTests(unittest.TestCase):
         self.assertEqual(self.logbook.active(self.caller)['spreadsheet_id'], 'fixture_sheet_2')
         self.assertEqual(self.store.get_setting('logbook_dirty'), '0')
 
+    def test_sync_user_finance_includes_category_column_and_detection(self):
+        written = []
+        class FinanceClient:
+            def ensure_subfolder(self, parent_folder, name):
+                return f"subfolder_{name}"
+            def ensure_finance_sheet(self, title, folder, key):
+                return 'fixture_finance_sheet'
+            def write_sheet(self, ident, values, tab=None):
+                written.append((ident, values, tab))
+
+        entries = [
+            {
+                'id': 1, 'tanggal': '2026-11-03', 'mulai': '12:00:00', 'tipe': 'pengeluaran',
+                'keterangan': 'Ayam baput (Rp 18,000)', 'kategori': 'Makanan & Minuman',
+                'nominal': '18000', 'berita': 'Ref chat'
+            },
+            {
+                'id': 2, 'tanggal': '2026-11-04', 'mulai': '13:00:00', 'tipe': 'pengeluaran',
+                'keterangan': 'Bensin pertalite', 'kategori': '',
+                'nominal': '', 'berita': 'Nominal: Rp 30,000 | Ref: Pertalite verza'
+            }
+        ]
+
+        url = sync_user_finance(self.store, self.caller, FinanceClient(), entries, folder_id='root_folder')
+        self.assertIn('fixture_finance_sheet', url)
+        self.assertEqual(len(written), 1)
+        ident, values, tab = written[0]
+        self.assertEqual(ident, 'fixture_finance_sheet')
+        self.assertEqual(values[0], FINANCE_HEADERS)
+        self.assertIn('Kategori', FINANCE_HEADERS)
+        self.assertEqual(FINANCE_HEADERS[3], 'Kategori')
+
+        # Row 1 has explicit category
+        row1 = values[1]
+        self.assertEqual(row1[2], 'pengeluaran')
+        self.assertEqual(row1[3], 'Makanan & Minuman')
+        self.assertEqual(row1[4], '18000')
+
+        # Row 2 has auto-detected category from transport keywords & extracted nominal from berita
+        row2 = values[2]
+        self.assertEqual(row2[2], 'pengeluaran')
+        self.assertEqual(row2[3], 'Transportasi')
+        self.assertEqual(row2[4], 'Rp 30,000')
 
 class MovedFolderTests(unittest.TestCase):
     setUpClass = SheetsSyncTests.__dict__['setUpClass']
@@ -119,4 +162,4 @@ class MovedFolderTests(unittest.TestCase):
                                direct_folder=True)
         self.assertIn('/moved_sheet/', url)
         self.assertEqual(writes[0][1], 'September')
-        self.assertEqual(writes[0][2][1][3], '12000')
+        self.assertEqual(writes[0][2][1][4], '12000')

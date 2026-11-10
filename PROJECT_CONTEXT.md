@@ -665,8 +665,11 @@ to monthly finance tabs instead of rewriting their first tab as an activity
 logbook. DD/MM/YYYY dates now select their actual month. SQLite/evidence remain
 authoritative. No Drive files are moved and existing file permissions stay intact.
 
-Verification: npm test passed; seven focused Sheets tests passed, including
+Verification: npm test passed; eight focused Sheets tests passed, including
 moved-file reuse without creating folders/files and correct finance month.
 Reviewed call sites and scoped ID ownership. Production activation and live sync
 are pending at this checkpoint. Creating new files in the manually created
 folders may need Google Picker authorization under the existing drive.file scope.
+
+Integrated concurrent finance category/manual-record changes from origin/main;
+kept its category detection, nominal extraction, date parser and existing tests.

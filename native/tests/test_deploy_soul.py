@@ -72,7 +72,8 @@ class DeploySoulTests(unittest.TestCase):
                     patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
                     patch.object(deploy_host, 'checked', side_effect=checked), \
                     patch.object(deploy_host, 'healthy', return_value=True), \
-                    patch.object(deploy_host.time, 'sleep'):
+                    patch.object(deploy_host.time, 'sleep'), \
+                    patch.object(deploy_host, 'ensure_external_deploy'):
                 if fail:
                     with self.assertRaisesRegex(RuntimeError, 'fixture upstream import failed' if smoke else 'activation rejected' if recovered else 'fixture activation failed'):
                         deploy_host.deploy(repo, sha, root)

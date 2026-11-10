@@ -187,6 +187,8 @@ def dispatch(store, caller, name, args, read_config, read_session):
             return logbook.draft(caller, args.get('path'), read_session('HERMES_SESSION_MESSAGE_ID', ''))
         if action == 'update':
             return logbook.update(caller, args.get('id'), args.get('changes'))
+        if action in {'record', 'add'}:
+            return logbook.record(caller, args.get('changes') or args.get('data') or {})
         if action in {'enable', 'disable'}:
             store.set_setting('logbook_enabled', '1' if action == 'enable' else '0')
         if action == 'export':
