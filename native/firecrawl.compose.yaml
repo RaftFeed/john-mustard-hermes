@@ -85,6 +85,9 @@ services:
       timeout: 5s
       retries: 5
       start_period: 180s
+    labels:
+    - traefik.http.middlewares.firecrawl-auth.basicauth.usersfile=/traefik/firecrawl.htpasswd
+    - traefik.http.middlewares.firecrawl-auth.basicauth.removeheader=true
   redis:
     image: redis:alpine
     networks:

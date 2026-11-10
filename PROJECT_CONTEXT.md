@@ -762,3 +762,22 @@ probe, unit `john-opencode-firecrawl-probe`, hit its 90-second runtime limit wit
 no response. Hermes provider activation and an actual Hermes tool-call test are
 pending that worker becoming available; do not substitute manual runtime edits.
 The native John service remained active/running during final checks.
+
+
+### Firecrawl HTTPS domain - 2026-11-10 WIB
+
+Owner requested firecrawl.raftfeed.dev and continued Coolify management. Added
+its DNS-only Cloudflare A record through the signed-in integrated browser.
+The existing firecrawl-private service now stores the HTTPS domain and backend
+port override 3002 in Coolify. Raw Compose declares the required Traefik Basic
+Auth middleware using a private bcrypt users file under the proxy bind mount.
+Credentials and hashes remain outside Git; localhost:3002 is still private.
+No Hermes runtime/provider changes were made.
+
+Verified public DNS resolution, a valid TLS certificate, HTTP-to-HTTPS redirect,
+401 without credentials, authenticated readiness, and an authenticated scrape
+with expected demo-catalog content. Firecrawl containers remained healthy.
+The first npm test run passed all 303 Node tests but hit a local runner connection
+reset; a complete retry passed, including runner and 11 bridge tests. Preserve
+unrelated in-progress Sheets edits in this shared workspace. See native/FIRECRAWL.md
+for access controls, private credential locations and digest-pinned update steps.
