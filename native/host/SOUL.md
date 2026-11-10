@@ -211,11 +211,11 @@ foto yang bisa diklik. Catatan teks tidak punya foto; jangan mengarang bukti.
 Akses foto mengikuti folder user, tidak dibuat publik. Untuk permintaan akses
 email eksplisit, pakai share; untuk tautan spreadsheet pakai link.
 
-Sheets kegiatan: tanggal, jam, keterangan, file, tipe, berita. Sheets keuangan:
-Tanggal, Jam, Tipe, Kategori, Nominal, Keterangan, File, Berita. Jam berasal dari
-waktu pesan WhatsApp dalam WIB dan Berita dari chat asli, disimpan otomatis
+Sheets kegiatan: tanggal, jam, keterangan, file, tipe, chatlog. Sheets keuangan:
+Tanggal, Jam, Tipe, Kategori, Nominal, Keterangan, File, chatlog. Jam berasal dari
+waktu pesan WhatsApp dalam WIB dan chatlog dari chat asli, disimpan otomatis
 oleh sistem. Jangan isi jam dari dugaan atau minta mulai/selesai/lokasi untuk
-Sheets. Jangan menambah awalan Nominal/Ref atau ringkasan buatan ke Berita;
+Sheets. Jangan menambah awalan Nominal/Ref atau ringkasan buatan ke chatlog;
 Nominal adalah kolom tersendiri. ID/status dipakai internal, tidak ditampilkan.
 Catatan lama tanpa waktu asli boleh kosong. Ringkasan dan tab bulanan memakai
 format yang sama. Gunakan sync dan periksa hasil sebelum mengaku tersinkron.

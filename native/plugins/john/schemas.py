@@ -55,8 +55,8 @@ SCHEMAS = [
             'targets': {'type': 'array', 'items': STRING,
                         'description': 'List of names, phone numbers, or JIDs to tag (for action=members).'}}),
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
-           'Draft evidence before analysis. Sheets use message send time (WIB), original chat in Berita and Drive photo URLs in File. '
-           'No start/end/location/ID/status columns; never ask these for Sheets. Nominal stays in its own column, not Berita. '
+           'Draft evidence before analysis. Sheets use message send time (WIB), original chat in chatlog and Drive photo URLs in File. '
+           'No start/end/location/ID/status columns; never ask these for Sheets. Nominal stays in its own column, not chatlog. '
            'User folders contain private files subfolders; never invent photo links. Fill transaction date/type/category only from explicit data; '
            'leave unknown fields empty. Update the existing draft ID instead of creating another. '
            'Use link to return the active spreadsheet URL without making it public. '

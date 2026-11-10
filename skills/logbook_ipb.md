@@ -6,10 +6,10 @@ description: Catat dan koreksi logbook kegiatan dari foto WhatsApp, pantau di Go
 ## Native Hermes: Sheets dan keuangan DM
 
 Gunakan `john_logbook`, bukan perintah # legacy. Sheets kegiatan memakai
-`tanggal,jam,keterangan,file,tipe,berita`; keuangan memakai
-`Tanggal,Jam,Tipe,Kategori,Nominal,Keterangan,File,Berita`. Jam dari waktu pesan
-WhatsApp dalam WIB; berita dari chat asli otomatis. Jangan meminta mulai,
-selesai atau lokasi untuk Sheets, dan jangan menaruh awalan Nominal/Ref di berita.
+`tanggal,jam,keterangan,file,tipe,chatlog`; keuangan memakai
+`Tanggal,Jam,Tipe,Kategori,Nominal,Keterangan,File,chatlog`. Jam dari waktu pesan
+WhatsApp dalam WIB; chatlog dari chat asli otomatis. Jangan meminta mulai,
+selesai atau lokasi untuk Sheets, dan jangan menaruh awalan Nominal/Ref di chatlog.
 Tanggal transaksi dan nominal tetap berdasarkan data pengguna.
 
 Folder tiap DM: `Keuangan/<user>/` atau `Logbook/<user>/`; foto asli ada di

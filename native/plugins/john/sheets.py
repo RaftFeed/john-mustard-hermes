@@ -319,8 +319,8 @@ MONTH_NAMES = {
     '05': 'Mei', '06': 'Juni', '07': 'Juli', '08': 'Agustus',
     '09': 'September', '10': 'Oktober', '11': 'November', '12': 'Desember'
 }
-SHEET_HEADERS = ['tanggal', 'jam', 'keterangan', 'file', 'tipe', 'berita']
-FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Kategori', 'Nominal', 'Keterangan', 'File', 'Berita']
+SHEET_HEADERS = ['tanggal', 'jam', 'keterangan', 'file', 'tipe', 'chatlog']
+FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Kategori', 'Nominal', 'Keterangan', 'File', 'chatlog']
 
 
 def message_time(row):

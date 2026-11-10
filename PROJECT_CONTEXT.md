@@ -788,6 +788,21 @@ fails to connect; an unrelated outgoing crawler commit must not be published
 as part of this task. Preserve all unrelated crawler work.
 
 
+Final owner label clarification: the visible column is `chatlog`, not Berita.
+Legacy SQLite/CSV field names remain unchanged. npm test and 22 focused format/
+Sheets tests passed after this label change.
+
+Earlier code 730daa3 was activated through the official deployer: 189 native tests
+passed, WhatsApp health connected, NRestarts=0. Live sync readback matched all
+five rendered tabs across three existing files; old Sheet1 became Ringkasan,
+original IDs/parents were preserved and dirty state is 0. Real private Drive
+photo upload passed checksum/size verification, repeated upload reused its ID,
+and no anyone permission existed. The synthetic probe photo was trashed after
+the check; the real per-user files folders remain. Both live SOUL profiles
+contain the updated spreadsheet/folder policy. Final chatlog-label activation
+is pending this checkpoint. Push main is withheld while unrelated outgoing
+crawler work remains unpublished; no force push or history rewrite was used.
+
 ### Firecrawl HTTPS domain - 2026-11-10 WIB
 
 Owner requested firecrawl.raftfeed.dev and continued Coolify management. Added
