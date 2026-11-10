@@ -31,7 +31,8 @@ def sync():
                       folder_id=get_secret('LOGBOOK_FOLDER_ID', '') or '',
                       sheet_id=get_secret('LOGBOOK_SHEET_ID', '') or '',
                       owner_folder_id=get_secret('LOGBOOK_OWNER_FOLDER_ID', '') or '',
-                      finance_folder_id=get_secret('FINANCE_FOLDER_ID', '') or '')
+                      finance_folder_id=get_secret('FINANCE_FOLDER_ID', '') or '',
+                      finance_owner_folder_id=get_secret('FINANCE_OWNER_FOLDER_ID', '') or '')
     finally:
         store.close()
 

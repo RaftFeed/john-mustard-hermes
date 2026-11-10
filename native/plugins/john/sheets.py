@@ -120,6 +120,20 @@ class GoogleClient:
             raise ValueError('Google tidak mengembalikan ID folder.')
         return ident
 
+    def ensure_parent(self, ident, folder):
+        if not ID_PATTERN.fullmatch(ident or '') or not ID_PATTERN.fullmatch(folder or ''):
+            raise ValueError('ID file atau folder tidak valid.')
+        base = 'https://www.googleapis.com/drive/v3/files/' + ident
+        meta = self.request('GET', base + '?fields=parents', headers=self.headers())
+        parents = meta.get('parents', [])
+        if folder not in parents:
+            params = {'addParents': folder, 'fields': 'id,parents'}
+            if parents:
+                params['removeParents'] = ','.join(parents)
+            result = self.request('PATCH', base + '?' + urllib.parse.urlencode(params), {}, self.headers())
+            if folder not in result.get('parents', []):
+                raise ValueError('Folder spreadsheet belum terverifikasi.')
+
     def ensure_finance_sheet(self, title, folder, key):
         if not ID_PATTERN.fullmatch(folder or '') or not re.fullmatch(r'[a-zA-Z0-9:_-]+', key):
             raise ValueError('ID folder atau key keuangan tidak valid.')
@@ -136,7 +150,6 @@ class GoogleClient:
         ident = result.get('id', '')
         if not ID_PATTERN.fullmatch(ident):
             raise ValueError('Google tidak mengembalikan ID spreadsheet.')
-        self.share_anyone_viewer(ident)
         return ident
 
     def write_sheet(self, ident, values, tab='Logbook'):
@@ -167,7 +180,7 @@ class GoogleClient:
         return f'https://docs.google.com/spreadsheets/d/{ident}/edit'
 
 
-def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id='', owner_folder_id='', finance_folder_id=''):
+def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id='', owner_folder_id='', finance_folder_id='', finance_owner_folder_id=''):
     caller.require_owner()
     store = logbook.store
     if not folder_id and not sheet_id:
@@ -189,7 +202,7 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id='', owner_f
                 rows = logbook.entries(caller, book['id'])
                 if finance_folder_id and 'keuangan' in book['name'].lower():
                     sync_user_finance(store, caller, client, rows, folder_id=finance_folder_id,
-                                      book=book, direct_folder=True)
+                                      book=book, owner_folder_id=finance_owner_folder_id, relocate=True)
                     continue
                 values = [list(COLUMNS) + ['id', 'status']]
                 for row in rows:
@@ -286,22 +299,27 @@ def extract_nominal(entry):
     return str(ket)
 
 
-def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, direct_folder=False):
+def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, owner_folder_id='', relocate=False):
     if not folder_id:
         raise ValueError('Folder Google Drive belum dikonfigurasi.')
     if not caller.chat_id:
         raise PermissionError('Scope user tidak valid.')
     now_year = datetime.now(timezone(timedelta(hours=7))).strftime('%Y')
-    safe_chat = re.sub(r'[^a-zA-Z0-9_-]', '_', caller.chat_id)
+    scope = (book or {}).get('name', '')
+    scope = scope.removeprefix('Keuangan - ') if scope.startswith('Keuangan - ') else caller.chat_id
+    safe_chat = re.sub(r'[^a-zA-Z0-9_-]', '_', scope)
     title = f"Keuangan {now_year} - {caller.chat_id.split('@')[0]}"
     spreadsheet_key = f"fin_{safe_chat}_{now_year}"
     target_folder_id = folder_id
     spreadsheet_id = (book or {}).get('spreadsheet_id', '')
-    if not spreadsheet_id and folder_id and not direct_folder:
-        # Put non-owner finance in their own subfolder
-        sender_label = caller.chat_id.split('@')[0]
-        subfolder_name = f"Keuangan - {sender_label}"
-        target_folder_id = client.ensure_subfolder(folder_id, subfolder_name)
+    # DM books get their own folder; existing group books stay at the finance root.
+    if not scope.endswith('@g.us'):
+        if caller.owner and scope == caller.chat_id and owner_folder_id:
+            target_folder_id = owner_folder_id
+        else:
+            target_folder_id = client.ensure_subfolder(folder_id, f"Keuangan - {safe_chat}")
+    if spreadsheet_id and relocate:
+        client.ensure_parent(spreadsheet_id, target_folder_id)
 
     if not spreadsheet_id:
         if book:

@@ -673,3 +673,26 @@ folders may need Google Picker authorization under the existing drive.file scope
 
 Integrated concurrent finance category/manual-record changes from origin/main;
 kept its category detection, nominal extraction, date parser and existing tests.
+
+
+### DM folder clarification — 2026-11-10 WIB
+
+Owner clarified finance must use one subfolder per DM user, analogous to the
+logbook hierarchy. FINANCE_OWNER_FOLDER_ID selects the owner's existing Rafid
+folder. Other DM folders use the scoped chat ID; owner maintenance derives the
+scope from each stored finance book, rather than putting all users in the owner's
+folder. Existing group finance files stay separate at the finance root. Existing
+spreadsheets are moved with verified parent updates and their IDs are preserved.
+New finance spreadsheets retain inherited permissions, without enabling public
+link sharing. Existing permissions are not changed.
+
+Live Drive API successfully created the owner's finance subfolder under the
+manually created Keuangan folder despite parent metadata being unavailable with
+drive.file. New subfolder creation is therefore verified, not blocked by that
+metadata limitation. No OAuth scope expansion is required.
+
+DM finance backend credentials/folder configuration is installed in the restricted
+profile as well as owner profile; existing WhatsApp admission and contact
+whitelist guards still apply. No terminal/tool privileges or Google OAuth scopes
+were expanded. Eleven focused Sheets tests and npm test passed after the DM
+clarification. Final activation/live readback remains pending.

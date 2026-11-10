@@ -136,6 +136,9 @@ class MovedFolderTests(unittest.TestCase):
         class Client:
             def ensure_subfolder(self, *args):
                 raise AssertionError('Must not recreate the old folder hierarchy')
+            def ensure_parent(self, ident, folder):
+                if folder != 'rafid_finance':
+                    raise AssertionError('Wrong finance user folder')
             def ensure_finance_sheet(self, *args):
                 raise AssertionError('Must reuse the existing finance file')
             def ensure_book(self, book, folder, key):
@@ -145,7 +148,7 @@ class MovedFolderTests(unittest.TestCase):
             def write_sheet(self, ident, values, tab=None):
                 writes.append((ident, tab))
         result = sync_logbooks(self.logbook, self.caller, Client(), folder_id='root',
-                               owner_folder_id='rafid_folder', finance_folder_id='finance_folder')
+                               owner_folder_id='rafid_folder', finance_folder_id='finance_folder', finance_owner_folder_id='rafid_finance')
         self.assertTrue(result['synced'])
         self.assertIn(('moved_1', None), writes)
         self.assertTrue(any(ident == f"moved_{finance['id']}" and tab is not None for ident, tab in writes))
@@ -159,7 +162,52 @@ class MovedFolderTests(unittest.TestCase):
         url = sync_user_finance(self.store, self.caller, Client(),
                                [{'tanggal': '08/09/2026', 'nominal': 12000}],
                                folder_id='finance_folder', book={'id': 1, 'spreadsheet_id': 'moved_sheet'},
-                               direct_folder=True)
+                               owner_folder_id='rafid_finance')
         self.assertIn('/moved_sheet/', url)
         self.assertEqual(writes[0][1], 'September')
         self.assertEqual(writes[0][2][1][4], '12000')
+
+
+class FinanceFolderIsolationTests(unittest.TestCase):
+    def test_each_dm_uses_its_own_folder_and_book(self):
+        from john.identity import Caller
+        folders, writes, moves = [], [], []
+        class Client:
+            def ensure_subfolder(self, parent, name):
+                folders.append((parent, name))
+                return name
+            def ensure_parent(self, ident, folder):
+                moves.append((ident, folder))
+            def write_sheet(self, ident, rows, tab=None):
+                writes.append(ident)
+        for number in ['10001', '10002']:
+            caller = Caller(number + '@s.whatsapp.net', (), False)
+            book = {'id': int(number), 'name': 'Keuangan - ' + caller.chat_id,
+                    'spreadsheet_id': 'sheet_' + number}
+            sync_user_finance(None, caller, Client(), [], folder_id='finance_root', book=book, relocate=True)
+        self.assertEqual(len(set(name for _, name in folders)), 2)
+        self.assertEqual(writes, ['sheet_10001', 'sheet_10002'])
+        self.assertEqual(moves, [('sheet_10001', folders[0][1]), ('sheet_10002', folders[1][1])])
+
+    def test_move_verifies_parent_without_changing_permissions(self):
+        calls = []
+        def request(method, url, body=None, headers=None):
+            calls.append((method, url))
+            return {'parents': ['old_folder' if method == 'GET' else 'user_folder']}
+        client = GoogleClient({}, request=request)
+        client._token = 'fixture'
+        client.ensure_parent('existing_sheet', 'user_folder')
+        self.assertEqual(calls[1][0], 'PATCH')
+        self.assertIn('addParents=user_folder', calls[1][1])
+        self.assertIn('removeParents=old_folder', calls[1][1])
+        self.assertTrue(all('/permissions' not in url for _, url in calls))
+
+    def test_new_finance_sheet_does_not_enable_public_link_sharing(self):
+        calls = []
+        def request(method, url, body=None, headers=None):
+            calls.append((method, url, body))
+            return {'files': []} if method == 'GET' else {'id': 'new_private_sheet'}
+        client = GoogleClient({}, request=request)
+        client._token = 'fixture'
+        self.assertEqual(client.ensure_finance_sheet('Finance', 'user_folder', 'user_key'), 'new_private_sheet')
+        self.assertTrue(all('/permissions' not in url for _, url, _ in calls))

@@ -209,18 +209,21 @@ def dispatch(store, caller, name, args, read_config, read_session):
             if not caller.owner:
                 url = sync_user_finance(store, caller, client, logbook.entries(caller),
                                         folder_id=finance_folder or folder_id, book=logbook.active(caller),
-                                        direct_folder=bool(finance_folder))
+                                        owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
+                                        relocate=bool(finance_folder))
                 return {'synced': True, 'url': url}
             book_active = logbook.active(caller)
             if 'keuangan' in book_active.get('name', '').lower():
                 url = sync_user_finance(store, caller, client, logbook.entries(caller),
                                         folder_id=finance_folder or folder_id, book=logbook.active(caller),
-                                        direct_folder=bool(finance_folder))
+                                        owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
+                                        relocate=bool(finance_folder))
                 return {'synced': True, 'url': url}
             return sync_logbooks(logbook, caller, client, folder_id=folder_id,
                                   sheet_id=read_config('LOGBOOK_SHEET_ID', '') or '',
                                   owner_folder_id=read_config('LOGBOOK_OWNER_FOLDER_ID', '') or '',
-                                  finance_folder_id=finance_folder)
+                                  finance_folder_id=finance_folder,
+                                  finance_owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '')
         return {'book': logbook.active(caller), 'entries': logbook.entries(caller),
                 'automatic_photos': store.get_setting('logbook_enabled') == '1',
                 'sync_pending': store.get_setting('logbook_dirty') == '1',
