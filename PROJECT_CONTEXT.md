@@ -799,8 +799,10 @@ original IDs/parents were preserved and dirty state is 0. Real private Drive
 photo upload passed checksum/size verification, repeated upload reused its ID,
 and no anyone permission existed. The synthetic probe photo was trashed after
 the check; the real per-user files folders remain. Both live SOUL profiles
-contain the updated spreadsheet/folder policy. Final chatlog-label activation
-is pending this checkpoint. Push main is withheld while unrelated outgoing
+contain the updated spreadsheet/folder policy. Final chatlog-label code
+6086eaa was activated through the official deployer with connected health.
+Live sync/readback then matched all five tabs, including chatlog headers;
+dirty state is 0 and original file IDs/parents remain intact. Push main is withheld while unrelated outgoing
 crawler work remains unpublished; no force push or history rewrite was used.
 
 ### Firecrawl HTTPS domain - 2026-11-10 WIB
