@@ -167,7 +167,7 @@ class GoogleClient:
         return f'https://docs.google.com/spreadsheets/d/{ident}/edit'
 
 
-def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
+def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id='', owner_folder_id='', finance_folder_id=''):
     caller.require_owner()
     store = logbook.store
     if not folder_id and not sheet_id:
@@ -183,11 +183,14 @@ def sync_logbooks(logbook, caller, client, *, folder_id='', sheet_id=''):
             initial = snapshot()
             if folder_id and not store.get_setting('logbook_instance_id'):
                 store.set_setting('logbook_instance_id', str(uuid.uuid4()))
-            owner_folder_id = folder_id
-            if folder_id:
-                owner_folder_id = client.ensure_subfolder(folder_id, 'Logbook Rafid')
+            if not owner_folder_id:
+                owner_folder_id = client.ensure_subfolder(folder_id, 'Logbook Rafid') if folder_id else ''
             for book in logbook.books(caller):
                 rows = logbook.entries(caller, book['id'])
+                if finance_folder_id and 'keuangan' in book['name'].lower():
+                    sync_user_finance(store, caller, client, rows, folder_id=finance_folder_id,
+                                      book=book, direct_folder=True)
+                    continue
                 values = [list(COLUMNS) + ['id', 'status']]
                 for row in rows:
                     evidence = logbook.vault.get(caller, row['vault_id'])
@@ -224,7 +227,7 @@ MONTH_NAMES = {
 FINANCE_HEADERS = ['Tanggal', 'Jam', 'Tipe', 'Nominal', 'Keterangan', 'Bukti Chat / Referensi', 'ID Bukti']
 
 
-def sync_user_finance(store, caller, client, entries, *, folder_id=''):
+def sync_user_finance(store, caller, client, entries, *, folder_id='', book=None, direct_folder=False):
     if not folder_id:
         raise ValueError('Folder Google Drive belum dikonfigurasi.')
     if not caller.chat_id:
@@ -234,18 +237,29 @@ def sync_user_finance(store, caller, client, entries, *, folder_id=''):
     title = f"Keuangan {now_year} - {caller.chat_id.split('@')[0]}"
     spreadsheet_key = f"fin_{safe_chat}_{now_year}"
     target_folder_id = folder_id
-    if folder_id:
+    spreadsheet_id = (book or {}).get('spreadsheet_id', '')
+    if not spreadsheet_id and folder_id and not direct_folder:
         # Put non-owner finance in their own subfolder
         sender_label = caller.chat_id.split('@')[0]
         subfolder_name = f"Keuangan - {sender_label}"
         target_folder_id = client.ensure_subfolder(folder_id, subfolder_name)
 
-    spreadsheet_id = client.ensure_finance_sheet(title, target_folder_id, spreadsheet_key)
+    if not spreadsheet_id:
+        if book:
+            spreadsheet_key += f"_book_{book['id']}"
+            title = book['name']
+        spreadsheet_id = client.ensure_finance_sheet(title, target_folder_id, spreadsheet_key)
+        if book:
+            with store.db:
+                store.db.execute('UPDATE logbook_books SET spreadsheet_id=? WHERE id=?',
+                                 (spreadsheet_id, book['id']))
 
     by_month = {}
     for entry in entries:
         tgl = (entry.get('tanggal') or '').strip()
-        month_key = tgl[5:7] if len(tgl) >= 7 and tgl[4] == '-' else datetime.now(timezone(timedelta(hours=7))).strftime('%m')
+        month_key = (tgl[5:7] if len(tgl) >= 7 and tgl[4] == '-' else
+                     tgl[3:5] if len(tgl) == 10 and tgl[2] == '/' else
+                     datetime.now(timezone(timedelta(hours=7))).strftime('%m'))
         tab_name = MONTH_NAMES.get(month_key, f"Bulan {month_key}")
         by_month.setdefault(tab_name, []).append(entry)
 

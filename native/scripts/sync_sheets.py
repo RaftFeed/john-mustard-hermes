@@ -29,7 +29,9 @@ def sync():
         client = GoogleClient(json.loads(credentials.read_text()))
         sync_logbooks(Logbook(store, configured_vault(store, get_secret)), caller, client,
                       folder_id=get_secret('LOGBOOK_FOLDER_ID', '') or '',
-                      sheet_id=get_secret('LOGBOOK_SHEET_ID', '') or '')
+                      sheet_id=get_secret('LOGBOOK_SHEET_ID', '') or '',
+                      owner_folder_id=get_secret('LOGBOOK_OWNER_FOLDER_ID', '') or '',
+                      finance_folder_id=get_secret('FINANCE_FOLDER_ID', '') or '')
     finally:
         store.close()
 

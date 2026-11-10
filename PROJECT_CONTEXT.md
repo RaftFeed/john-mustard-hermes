@@ -649,3 +649,24 @@ was introduced. Skills requiring external CLIs/accounts still require their own
 installed dependencies/authentication; copying a skill is not proof of those
 integrations working. The Codex app's connected plugins are not migrated by this
 filesystem profile installation.
+
+
+## Drive hierarchy reconfiguration — 2026-11-10 WIB
+
+Browser verified the owner moved existing files into John Mustard / Logbook /
+Rafid and John Mustard / Keuangan. Existing spreadsheet IDs remain valid; the
+Google drive.file credential cannot read metadata for the manually created
+folders. Folder IDs stay in private runtime configuration, outside Git.
+
+Native Sheets supports LOGBOOK_OWNER_FOLDER_ID and FINANCE_FOLDER_ID as direct
+targets, retaining legacy fallback when unset. Manual finance sync reuses and
+persists the scoped book spreadsheet ID; owner maintenance routes finance books
+to monthly finance tabs instead of rewriting their first tab as an activity
+logbook. DD/MM/YYYY dates now select their actual month. SQLite/evidence remain
+authoritative. No Drive files are moved and existing file permissions stay intact.
+
+Verification: npm test passed; seven focused Sheets tests passed, including
+moved-file reuse without creating folders/files and correct finance month.
+Reviewed call sites and scoped ID ownership. Production activation and live sync
+are pending at this checkpoint. Creating new files in the manually created
+folders may need Google Picker authorization under the existing drive.file scope.
