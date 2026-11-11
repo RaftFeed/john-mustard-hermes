@@ -910,3 +910,9 @@ Final implementation verification: nine persona/privacy regressions passed, full
 
 Official deployer activated pushed release 9cd8c91eac2c39fb8989ffb66e29ffeafcf94817 via separate user unit john-opencode-group-sender-activation-20261111. Independent live readback confirms code release and both persona hashes b60f5c68d29583998d9069335a2bd3deb07f2f8bcdf818b8e0802a1bf348ff07 match tested source. Service active, NRestarts=0, bridge connected queue0. Worker verification confirms configs byte-unchanged, 20 aliases each, owner transport disabled, retained old-release file hash unchanged. Reported untracked file is outside active fixed Vault root and old release remains intact; no data moved/deleted. Native VPS suite 193 tests passed, nine persona regressions passed, full npm test passed locally. VPS npm run reached 305 passing Node tests but system Python lacked Flask; not a product failure or a full VPS npm pass. Real incoming group quote/current sender/mention acceptance remains untested; no outbound WA probe sent. Evidence JSON remains private under runtime tasks. Worker session ses_e365373e6ffebVAqYosMsdGeC7.
 
+
+## Workflow interview - 2026-11-11 WIB
+
+Agreed behavior is recorded in .plans/john-workflow-spec.md: responsive secretary alongside one persistent technical worker, serial queue, relevant message steering, automatic bounded approach/model changes, milestone/blocker/completion updates and queryable status. Interrupted work after restart must report and wait for owner resume, never auto-resume. Main concern is silent stalls. Interview authorizes specification only; no runtime changes implemented. Timing thresholds remain to be measured.
+
+Specification review and git diff whitespace check passed; required npm test passed (exit 0). No runtime/configuration changes performed.
