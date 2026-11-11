@@ -878,3 +878,10 @@ known crawl IDs resume polling. Cancelled partial results are not collected. Map
 may return no URLs without a discoverable sitemap/index. Screenshots/AI extraction,
 Search, billing, Agent and Browser are omitted. Build a new local image before
 changing its Coolify tag; retain the data volume and disabled public Traefik route.
+
+## OpenAI model choices - 2026-11-11 WIB
+
+Authenticated central 9Router catalog exposes 20 cx models. Laptop OpenCode raftfeedAI config now contains all 20, reload/discovery passed, other settings match the private backup, and cx/gpt-6.1-sol returned the expected marker (HTTP 200). npm test passed: 305 Node tests, module/runner checks and 11 bridge tests. See native/OPENAI_MODELS.md.
+
+VPS OpenCode and both John profiles are requested but NOT yet verified complete. Native OpenCode worker session ses_e36d4d96dffeM5Sa9q4qkinyAs was resumed in unit john-opencode-openai-finish-20261111; inspect its private task result before retrying mutations. Last configuration readback before resume showed zero cx entries/aliases. SSH then stalled/timeouts, so worker effects and old-unit stop remain uncertain. Preserve defaults (live John Flash Medium), credentials, permissions and sessions. Six unrelated outgoing commits predate this task; do not publish them with this documentation change.
+
