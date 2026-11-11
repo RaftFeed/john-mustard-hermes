@@ -885,3 +885,6 @@ Authenticated central 9Router catalog exposes 20 cx models. Laptop OpenCode raft
 
 VPS OpenCode and both John profiles are requested but NOT yet verified complete. Native OpenCode worker session ses_e36d4d96dffeM5Sa9q4qkinyAs was resumed in unit john-opencode-openai-finish-20261111; inspect its private task result before retrying mutations. Last configuration readback before resume showed zero cx entries/aliases. SSH then stalled/timeouts, so worker effects and old-unit stop remain uncertain. Preserve defaults (live John Flash Medium), credentials, permissions and sessions. Six unrelated outgoing commits predate this task; do not publish them with this documentation change.
 
+
+Follow-up verified readback: VPS OpenCode provider 9router now contains all 20 cx model entries. John default/owner still have zero model_aliases and both retain ag/gemini-3.8-flash-medium. Worker units john-opencode-openai-direct-20261111 and john-opencode-openai-aliases-20261111 exhausted their bounded runs without the required result JSON; the latter is inactive. John service remains active. Alias activation remains incomplete; do not claim OpenAI selection on John is configured. Earlier worker stop completed. Latest worker session: ses_e36c7e497ffe61CRRwnb07gt6I.
+

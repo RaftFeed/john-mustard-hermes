@@ -27,3 +27,9 @@ These are additions to installed private configuration, not a change to
 `model_tiers.json` or the default policy used by fresh provisioning. Private
 configuration backups and worker evidence remain outside Git. No WhatsApp
 test message is sent by this task.
+
+Final readback: VPS OpenCode has all 20 cx entries. Native John aliases remain
+unconfigured (zero in each profile) after bounded worker timeouts. John is
+active and retains Flash Medium in both profiles. No successful native alias
+activation or WhatsApp model-selection test is claimed.
+
