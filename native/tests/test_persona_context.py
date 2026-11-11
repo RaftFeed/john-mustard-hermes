@@ -83,3 +83,37 @@ class PersonaContextTests(unittest.TestCase):
         for malformed in [{'botIds': None}, {'botIds': '90000@lid'},
                           {'botIds': ['90000@lid'], 'mentionedIds': None}]:
             self.assertFalse(addressed_group(self.event(raw=malformed)))
+
+    def test_quote_author_is_separate_from_sender_and_mentions(self):
+        event = self.event('90003@lid', raw={'quotedParticipant': '90002@lid',
+                                           'mentionedIds': ['90001@lid']})
+        text, data = self.context(event)
+        self.assertEqual(data['speaker_name'], 'belum terverifikasi')
+        self.assertEqual(data['quoted_author'], {'status': 'contact_match', 'name': 'Mami'})
+        self.assertFalse(data['owner_privilege'])
+        self.assertNotIn('Panggil Bunda', text)
+        self.assertNotIn('15551230002', text)
+
+    def test_quote_unknown_and_malformed_never_borrow_mention_identity(self):
+        for author in [None, {}, '90003@lid', 'Mami', '../../secret@lid']:
+            _, data = self.context(self.event('90003@lid', raw={
+                'quotedParticipant': author, 'mentionedIds': ['90002@lid']}))
+            self.assertIsNone(data['quoted_author']['name'])
+
+    def test_native_quote_field_and_transport_display_label(self):
+        event = self.event('90003@lid')
+        event.reply_to_author_id = '90002@lid'
+        event.source.user_name = 'Nama WhatsApp'
+        _, data = self.context(event)
+        self.assertEqual(data['quoted_author']['name'], 'Mami')
+        self.assertEqual(data['speaker_display_name'], 'Nama WhatsApp')
+        self.assertEqual(data['speaker_name'], 'belum terverifikasi')
+
+    def test_dm_quote_does_not_disclose_another_contact(self):
+        _, data = self.context(self.event('90003@lid', group=False,
+                                        raw={'quotedParticipant': '90002@lid'}))
+        self.assertIsNone(data['quoted_author']['name'])
+        event = self.event('90003@lid')
+        event.source.user_name = '90003@lid'
+        _, data = self.context(event)
+        self.assertNotIn('speaker_display_name', data)

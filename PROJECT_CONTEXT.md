@@ -675,7 +675,7 @@ Integrated concurrent finance category/manual-record changes from origin/main;
 kept its category detection, nominal extraction, date parser and existing tests.
 
 
-### DM folder clarification — 2026-11-10 WIB
+### DM folder clarification ï¿½ 2026-11-10 WIB
 
 Owner clarified finance must use one subfolder per DM user, analogous to the
 logbook hierarchy. FINANCE_OWNER_FOLDER_ID selects the owner's existing Rafid
@@ -900,3 +900,8 @@ Final verification npm test passed again (exit 0), including Node suite, module/
 User reported silence in group mentions and DM. Service/bridge were active/connected but watch admission_conflict repeated. Separate OpenCode build worker cx/gpt-6.1-sol (unit john-opencode-wa-recover-20261111) found owner profile also enabled WhatsApp transport. Backed up owner config privately, set only owner.platforms.whatsapp.enabled true -> false using native setter; non-owner/default config retains sole transport. Worker comparison reported unrelated config unchanged. Restart completed at 07:06:10 UTC (14:06:10 WIB); independent readback verifies default enabled, owner disabled, 20 aliases each, connected queue0 and service active. Logs since restart contain no admission_conflict. Worker reached runtime limit before final result JSON, so source evidence is its journal and private backup. No outbound test message or history reset. Real incoming DM/group response remains unverified.
 
 Repository npm test passed after recovery (exit 0, Node/module/runner checks and 11 bridge tests).
+
+## Group quote author implementation - 2026-11-11 WIB
+
+Live adapter already populates reply_to_author_id from bridge quotedParticipant, but John persona omitted it. persona.py now emits separate quoted_author status/name for group quotes using existing transport_aliases and bounded read-only contact lookup; no quote preferences/phone numbers or owner privilege. Current speaker display label is explicitly unverified. Eight persona tests passed before final privacy review; final checks pending. VPS worker stopped before implementation because its GitHub SSH credential cannot fetch configured repo; laptop GitHub push works. Implementation is local and activation pending. Preserve production's sole default WhatsApp transport and owner transport disabled.
+Final implementation verification: nine persona/privacy regressions passed, full npm test passed (exit 0); diff/callers reviewed for quote/current sender separation and unchanged authority. Activation remains pending.

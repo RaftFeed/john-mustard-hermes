@@ -212,3 +212,7 @@ new format. Removed columns and stale rows are cleared. Transport provenance
 is captured before model rewrites, scoped to authenticated chat/user/message,
 and cannot be supplied through model fields. SQLite/evidence and the separate
 eight-column IPB CSV contract remain authoritative.
+
+## Group quoted-author context - 2026-11-11
+
+Native John persona context separates current sender, quoted group author and mention targets. Structured transport metadata and verified phone/LID mappings resolve contact names; missing names remain unknown. Quote authors contribute no permissions, private preferences or phone numbers. Current sender display labels remain unverified. See native/PER_MESSAGE_CONTEXT.md.

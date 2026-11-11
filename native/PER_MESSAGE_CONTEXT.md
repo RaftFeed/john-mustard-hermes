@@ -34,3 +34,7 @@ preference, the next sender gets no Mami context, unrelated notes remain absent,
 owner-group privilege remains false, malformed mappings fail closed, and actual
 photo capture still composes with speaker context. No messages were sent to WA
 to run these tests.
+
+## Group quote author context - 2026-11-11
+
+John now distinguishes the current authenticated speaker from the author of a quoted group message and from mention targets. Native reply_to_author_id (or structured bridge quotedParticipant) supplies the quote author; matching contact names use existing bidirectional phone/LID mapping. Only the matched name is included, never that author's preferences, other notes or telephone number. Unknown/malformed authors stay explicitly unknown. Current sender display names are unverified transport labels and never confer privilege. No quote-author contact lookup is added for DMs. Admission, permissions and storage schema are unchanged.
