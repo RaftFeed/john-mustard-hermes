@@ -888,3 +888,9 @@ VPS OpenCode and both John profiles are requested but NOT yet verified complete.
 
 Follow-up verified readback: VPS OpenCode provider 9router now contains all 20 cx model entries. John default/owner still have zero model_aliases and both retain ag/gemini-3.8-flash-medium. Worker units john-opencode-openai-direct-20261111 and john-opencode-openai-aliases-20261111 exhausted their bounded runs without the required result JSON; the latter is inactive. John service remains active. Alias activation remains incomplete; do not claim OpenAI selection on John is configured. Earlier worker stop completed. Latest worker session: ses_e36c7e497ffe61CRRwnb07gt6I.
 
+
+## OpenAI aliases completed and worker diagnosis - 2026-11-11 WIB
+
+Supersedes incomplete alias checkpoints above. OpenCode build worker with cx/gpt-6.1-sol completed both profiles (unit john-opencode-openai-sol-20261111, session ses_e36a4eed4ffemLtMU3FCalgDCo). Independent readback verifies 20 cx aliases per profile, exact equality of all non-alias config with private backups, unchanged Flash Medium defaults and active John service. No restart or WA message. Result JSON is private runtime evidence. Flash High workers repeatedly explored profile/launcher source and were killed by systemd RuntimeMaxSec, not observed model network timeouts. Session database confirms agent build; research-agent misselection was ruled out. Sol completed the same bounded setter task; use explicit build agent and verified paths for future worker tasks. This comparison supports a model/task execution issue, not proof of a general OpenCode defect.
+
+Final verification npm test passed again (exit 0), including Node suite, module/runner checks and 11 bridge tests. Push remains withheld because six unrelated outgoing commits predate this task.
