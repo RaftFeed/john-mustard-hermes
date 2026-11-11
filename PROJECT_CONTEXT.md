@@ -1,5 +1,50 @@
 # John Mustard Hermes — konteks proyek
 
+## Verified correction handoff — 2026-11-11 UTC
+
+Root-reviewed corrections now pass 21 workflow/config/concurrency tests and full
+pinned native suite (214 tests). Full `npm test` passed with Node22 and external
+runner-test virtualenv: 305 Node tests, module self-tests, runner integration,
+11 bridge tests. Initial native invocations failed from missing bootstrap/home
+and Node22 PATH; corrected invocation passed without dependency changes.
+
+Verifier checks real subprocess exits and Git state, rereads main after gates,
+and rejects stale deployment ledgers predating task baseline capture, mismatched
+healthy/active ledgers, wrong release path and disconnected service/bridge.
+Operator `--finish` reruns those gates; supplied worker JSON cannot authorize
+completion. Regression tests cover stale ledger, remote drift and forged done
+receipt. Startup recovery and managed config preservation are covered by isolated
+native tests; no live profile/transport/alias edits were made. Historical selective
+readback remains 20 aliases per profile, not a new live acceptance claim.
+
+Correction is for root review and exact-SHA push using cumulative checkpoint
+bundle. No push or deployment performed in this correction session. Full ALL6
+live worker/WhatsApp acceptance remains pending pushed deployment; fixture success
+does not establish delivery or owner-request semantic acceptance. Verifier and
+worker share the existing non-root service identity; receipts are operational
+checks, not an OS security boundary against a malicious host-capable worker.
+
+## Root review repair checkpoint — 2026-11-11 UTC
+
+Root reported importing `dd2f08f` and `0aabc57`; only `dd2f08f` push independently
+verified. Fixed OpenCode1.19.3 greedy `--file`: static positional message now
+immediately follows `run`. Actual no-tools CLI probe exit0 returned
+`WORKFLOW_ARGV_OK` with no tool events; session `ses_e361587caffeSCZ6ZtVu6jExoD`.
+Existing `.ssh/john-native-github` identity read intended remote main `dd2f08f`
+and dry-run task-branch push passed. Default SSH identity reproduces repo-not-found;
+no credentials/config changed. Worker/verifier now explicitly choose existing key.
+
+`workflow_verify.py` independently runs bounded npm/native subprocess gates,
+reads baseline/local/remote Git SHA, and checks official deploy ledgers/code link,
+service and bridge health for runtime changes. Normal stopped workers can finish
+automatically when gates prove completion; no worker done text consumed. Read-only,
+unpublished unchanged-baseline attempts may automatically retry next model once;
+uncertain shell/write effects remain blocked. Gateway restart always waits for
+explicit owner resume. Worker JSON stdout is captured per attempt; distinct
+completed read/test tools supplement Git progress, duplicate events do not reset
+600-second idle window; systemd runtime remains 1800 seconds. Resource ceilings
+remain configurable, not measured SLAs. Final checks recorded above.
+
 ## Workflow implementation checkpoint — 2026-11-11 UTC
 
 Owner authorized all six workflow improvements in `.plans/john-workflow-spec.md`.

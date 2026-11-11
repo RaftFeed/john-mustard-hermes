@@ -1,0 +1,199 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import upstream
+sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+from john.workflow_supervisor import launch, policy, automatic_settle
+from john.workflow_verify import progress, verify, git_environment
+from john.workflow import Workflow
+from john.identity import Caller
+
+
+class VerificationTests(unittest.TestCase):
+    def test_operator_finish_rejects_worker_written_done_receipt(self):
+        import importlib.util
+        script = Path(__file__).parents[1] / 'scripts/workflow_operator.py'
+        spec = importlib.util.spec_from_file_location('workflow_operator_fixture', script)
+        operator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(operator)
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / 'runtime').mkdir()
+            w = Workflow(home / 'runtime/john-workflow.db')
+            w.enqueue(Caller('12345', ('12345',), True), 'request', 'Fixture', 'Local changes')
+            row = w.claim()
+            w.observe(row['task_id'], row['token'], {'uncertain_effects': True}, alive=False,
+                      max_attempts=2, stagnant_limit=3)
+            w.close()
+            receipt = home / 'done.json'
+            receipt.write_text(json.dumps({'uncertain_effects': False,
+                'acceptance_verified': True, 'verification': 'worker says done'}))
+            with patch.object(sys, 'argv', ['workflow_operator', '--home', str(home), '--id',
+                      row['task_id'], '--evidence', str(receipt), '--finish']), \
+                    patch.dict('os.environ', {'JOHN_HERMES_SOURCE': str(upstream.SOURCE)}), \
+                    patch('john.workflow_verify.verify', return_value={'acceptance_verified': False,
+                        'uncertain_effects': False, 'worker_stopped': True}) as verifier:
+                with self.assertRaises(ValueError):
+                    operator.main()
+                verifier.assert_called_once()
+            w = Workflow(home / 'runtime/john-workflow.db')
+            self.addCleanup(w.close)
+            self.assertNotEqual(w.db.execute('SELECT state FROM john_workflow').fetchone()[0], 'completed')
+
+    def test_launch_positional_message_precedes_greedy_file_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            task = root / 't_123abc'
+            (task / 'worktree').mkdir(parents=True)
+            settings = policy(root)
+            row = {'task_id': 't_123abc', 'attempt': 1, 'body': 'Fixture instructions',
+                   'evidence': '{}', 'steering': '[]'}
+            calls = []
+            def command(argv, **kwargs):
+                calls.append(argv)
+                if argv[1:3] == ['models', '9router']:
+                    return '\n'.join(settings['worker_models'])
+                if 'get-url' in argv:
+                    return 'git@github.com:RaftFeed/john-mustard-hermes.git'
+                return ''
+            with patch('john.workflow_supervisor.command', side_effect=command):
+                launch(root, root, row, settings)
+            argv = calls[-1]
+            run = argv.index('run')
+            self.assertEqual(argv[run + 1], 'Implement attached owner task and record verified evidence.')
+            self.assertEqual(argv[-2:], ['--file', str(task / 'task.md')])
+            self.assertIn('--setenv=GIT_TERMINAL_PROMPT=0', argv)
+            self.assertTrue(any('StandardOutput=append:' in arg for arg in argv))
+
+    def test_structured_read_and_test_progress_but_duplicate_not_progress(self):
+        def event(stamp, tool, output):
+            return json.dumps({'type': 'tool_use', 'timestamp': stamp * 1000, 'sessionID': 'fixture',
+                'part': {'tool': tool, 'state': {'status': 'completed', 'input': {'filePath': 'x'}, 'output': output}}})
+        events = '\n'.join([event(100, 'read', 'source'), event(200, 'bash', 'tests passed'),
+                            event(300, 'read', 'source')])
+        result = progress(events)
+        self.assertEqual(result['event_progress_at'], 200)
+        self.assertEqual(result['unique_observations'], 2)
+        self.assertEqual(result['session_id'], 'fixture')
+        self.assertEqual(progress(json.dumps({'type': 'text', 'timestamp': 999999, 'part': {'text': 'done'}}))['event_progress_at'], 0)
+
+    def test_automatic_completion_requires_independent_verifier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            w = Workflow(home / 'workflow.db')
+            self.addCleanup(w.close)
+            w.enqueue(Caller('12345', ('12345',), True), 'request', 'Fixture', 'Local changes')
+            row = w.claim()
+            with patch('john.workflow_verify.verify', return_value={'acceptance_verified': True,
+                       'uncertain_effects': False, 'verification': 'independent subprocesses'}):
+                automatic_settle(w, home, home, row, {'max_attempts': 2})
+            state = w.db.execute('SELECT state FROM john_workflow').fetchone()[0]
+            self.assertEqual(state, 'completed')
+
+    def test_safe_alternate_retry_and_unknown_effect_block(self):
+        for safe in [False, True]:
+            with self.subTest(safe=safe), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                w = Workflow(home / 'workflow.db')
+                try:
+                    w.enqueue(Caller('12345', ('12345',), True), 'request', 'Fixture', 'Local changes')
+                    row = w.claim()
+                    with patch('john.workflow_verify.verify', return_value={'acceptance_verified': False,
+                               'uncertain_effects': not safe, 'safe_local_retry': safe,
+                               'blocker': 'verification_tests_failed'}):
+                        automatic_settle(w, home, home, row, {'max_attempts': 2})
+                    self.assertEqual(w.db.execute('SELECT state FROM john_workflow').fetchone()[0],
+                                     'queued' if safe else 'blocked')
+                finally:
+                    w.close()
+
+    def test_real_subprocess_exit_status_and_sha_not_worker_text(self):
+        from john.workflow_verify import run
+        receipt, output = run([sys.executable, '-c', 'print("done");raise SystemExit(7)'])
+        self.assertEqual(receipt['exit'], 7)
+        self.assertEqual(output, 'done')
+        self.assertEqual(len(receipt['output_sha256']), 64)
+
+    def test_independent_verifier_requires_matching_remote_and_test_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'home/profiles/owner'
+            home.mkdir(parents=True)
+            work = root / 'task/worktree'
+            work.mkdir(parents=True)
+            base, sha = 'a' * 40, 'b' * 40
+            (work.parent / 'baseline.sha').write_text(base)
+            python = root / 'private/tasks/workflow-test-env/bin/python'
+            python.parent.mkdir(parents=True)
+            python.touch()
+            for exit_code, remote, expected in [(0, sha, True), (7, sha, False), (0, base, False)]:
+                def git_result(work, *args):
+                    if args[:2] == ('remote', 'get-url'):
+                        return 'git@github.com:RaftFeed/john-mustard-hermes.git'
+                    if args == ('rev-parse', 'HEAD'):
+                        return sha
+                    if args[:1] == ('ls-remote',):
+                        return remote + '\trefs/heads/main' if args[-1] == 'refs/heads/main' else ''
+                    if args[:2] == ('branch', '--show-current'):
+                        return 'codex/t_123abc'
+                    if args[:2] == ('diff', '--name-only'):
+                        return 'src/example.js'
+                    return ''
+                with self.subTest(exit=exit_code, remote=remote), \
+                        patch('john.workflow_verify.git', side_effect=git_result), \
+                        patch('john.workflow_verify.run', return_value=({'exit': exit_code, 'output_sha256': 'fixture'}, '')):
+                    result = verify(work, home, {'test_timeout_seconds': 180}, events='')
+                self.assertEqual(result['acceptance_verified'], expected)
+                self.assertEqual(len(result['tests']), 2)
+
+    def test_stale_deploy_ledger_and_remote_drift_cannot_finish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'home/profiles/owner'
+            home.mkdir(parents=True)
+            work = root / 'task/worktree'
+            work.mkdir(parents=True)
+            base, sha = 'a' * 40, 'b' * 40
+            (work.parent / 'baseline.sha').write_text(base)
+            python = root / 'private/tasks/workflow-test-env/bin/python'
+            python.parent.mkdir(parents=True)
+            python.touch()
+            release = root / 'releases' / sha
+            release.mkdir(parents=True)
+            (root / 'code').symlink_to(release)
+            boundary = time.time()
+            for stale, drift, expected in [(False, False, True), (True, False, False), (False, True, False)]:
+                ledger = {'sha': sha, 'time': int(boundary) - 60 if stale else time.time()}
+                for name in ['active-release.json', 'last-healthy-release.json']:
+                    (root / name).write_text(json.dumps(ledger))
+                reads = []
+                def git_result(work, *args):
+                    if args[:2] == ('remote', 'get-url'):
+                        return 'git@github.com:RaftFeed/john-mustard-hermes.git'
+                    if args == ('rev-parse', 'HEAD'):
+                        return sha
+                    if args[:1] == ('ls-remote',):
+                        if args[-1] != 'refs/heads/main':
+                            return ''
+                        reads.append(1)
+                        return (base if drift and len(reads) > 1 else sha) + '\trefs/heads/main'
+                    if args[:2] == ('branch', '--show-current'):
+                        return 'codex/t_123abc'
+                    if args[:2] == ('diff', '--name-only'):
+                        return 'native/example.py'
+                    return ''
+                health = unittest.mock.MagicMock()
+                health.__enter__.return_value.read.return_value = json.dumps({
+                    'status': 'connected', 'session': str(root / 'home/platforms/whatsapp/session')}).encode()
+                with self.subTest(stale=stale, drift=drift), \
+                        patch('john.workflow_verify.git', side_effect=git_result), \
+                        patch('john.workflow_verify.run', return_value=({'exit': 0}, '')), \
+                        patch('john.workflow_verify.urllib.request.urlopen', return_value=health):
+                    result = verify(work, home, {'test_timeout_seconds': 180},
+                                    not_before=boundary, events='{"type":"text","part":{"text":"done"}}')
+                self.assertEqual(result['acceptance_verified'], expected)

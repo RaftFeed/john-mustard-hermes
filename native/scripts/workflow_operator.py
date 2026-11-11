@@ -24,7 +24,8 @@ def main():
     import hermes_bootstrap
     sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
     from john.workflow import Workflow
-    from john.workflow_supervisor import unit_alive
+    from john.workflow_supervisor import unit_alive, policy
+    from john.workflow_verify import verify
     from john.locks import exclusive_lock
     home = args.home.resolve(strict=True)
     evidence = json.loads(args.evidence.read_text())
@@ -38,10 +39,10 @@ def main():
                 raise ValueError('Worker absent or still alive; cannot reconcile.')
             evidence['worker_stopped'] = True
             if args.finish:
-                # Operator must independently verify requested acceptance, tests,
-                # SHA, push/deploy and delivery before supplying this receipt.
-                if not evidence.get('verification'):
-                    raise ValueError('Independent verification evidence required.')
+                # Supplied JSON (including worker result.json) is never authority
+                # for completion. Re-run the same independent gates as cron.
+                evidence = verify(home / 'runtime/engineering' / args.id / 'worktree',
+                                  home, policy(home))
                 workflow.finish(args.id, evidence)
             else:
                 workflow.reconcile(args.id, evidence)

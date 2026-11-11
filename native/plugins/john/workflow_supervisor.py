@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import time
 
 from .identity import owner_aliases
 from .locks import exclusive_lock
@@ -33,6 +34,7 @@ def unit_alive(unit):
 
 
 def workspace_evidence(root, row):
+    from .workflow_verify import progress
     work = root / row['task_id'] / 'worktree'
     if not (work / '.git').exists():
         return {'stage': 'preparing', 'uncertain_effects': True}
@@ -46,7 +48,9 @@ def workspace_evidence(root, row):
         if path.is_file() and not path.is_symlink():
             content.update(relative.encode())
             content.update(path.read_bytes())
-    return {'stage': 'engineering', 'local_sha': sha,
+    events = root / row['task_id'] / ('events-' + str(row['attempt']) + '.jsonl')
+    activity = progress(events.read_text() if events.is_file() else '')
+    return {'stage': 'engineering', 'local_sha': sha, **activity,
             'diff_sha256': hashlib.sha256(diff.encode()).hexdigest(),
             'status_sha256': hashlib.sha256(status.encode()).hexdigest(),
             'untracked_sha256': content.hexdigest(),
@@ -56,6 +60,8 @@ def workspace_evidence(root, row):
 def launch(home, root, row, settings):
     """No owner text enters argv as shell source. Fail closed on prerequisites."""
     executable = Path.home() / '.local/bin/opencode'
+    from .workflow_verify import git_environment
+    git_env = git_environment()
     if not executable.is_file():
         raise RuntimeError('OpenCode executable unavailable.')
     catalog = command([str(executable), 'models', '9router']).splitlines()
@@ -71,8 +77,10 @@ def launch(home, root, row, settings):
     work = task_root / 'worktree'
     if not work.exists():
         command(['git', 'clone', '--branch', 'main', '--single-branch',
-                 'git@github.com:RaftFeed/john-mustard-hermes.git', str(work)])
+                 'git@github.com:RaftFeed/john-mustard-hermes.git', str(work)], env=git_env)
         command(['git', '-C', str(work), 'switch', '-c', 'codex/' + row['task_id']])
+        baseline = command(['git', '-C', str(work), 'rev-parse', 'HEAD'])
+        (task_root / 'baseline.sha').write_text(baseline + '\n')
     # A resumed job keeps prior checkout and evidence. Never discard dirty work.
     origin = command(['git', '-C', str(work), 'remote', 'get-url', 'origin'])
     if origin != 'git@github.com:RaftFeed/john-mustard-hermes.git':
@@ -102,9 +110,11 @@ def launch(home, root, row, settings):
     command(['systemd-run', '--user', '--collect', '--unit=' + unit,
              '--property=RuntimeMaxSec=' + str(settings['worker_runtime_seconds']),
              '--property=UMask=0077', '--property=NoNewPrivileges=true',
-             str(executable), 'run', '--pure', '--agent', 'build', '--dir', str(work),
-             '--model', model, '--format', 'json', '--file', str(prompt),
-             'Implement attached owner task and record verified evidence.'])
+             '--property=StandardOutput=append:' + str(task_root / ('events-' + str(row['attempt']) + '.jsonl')),
+             '--setenv=GIT_SSH_COMMAND=' + git_env['GIT_SSH_COMMAND'], '--setenv=GIT_TERMINAL_PROMPT=0',
+             str(executable), 'run', 'Implement attached owner task and record verified evidence.',
+             '--pure', '--agent', 'build', '--dir', str(work),
+             '--model', model, '--format', 'json', '--file', str(prompt)])
     return unit
 
 
@@ -126,14 +136,34 @@ def tick(home, origin):
                 unit = row['unit']
                 alive = bool(unit) and unit_alive(unit)
                 evidence = workspace_evidence(root, row)
+                if not alive:
+                    automatic_settle(workflow, home, root, row, settings)
+                    continue
+                # Git changes and distinct completed read/test tool events count
+                # as useful activity. Hard runtime ceiling still bounds churn.
+                prior = json.loads(row['evidence'])
+                git_keys = ('local_sha', 'diff_sha256', 'status_sha256', 'untracked_sha256')
+                git_changed = any(evidence.get(key) != prior.get(key) for key in git_keys)
+                last_progress = max(prior.get('progress_at', row['updated']), evidence.get('event_progress_at', 0))
+                if git_changed:
+                    last_progress = time.time()
+                evidence['progress_at'] = last_progress
+                stalled = time.time() - last_progress >= settings['analysis_idle_seconds']
+                evidence['idle_expired'] = stalled
                 stop = workflow.observe(row['task_id'], row['token'], evidence, alive=alive,
-                    max_attempts=settings['max_attempts'], stagnant_limit=settings['stagnant_observations'])
+                    max_attempts=settings['max_attempts'], stagnant_limit=1 if stalled else 1000000)
+                if stalled:
+                    stop = True
+                    with workflow.transaction():
+                        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+                        workflow.transition(current, 'blocked', 'stagnant_stop_reconcile')
                 if stop and alive:
                     command(['systemctl', '--user', 'stop', unit])
                     if unit_alive(unit):
                         raise RuntimeError('Stagnant worker still alive; queue remains fenced.')
                     # Effect inspection remains conservative: no retry until an
                     # operator has reconciled external push/deploy uncertainty.
+                    automatic_settle(workflow, home, root, row, settings)
                 steering = root / row['task_id'] / 'steering.json'
                 if steering.parent.is_dir():
                     temporary = steering.with_suffix('.new')
@@ -158,6 +188,31 @@ def tick(home, origin):
             return '\n'.join(item['body'] for item in notices.values())
         finally:
             workflow.close()
+
+
+def automatic_settle(workflow, home, root, row, settings):
+    """Normal exit/watchdog only. Boot recovery deliberately never calls this."""
+    from .workflow_verify import verify
+    try:
+        events = root / row['task_id'] / ('events-' + str(row['attempt']) + '.jsonl')
+        evidence = verify(root / row['task_id'] / 'worktree', home, settings,
+                          events=events.read_text() if events.is_file() else None)
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        evidence = {'stage': 'verification_unavailable', 'uncertain_effects': True, 'worker_stopped': True}
+    with workflow.transaction():
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+        if current['state'] in {'starting', 'running'}:
+            workflow.transition(current, 'blocked', 'worker_exit_verifying')
+    workflow.reconcile(row['task_id'], evidence)
+    if evidence.get('acceptance_verified'):
+        workflow.finish(row['task_id'], evidence)
+    elif (evidence.get('safe_local_retry') and not evidence.get('uncertain_effects', True) and row['attempt'] < settings['max_attempts'] and
+          evidence.get('blocker') in {'verification_tests_failed', 'uncommitted_changes', 'no_verified_change'}):
+        # Retry preserves worktree/commits; prompt requires inspect-and-continue.
+        # No automatic retry for unknown push/deploy or gateway restart.
+        with workflow.transaction():
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+            workflow.transition(current, 'queued', 'alternate_model_reconciled')
 
 
 def recover(home):

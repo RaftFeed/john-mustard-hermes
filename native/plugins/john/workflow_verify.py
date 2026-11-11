@@ -1,0 +1,174 @@
+"""Bounded independent verifier for this John repository, never worker done text."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import time
+import urllib.request
+
+REPOSITORY = 'git@github.com:RaftFeed/john-mustard-hermes.git'
+
+
+def git_environment():
+    """Use existing intended-repository identity, without reading/copying keys."""
+    key = Path.home() / '.ssh/john-native-github'
+    if not key.is_file():
+        raise RuntimeError('Provisioned John GitHub identity unavailable.')
+    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_SSH_COMMAND': shlex.join([
+        'ssh', '-i', str(key), '-o', 'IdentitiesOnly=yes', '-o',
+        'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes'])}
+
+
+def run(argv, *, cwd=None, env=None, timeout=30):
+    result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+    return {'argv': argv, 'exit': result.returncode,
+            'output_sha256': hashlib.sha256(result.stdout + result.stderr).hexdigest()}, result.stdout.decode(errors='replace').strip()
+
+
+def git(work, *args):
+    receipt, output = run(['git', '-C', str(work), *args], env=git_environment())
+    if receipt['exit']:
+        raise RuntimeError('Independent Git read failed; effects uncertain.')
+    return output
+
+
+def progress(events, *, now=None):
+    """Observe actual structured step/tool events, not generated progress prose.
+
+    Successful reads/tests count as activity; repeated identical tool inputs and
+    outputs do not indefinitely refresh progress. Overall runtime still bounds
+    a worker emitting novel-but-useless events.
+    """
+    seen, latest, session = set(), 0, None
+    for line in events.splitlines():
+        try:
+            event = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        part = event.get('part', {})
+        state = part.get('state', {})
+        if event.get('sessionID'):
+            session = event['sessionID']
+        if event.get('type') == 'tool_use' and state.get('status') == 'completed':
+            content = [part.get('tool'), state.get('input'), state.get('output')]
+        elif event.get('type') == 'step_finish':
+            # Count first completed step only. Repeated empty reasoning turns
+            # must not defeat watchdog; useful tool observations count above.
+            content = ['first-completed-step']
+        else:
+            continue
+        fingerprint = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+        stamp = event.get('timestamp', 0) / 1000
+        if fingerprint not in seen:
+            seen.add(fingerprint)
+            latest = max(latest, stamp)
+    return {'event_progress_at': latest, 'session_id': session, 'unique_observations': len(seen)}
+
+
+def verify(work, home, settings, *, tests=True, events=None, not_before=None):
+    """Read real Git state and run gates. Missing proof never becomes success."""
+    work, home = Path(work), Path(home)
+    if git(work, 'remote', 'get-url', 'origin') != REPOSITORY:
+        raise RuntimeError('Unexpected verification repository.')
+    sha = git(work, 'rev-parse', 'HEAD')
+    base = (work.parent / 'baseline.sha').read_text().strip()
+    not_before = max(not_before or 0, (work.parent / 'baseline.sha').stat().st_mtime)
+    if not re.fullmatch('[a-f0-9]{40}', base):
+        raise RuntimeError('Verified baseline missing.')
+    git(work, 'merge-base', '--is-ancestor', base, sha)
+    remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    if len(remote) != 2 or not re.fullmatch('[a-f0-9]{40}', remote[0]):
+        raise RuntimeError('Cannot verify remote main.')
+    dirty = bool(git(work, 'status', '--porcelain'))
+    changed = git(work, 'diff', '--name-only', base, sha).splitlines()
+    receipt = {'stage': 'independent_verification', 'local_sha': sha, 'remote_main_sha': remote[0],
+               'dirty': dirty, 'tests': [], 'uncertain_effects': False, 'worker_stopped': True,
+               'acceptance_verified': False, 'verified_at': time.time()}
+    # Only repository-local repairs with no committed external publication are
+    # eligible for automatic alternate-model continuation. Read exact remote
+    # branch too; a failed push response must never trigger blind replay.
+    branch = git(work, 'branch', '--show-current')
+    if not re.fullmatch(r'codex/t_[a-f0-9]+', branch):
+        receipt['uncertain_effects'] = True
+    remote_branch = git(work, 'ls-remote', REPOSITORY, 'refs/heads/' + branch).split()
+    receipt['remote_branch_sha'] = remote_branch[0] if remote_branch else None
+    receipt['safe_local_retry'] = (sha == base and remote[0] == base and not remote_branch and
+                                   not receipt['uncertain_effects'])
+    # Git-local continuation is not proof that a worker made no external
+    # mutation. Only allow automatic retry when its observed completed tools
+    # belong to the read-only analysis set. Any shell/write attempt is uncertain
+    # until separately reconciled; completed commits can still auto-complete
+    # through full verifier gates below.
+    read_only = {'read', 'glob', 'grep', 'webfetch', 'websearch'}
+    safe_tools = events is not None
+    if events is not None:
+        for line in events.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                safe_tools = False
+                continue
+            if event.get('type') == 'tool_use' and event.get('part', {}).get('tool') not in read_only:
+                safe_tools = False
+    receipt['safe_local_retry'] = receipt['safe_local_retry'] and safe_tools
+    if tests:
+        root = home.parents[2] if home.name == 'owner' else home.parent
+        test_python = root / 'private/tasks/workflow-test-env/bin/python'
+        if not test_python.is_file():
+            raise RuntimeError('Persistent John test environment unavailable.')
+        env = {**git_environment(), 'PATH': str(root / 'bin') + ':' + str(test_python.parent) + ':' + os.environ['PATH']}
+        test, _ = run([str(root / 'bin/npm'), 'test'], cwd=work, env=env,
+                      timeout=settings['test_timeout_seconds'])
+        receipt['tests'].append(test)
+        program = ('import sys,unittest;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
+                   'import hermes_bootstrap;r=unittest.TextTestRunner().run(unittest.defaultTestLoader.discover("native/tests"));'
+                   'sys.exit(not r.wasSuccessful())')
+        native_env = {**env, 'HERMES_HOME': str(root / 'home'), 'HERMES_SOURCE': str(root / 'hermes-source')}
+        native, _ = run([str(root / 'python'), '-c', program], cwd=work, env=native_env,
+                        timeout=settings['test_timeout_seconds'])
+        receipt['tests'].append(native)
+    # Tests may write tracked files; re-read, and never attest stale HEAD.
+    clean = not git(work, 'status', '--porcelain') and git(work, 'rev-parse', 'HEAD') == sha
+    # Gates can take minutes. A pre-test remote read is not current authority.
+    final_remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    if len(final_remote) != 2 or not re.fullmatch('[a-f0-9]{40}', final_remote[0]):
+        raise RuntimeError('Cannot verify final remote main.')
+    receipt['remote_main_sha'] = final_remote[0]
+    passed = tests and all(item['exit'] == 0 for item in receipt['tests'])
+    runtime_change = any(name.startswith(('native/', 'skills/john-delegate-opencode/')) for name in changed)
+    deployed = not runtime_change
+    if runtime_change:
+        root = home.parents[2] if home.name == 'owner' else home.parent
+        try:
+            ledger = json.loads((root / 'active-release.json').read_text())
+            healthy_ledger = json.loads((root / 'last-healthy-release.json').read_text())
+            active, _ = run(['systemctl', '--user', 'is-active', '--quiet', 'john-native'])
+            with urllib.request.urlopen('http://127.0.0.1:3010/health', timeout=3) as response:
+                health = json.load(response)
+            deployed = (ledger.get('sha') == sha == healthy_ledger.get('sha') and
+                        ledger == healthy_ledger and
+                        isinstance(ledger.get('time'), (int, float)) and
+                        int(not_before) <= ledger['time'] <= time.time() and
+                        (root / 'code').resolve() == root / 'releases' / sha and active['exit'] == 0 and
+                        health.get('status') == 'connected' and
+                        health.get('session') == str(root / 'home/platforms/whatsapp/session'))
+            receipt['deploy_verified'] = deployed
+        except (OSError, ValueError):
+            receipt['deploy_verified'] = False
+    receipt['acceptance_verified'] = bool(clean and changed and passed and final_remote[0] == sha and deployed)
+    receipt['verification'] = 'independent subprocess exit status, Git SHA and official deployment ledger/health'
+    if not clean:
+        receipt['blocker'] = 'uncommitted_changes'
+    elif not passed:
+        receipt['blocker'] = 'verification_tests_failed'
+    elif final_remote[0] != sha:
+        receipt['blocker'] = 'main_not_pushed'
+    elif not deployed:
+        receipt['blocker'] = 'official_deploy_not_verified'
+    elif not changed:
+        receipt['blocker'] = 'no_verified_change'
+    return receipt

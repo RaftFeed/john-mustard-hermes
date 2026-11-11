@@ -32,17 +32,25 @@ tools use their existing independent database and reminder cron path.
 
 Gateway startup stops any known workflow worker, snapshots effects and records
 interrupted/wait-resume. A stopped/timed-out worker never automatically replays
-mutations. Operator reconciles actual effects using `workflow_operator.py`; owner
-must then explicitly resume. New attempt uses the next catalog-validated model,
-up to configured attempt limit. Completion requires independent operator acceptance
-evidence, not a worker-written `done` field. This conservative first integration
-does not automatically attest arbitrary repositories' tests/deploy receipts.
+mutations. Gateway/VPS restart always requires explicit owner resume after effect
+reconciliation. Normal exits/watchdog stops use `workflow_verify.py`: independently
+run npm/native tests, inspect clean local SHA and intended remote main SHA, and
+check official deploy ledgers/code/service/bridge health for runtime changes.
+Both ledgers must match, identify the exact release path, and record deployment
+after this task's baseline capture. Main SHA is read again after test gates.
+These deterministic receipts can complete John repository jobs automatically.
+Generated worker `done` text never counts. An unchanged-baseline, unpublished job
+whose captured tools are exclusively read-only may automatically continue once on
+next catalog-validated model. Shell/write/external uncertainty stays blocked;
+operator reconciliation remains available for cases automation cannot prove.
 
 Stagnation observes changes to Git HEAD, tracked diff, status and untracked file
-content. Unchanged observations eventually stop worker and report blocker. Defaults
-(three unchanged native minute observations, 1800-second unit runtime, two attempts)
+content, plus distinct completed structured read/test tool events captured directly
+from OpenCode JSON stdout. Duplicate observations and generated progress prose do
+not reset watchdog. Defaults (600-second useful-progress idle window,
+1800-second unit runtime, two attempts)
 are conservative configurable resource ceilings, **not measured response SLAs**.
-Useful work without Git changes may hit this ceiling; inspect before increasing it.
+Read-only analysis can advance without Git changes; hard runtime bounds novel churn.
 
 Transition notices are keyed by task/attempt/state/stage and claimed before native
 cron delivery. Unknown send outcome is never retried by John; claimed means
@@ -63,9 +71,9 @@ python native/scripts/workflow_operator.py --home OWNER_PROFILE --id TASK_ID --e
 ```
 
 This proves unit stopped and leaves job waiting for owner's explicit resume.
-`--finish` additionally requires `acceptance_verified: true` and nonempty independent
-`verification`. It opens queue only after operator attestation. Never populate
-these flags solely from generated worker text. Active workers cannot be cancelled
+`--finish` reruns independent test/Git/deployment gates; supplied JSON cannot
+authorize completion, even with `acceptance_verified: true` or `verification`.
+It opens queue only after those gates pass. Active workers cannot be cancelled
 or completed through this interface.
 
 ## Persistent test environment and GitHub
@@ -78,8 +86,10 @@ Hermes managed dependency generation to satisfy legacy runner tests. Use Node22
 and test virtualenv on PATH for `npm test`; use existing runtime interpreter,
 bootstrap and pinned `HERMES_SOURCE` for native unittest suite.
 
-Git credentials remain operator-managed, outside releases. Wrong-repository SSH
-key is a concrete push blocker; never generate or replace it automatically. An
+Git credentials remain operator-managed, outside releases. Default SSH identity
+targets wrong repo. Explicit existing `john-native-github` identity successfully
+read intended main and passed dry-run push; worker/verifier select it via argv/env,
+without changing SSH config or copying secrets. An
 isolated clone from a verified Git bundle can continue implementation. Export
 verified commits to private task directory for root's credentialed push. Official
 `deploy_host.py` remains required after pushed main independently verified, in a
