@@ -26,6 +26,11 @@ if __name__ == '__main__':
     sys.path.insert(0, str(source))
     import hermes_bootstrap  # noqa: F401
     if sys.argv[1:3] == ['gateway', 'run']:
+        sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+        from john.workflow_supervisor import recover
+        home = Path(os.environ['HERMES_HOME'])
+        for profile in (home, home / 'profiles/owner'):
+            recover(profile)
         # Upstream intentionally has no time-based gateway expiry. Keep this
         # user-requested policy outside its pinned source and shared CLI clients.
         sys.path.insert(0, str(Path(__file__).parent))

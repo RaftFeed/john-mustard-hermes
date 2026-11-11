@@ -7,6 +7,8 @@ def register(ctx):
     from .speech import FishVoice
     from .attachments import register as register_attachments
     register_tools(ctx)
+    from .workflow_tool import register as register_workflow
+    register_workflow(ctx)
     ctx.register_tts_provider(FishVoice())
     register_attachments(ctx)
     ctx.register_hook('pre_gateway_dispatch', pre_gateway_dispatch)

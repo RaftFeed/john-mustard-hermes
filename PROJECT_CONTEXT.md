@@ -24,6 +24,38 @@ tests are fixtures/native imports, not live WhatsApp delivery. Push awaits root'
 credentialed bundle transport because VPS key targets wrong GitHub repo; production
 deploy and incoming WhatsApp acceptance remain pending.
 
+### Workflow integration verification checkpoint
+
+`john_workflow` now stores technical jobs in native Kanban plus same-store
+extension tables. Native cron supervises one external systemd OpenCode build
+worker; blocked native task status excludes competing dispatcher. Serial head
+barrier, restart stop/wait, explicit reconciled resume, transport-message dedup,
+same-job steering and transition-notice claims are deterministic. Host startup
+fences interrupted workers before gateway starts. Secretary business tools and
+reminder data paths remain independent. See `native/WORKFLOW.md` for operator
+reconciliation/completion evidence and limitations.
+
+Integration tests exercise real pinned native Kanban/cron in temporary profiles,
+held technical claim with ordinary business mutation/reminder output, model
+catalog rejection, bounds, group rejection and restart stop fixtures. They do not
+launch a real engineering worker, send WA, or verify model task success. Generic
+test/push/deploy effects require independent operator reconciliation; worker prose
+is insufficient to finish/retry. No runtime config, credentials or business data
+changed. Production activation and full WhatsApp acceptance remain pending root
+push verification.
+
+Final candidate checks: full pinned native suite **206 passed**, including 13 new
+workflow/config/concurrency regressions. `git diff --check` passed. Full npm gate
+above passed in this session; no Node or legacy Python changes followed it.
+Review corrected native cron destination syntax, worker liveness unknown handling,
+restart fence, origin alias preservation and paused/duplicate supervisor handling.
+Runtime acceptance is incomplete: automatic alternative attempt requires safe
+operator effect reconciliation, arbitrary worker receipts are not independently
+attested by automation, and real systemd/model/WhatsApp path has not been exercised.
+Do not describe all six improvements as accepted or deploy this candidate merely
+because isolated suites pass. Next: root push verified commits, then bounded live
+worker/WA acceptance and remaining automation integration under original scope.
+
 Checkpoint: 2026-11-04 (Asia/Jakarta). Ringkasan ini adalah pintu masuk konteks;
 kode dan bukti verifikasi tetap perlu diperiksa untuk pekerjaan yang akan diubah.
 

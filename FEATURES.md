@@ -216,3 +216,14 @@ eight-column IPB CSV contract remain authoritative.
 ## Group quoted-author context - 2026-11-11
 
 Native John persona context separates current sender, quoted group author and mention targets. Structured transport metadata and verified phone/LID mappings resolve contact names; missing names remain unknown. Quote authors contribute no permissions, private preferences or phone numbers. Current sender display labels remain unverified. See native/PER_MESSAGE_CONTEXT.md.
+
+## Owner technical workflow candidate - 2026-11-11
+
+`john_workflow` adds owner-DM-only durable technical jobs on native Kanban storage,
+serial head blocking, steering, stage/effect evidence and explicit interrupted
+resume after operator reconciliation. Native no-agent cron supervises separate
+systemd build worker; business tools retain their existing writer/scheduler paths.
+Source model default matches verified production Flash Medium; transport remains
+default-only. Candidate is not deployed or live-WA accepted. Automatic success
+attestation and safe automatic stagnation retry remain limited by independent
+effect verification. See `native/WORKFLOW.md` for exact acceptance gates.
