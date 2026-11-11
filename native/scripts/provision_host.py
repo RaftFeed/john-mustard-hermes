@@ -88,10 +88,11 @@ def prepare(root, legacy, *, live=False):
         groups = sorted({row[0] for table in ['todos', 'notes', 'reminders']
                          for row in connection.execute(f"SELECT DISTINCT chat_id FROM {table} WHERE chat_id LIKE '%@g.us'")})
     routes = owner_routes(phone)
+    from operational_config import profile_settings
     base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
         'context.engine': 'john_hour',
-        **json.loads((Path(__file__).parents[1] / 'model_tiers.json').read_text()),
-        'model.provider': 'custom', 'model.default': 'ag/gemini-3.8-flash-low',
+        **profile_settings('default'),
+        'model.provider': 'custom',
         'model.base_url': base, 'model.api_mode': 'chat_completions',
         'image_gen.provider': 'openai', 'image_gen.openai.base_url': base,
         'image_gen.openai.key_env': 'OPENAI_API_KEY',
@@ -113,14 +114,14 @@ def prepare(root, legacy, *, live=False):
             'whatsapp.mention_patterns': [],
             'terminal.cwd': str(root / 'group-context'),
             'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify', 'vision', 'image_gen'],
-            'platforms.whatsapp.enabled': live, 'platforms.whatsapp.extra': {
+            'platforms.whatsapp.enabled': live and profile_settings('default')['platforms.whatsapp.enabled'], 'platforms.whatsapp.extra': {
                 'bridge_port': 3010, 'session_path': str(home / 'platforms/whatsapp/session'),
                 'bridge_script': str(root / 'hermes-source/scripts/whatsapp-bridge/bridge.js'),
                 'dm_policy': 'allowlist', 'allow_from': allowed.split(','),
                 'group_policy': 'allowlist', 'group_allow_from': groups,
                 'reply_prefix': '', 'send_read_receipts': False},
             'whatsapp.unauthorized_dm_behavior': 'ignore'},
-        home / 'profiles/owner': {**base_settings, 'platforms.whatsapp.enabled': False,
+        home / 'profiles/owner': {**base_settings, **profile_settings('owner'),
             'platform_toolsets.whatsapp': ['john', 'terminal', 'file', 'web', 'vision', 'video',
                 'tts', 'skills', 'memory', 'session_search', 'cronjob', 'delegation', 'todo', 'clarify',
                 'browser', 'computer_use', 'code_execution', 'image_gen'],

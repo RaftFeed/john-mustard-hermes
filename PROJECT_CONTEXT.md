@@ -1,5 +1,29 @@
 # John Mustard Hermes — konteks proyek
 
+## Workflow implementation checkpoint — 2026-11-11 UTC
+
+Owner authorized all six workflow improvements in `.plans/john-workflow-spec.md`.
+Implementation plan: `.plans/john-workflow-implementation.md`; operational and
+acceptance contract: `native/WORKFLOW.md`. Isolated clone from verified main
+`8780fb1` preserves active release and shared checkout.
+
+First configuration increment reconciles versioned `native/model_tiers.json`
+default with selective live readback: both profiles use Flash Medium, default
+transport enabled, owner transport disabled, 20 aliases each. Provisioning now
+reads managed models/transport from one helper; persona no longer asserts Low.
+Existing profile configurations were not changed. Workflow bounds are configurable
+resource ceilings, not measured chat SLAs. Test environment is separate from
+releases/Hermes managed dependencies; only missing runner-test dependencies were
+installed in isolated virtualenv after inspecting host and runtime environments.
+
+Session checks: full `npm test` passed with Node22 and isolated test interpreter:
+305 Node tests, module self-tests, runner integration and 11 bridge tests. Pinned
+native suite passed 198 tests at initial queue prototype checkpoint; further
+integration tests are recorded in subsequent checkpoint. All transport/model
+tests are fixtures/native imports, not live WhatsApp delivery. Push awaits root's
+credentialed bundle transport because VPS key targets wrong GitHub repo; production
+deploy and incoming WhatsApp acceptance remain pending.
+
 Checkpoint: 2026-11-04 (Asia/Jakarta). Ringkasan ini adalah pintu masuk konteks;
 kode dan bukti verifikasi tetap perlu diperiksa untuk pekerjaan yang akan diubah.
 
