@@ -19,7 +19,7 @@ class ModelTierTests(unittest.TestCase):
         # builder resolves from the authenticated parent instead of inline secrets.
         config = {**self.delegation, 'provider': ''}
         child = _resolve_delegation_credentials(config, parent)
-        self.assertEqual(parent.model, 'ag/gemini-3.8-flash-medium')
+        self.assertEqual(parent.model, 'ag/gemini-3.8-flash-low')
         self.assertEqual(child['model'], 'ag/gemini-3.8-flash-high')
         self.assertEqual(child['api_mode'], 'chat_completions')
         self.assertIsNone(child['api_key'])

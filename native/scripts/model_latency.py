@@ -12,10 +12,16 @@ logger = logging.getLogger('john.model_latency')
 SILENCE_SECONDS = 120
 
 
+def account_managed(agent):
+    return (str(getattr(agent, 'base_url', '') or '').rstrip('/') in
+            {'http://127.0.0.1:20128/v1', 'http://localhost:20128/v1', 'https://ai.raftfeed.dev/v1'}
+            and getattr(agent, 'model', '') == 'ag/gemini-3.8-flash-low')
+
+
 def managed(agent):
     return (str(getattr(agent, 'base_url', '') or '').rstrip('/') in
-            {'http://127.0.0.1:20128/v1', 'https://ai.raftfeed.dev/v1'}
-            and bool(getattr(agent, 'model', '')))
+            {'http://127.0.0.1:20128/v1', 'http://localhost:20128/v1', 'https://ai.raftfeed.dev/v1'}
+            and bool(getattr(agent, 'model', '')) and not account_managed(agent))
 
 
 class Cooldowns:
@@ -41,7 +47,7 @@ class Cooldowns:
     @staticmethod
     def key(agent):
         base = str(agent.base_url).rstrip('/')
-        if base == 'https://ai.raftfeed.dev/v1':
+        if base in {'https://ai.raftfeed.dev/v1', 'http://localhost:20128/v1'}:
             base = 'http://127.0.0.1:20128/v1'
         return hashlib.sha256((base+'\n'+str(agent.model)).encode()).hexdigest()
 

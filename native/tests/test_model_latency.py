@@ -7,10 +7,28 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
-from model_latency import Cooldowns, install_latency_policy, managed
+from model_latency import Cooldowns, install_latency_policy, managed, account_managed
 
 
 class ModelLatencyTests(unittest.TestCase):
+    def test_flash_low_ignores_stale_model_ban_on_all_managed_router_hosts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Cooldowns(Path(tmp)/'latency.db', clock=lambda: 1000)
+            for base in ['http://localhost:20128/v1/', 'http://127.0.0.1:20128/v1',
+                         'https://ai.raftfeed.dev/v1']:
+                low = SimpleNamespace(base_url=base, model='ag/gemini-3.8-flash-low')
+                with state.connect() as db:
+                    db.execute('INSERT OR REPLACE INTO cooldowns VALUES (?,?,?,?)',
+                               (state.key(low), 999999, 1000, 2))
+                self.assertTrue(account_managed(low))
+                self.assertFalse(managed(low))
+                self.assertEqual(state.remaining(low), 0)
+                self.assertEqual(state.flag(low), 0)
+                other = SimpleNamespace(base_url=base, model='ag/gemini-3.8-flash-high')
+                self.assertTrue(managed(other))
+                self.assertEqual(state.flag(other), 10800)
+                self.assertEqual(state.remaining(other), 10800)
+
     def test_public_gateway_keeps_cooldown_and_rejects_lookalike_hosts(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Cooldowns(Path(tmp)/'latency.db', clock=lambda: 1000)
@@ -21,6 +39,10 @@ class ModelLatencyTests(unittest.TestCase):
             local = SimpleNamespace(base_url='http://127.0.0.1:20128/v1', model=agent.model)
             self.assertEqual(state.key(agent), state.key(local))
             self.assertEqual(state.remaining(local), 10800)
+            localhost = SimpleNamespace(base_url='http://localhost:20128/v1/', model=agent.model)
+            self.assertTrue(managed(localhost))
+            self.assertEqual(state.key(localhost), state.key(local))
+            self.assertEqual(state.remaining(localhost), 10800)
             agent.base_url = 'https://ai.raftfeed.dev.evil.example/v1'
             self.assertFalse(managed(agent))
             self.assertEqual(state.remaining(agent), 0)

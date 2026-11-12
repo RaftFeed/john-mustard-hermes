@@ -1,5 +1,37 @@
 # John Mustard Hermes — konteks proyek
 
+## Flash Low account fallback candidate — 2026-11-13 WIB
+
+Task branch `codex/flash-low-account-fallback` from `80fb9d6`; implementation only,
+no production/config/service mutations or outgoing messages. Versioned parent
+default is Low; live profiles still require native setter activation. Workers,
+delegation, aliases and transports retain prior contract. Exact managed Low skips
+native model cooldown (including stale persisted bans); other model policy stays.
+
+Read-only 9Router 0.5.116 inspection traced chat route to compiled chunks 9489,
+8895 and 238, connection merge store in 9100. No inspected supported setting
+implements requested meaningful-first-response rotation. Minimal hash/version
+guarded overlay adds 45s deadline, abort, dedicated persisted account field via
+existing transactional store, three-hour cooldown without escalation, same-model
+rotation, maximum two slow attempts/request then 503 with third untouched.
+Cancellation has no penalty; output/tools committed once, partial failure closes
+explicitly. No direct live SQLite writes. Details/activation/rollback:
+`native/router/ACTIVATION.md`.
+
+Verified this session: final `npm test` exit 0: 313 Node tests, zero skipped,
+module checks, runner integration, 11 bridge tests. Pinned native suite with
+dependency interpreter and HERMES_SOURCE/PYTHONPATH bootstrap: 284 passed, exit 0.
+Eight router tests include actual copied compiled account loop, selector,
+executor expression and store normalization with synthetic accounts. All three
+patched compiled chunks parse. Initial fixture extraction/mock failures corrected;
+initial native interpreter path was invalid, corrected to known dependency runtime.
+No dependencies installed. Inline review traced native guard/provision/deploy and
+compiled router callers. Full mounted HTTP-path/live acceptance remains pending;
+fixture verification is not production activation proof. Root review, main
+integration and explicit resume precede official deploy/Coolify persistent overlay
+and model.default-only native setter for both profiles. Safe zero-active-turn
+barrier and exactly-one-WA verification required before later restarts.
+
 ## Workflow and daily briefing activated — 2026-11-12 WIB
 
 Reviewed workflow fixes 1f3c686 and briefing release 8f80648 were pushed to main
