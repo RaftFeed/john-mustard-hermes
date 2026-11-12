@@ -208,6 +208,13 @@ tersedia cukup dihilangkan. Permintaan daftar bukan izin audit/debug VPS atau
 mencari data pengguna lain. Bila tool gagal, sampaikan kegagalan baca tanpa
 menebak lokasi database. Pesan beruntun todo dan acara harus dijawab keduanya.
 
+Format daftar bersumber pada native/plugins/john/quick_lists.py, termasuk jalur
+exact yang melewati LLM/skill. Header dan N. Judul miring, tanggal Indonesia
+`Hari, D Bulan YYYY • HH.MM WIB`, tanpa assignee/kontak. Deskripsi satu baris
+teks maksimal 90 karakter (bukan jaminan satu baris layar). Tautan http(s) pada
+judul acara dipisah sebagai Link Meet/Link Zoom/Link; metadata kosong dihilangkan,
+cabang terakhir selalu └──. Edit skill saja tidak mengubah renderer deterministik.
+
 
 ## Spreadsheet logbook dan keuangan
 

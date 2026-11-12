@@ -1,5 +1,17 @@
 # John Mustard Hermes — konteks proyek
 
+## Renderer checkpoint — 2026-11-12 WIB
+
+Formatter daftar native kini memakai header/judul miring, nomor N., tanggal
+Indonesia WIB, deskripsi maksimal 90 karakter dan tautan acara terpisah; assignee
+tidak ditampilkan. Sumber kebijakan: `native/plugins/john/quick_lists.py` dan
+`native/host/SOUL.md`. Data asli, scope dan snapshot nomor tetap dipertahankan.
+Perubahan hanya checkout tugas; runtime/skill owner tidak disentuh. Gate sesi ini
+lulus: 10 tes quick-list pinned, npm (305 tes Node, module self-tests, runner
+integration, 11 bridge tests), exit 0. Import bootstrap awal gagal karena
+PYTHONPATH belum mencakup pinned source; invocation terkoreksi lulus. Live
+WhatsApp masih pending.
+
 ## Verified correction handoff — 2026-11-11 UTC
 
 Root-reviewed corrections now pass 21 workflow/config/concurrency tests and full
@@ -1023,4 +1035,3 @@ Specification review and git diff whitespace check passed; required npm test pas
 Correction63bc4022de307204ad92b64a6e25f83d507ca5cb imported/reviewed and npm test passed again locally; pushed main SHA independently verified. Worker final evidence:214 pinned native tests,21 workflow subset,305 Node plus module/runner/11 bridge checks passed. Corrected greedy OpenCode argv, selected existing intended GitHub identity, structured progress tracking and independent test/Git/fresh deployment verification (worker receipt is not completion authority). Official deploy unit john-workflow-activation-20261111 exited0 and activated63bc402; active/healthy ledgers match. Independent root readback: release63bc402, both installed workflow supervisor hashes689a551b6664e2c1a221953a7f72f084da51aa4386419f89564eed574849563c, bridge connected queue0, service active NRestarts0. Managed fallback/delegation endpoint drift reconciled, aliases20 preserved each, Medium retained, default transport true/owner false. No business/history reset or outbound WhatsApp message.
 
 Activation evidence private/tasks/workflow-activation-20261111-result.json currently deployed_checks_pending; additional worker isolated smokes may still run in unit john-opencode-workflow-activate-20261111. Real incoming owner-DM responsiveness/serial technical job/notification receipt and ALL6 semantic acceptance still need user-driven messages. Do not claim fixture coverage proves actual WhatsApp receipt. Prior timeout handoff superseded for release/deployment state; preserve unknown unfinished jobs conservatively.
-

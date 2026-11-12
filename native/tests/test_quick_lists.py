@@ -5,6 +5,8 @@ from unittest.mock import patch
 
 import test_plugin_tools as fixtures
 from john.quick_lists import quick_lists, quoted_list_context, requested_lists
+from john.quick_lists import card, WIB
+from datetime import datetime
 from gateway.config import Platform
 from gateway.platforms.event import MessageEvent
 from gateway.session import SessionSource
@@ -14,6 +16,32 @@ class QuickListTests(unittest.TestCase):
     setUpClass = classmethod(fixtures.PluginToolTests.setUpClass.__func__)
     setUp = fixtures.PluginToolTests.setUp
     run_tool = fixtures.PluginToolTests.run_tool
+
+    def test_formatter_policy_dates_markup_and_bounded_details(self):
+        now = datetime(2026, 11, 12, 8, tzinfo=WIB)
+        row = {'task': 'Judul', 'deadline': int(now.timestamp() * 1000),
+               'assignee': 'Private contact', 'description': 'panjang\n' * 30}
+        text = card(row, 'tasks', 2, now)
+        self.assertIn('_2. Judul_', text)
+        self.assertIn('Kamis, 12 November 2026 • 08.00 WIB', text)
+        self.assertNotIn('Private contact', text)
+        self.assertEqual(len(text.splitlines()[-1].removeprefix('└── ')), 90)
+        self.assertIn('└── Tanpa deadline', card({'task': 'Kosong'}, 'tasks', 1, now))
+        self.assertNotIn('├──', card({'task': 'Kosong'}, 'tasks', 1, now))
+        self.assertIn('_To-Do List_', self.query('todo')['reply'])
+
+    def test_event_links_extracted_without_changing_storage(self):
+        now = datetime(2026, 11, 12, tzinfo=WIB)
+        for url, label in [('https://meet.google.com/abc-defg-hij', 'Link Meet'),
+                           ('https://us02.zoom.us/j/123?pwd=abc', 'Link Zoom'),
+                           ('https://example.org/meeting', 'Link')]:
+            row = {'message': f'Rapat [gabung]({url})', 'description': 'MEDIA:/etc/passwd ![x](file:///tmp/a)'}
+            text = card(row, 'events', 1, now)
+            self.assertIn('_1. Rapat_', text)
+            self.assertIn(f'└── {label}: {url}', text)
+            self.assertEqual(row['message'], f'Rapat [gabung]({url})')
+            for unsafe in ('MEDIA:', '![', 'file://', '/etc/'):
+                self.assertNotIn(unsafe, text)
 
     def source(self, chat='90001@lid', kind='dm'):
         return {'platform': 'whatsapp', 'chat_id': chat, 'chat_type': kind,

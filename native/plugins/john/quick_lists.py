@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from urllib.parse import urlsplit
 
 from .agenda import agenda_rows
 from .identity import resolve_caller
@@ -48,7 +49,18 @@ def plain(value):
 
 def card(row, kind, index, now):
     when = row.get('deadline') if kind == 'tasks' else row.get('event_at') or row.get('remind_at')
-    title = plain(row.get('task') if kind == 'tasks' else row.get('message'))
+    title = str(row.get('task') if kind == 'tasks' else row.get('message') or '')
+    links = []
+    if kind == 'events':
+        def extract(match):
+            url = match.group(1).rstrip('.,;!?')
+            host = urlsplit(url).hostname or ''
+            label = 'Link Meet' if host == 'meet.google.com' else 'Link Zoom' if host == 'zoom.us' or host.endswith('.zoom.us') else 'Link'
+            links.append(label + ': ' + plain(url))
+            return ''
+        # Consume optional Markdown label/URL wrappers, never change stored text.
+        title = re.sub(r'(?:\[[^\]\n]*\]\()?\(?<?(https?://[^\s<>\)\]]+)>?\)?', extract, title, flags=re.I)
+    title = plain(title).strip(' -–|') or 'Tanpa judul'
     if when:
         date = datetime.fromtimestamp(when / 1000, WIB)
         days = (date.date() - now.date()).days
@@ -58,15 +70,19 @@ def card(row, kind, index, now):
         if recurrence:
             relative = 'Berulang ' + {'daily': 'harian', 'weekly': 'mingguan',
                                       'monthly': 'bulanan', 'yearly': 'tahunan'}.get(recurrence, plain(recurrence))
-        label = f'{relative} ({DAYS[date.weekday()]}, {date.day} {MONTHS[date.month - 1]} {date.year}, {date:%H:%M} WIB)'
+        label = f'{relative} ({DAYS[date.weekday()]}, {date.day} {MONTHS[date.month - 1]} {date.year} • {date:%H.%M} WIB)'
     else:
         emoji, label = '🟠', 'Tanpa deadline'
-    lines = [f'{emoji} *[{index}] {title}*', '├── ' + label]
+    lines = [f'{emoji} _{index}. {title}_']
     details = plain(row.get('description'))
-    if row.get('assignee'):
-        details = ' '.join(filter(None, [details, '👤 ' + plain(row['assignee'])]))
+    if len(details) > 90:
+        details = details[:89] + '…'
+    branches = [label]
     if details:
-        lines.append('└── ' + details)
+        branches.append(details)
+    branches.extend(links)
+    lines.extend(('└── ' if i == len(branches) - 1 else '├── ') + value
+                 for i, value in enumerate(branches))
     return '\n'.join(lines)
 
 
@@ -87,12 +103,12 @@ def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
             for kind in kinds:
                 if kind == 'tasks':
                     rows = store.tasks(caller, include_done=False)
-                    header = '🌄 *[To-Do List]*'
+                    header = '🌄 _To-Do List_'
                 else:
                     rows = agenda_rows(store, caller, category='event' if kind == 'events' else 'reminder',
                                        include_completed=False)
                     rows = [r for r in rows if r.get('recurrence') or (r.get('event_at') or r['remind_at']) >= current]
-                    header = '🗓️ *[Daftar Acara & Agenda]*' if kind == 'events' else '⏰ *[Pengingat]*'
+                    header = '🗓️ _Daftar Acara & Agenda_' if kind == 'events' else '⏰ _Pengingat_'
                 sections.append(header + '\n\n' + ('\n\n'.join(card(r, kind, i, now)
                                 for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.'))
                 mapping.extend({'kind': kind, 'number': i, 'id': r['id']} for i, r in enumerate(rows, 1))
