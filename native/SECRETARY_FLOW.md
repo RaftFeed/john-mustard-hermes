@@ -1,5 +1,14 @@
 # John secretary flow on native Hermes
 
+Activation checkpoint, 2026-11-12 WIB: release 8f80648 is active with 282 pinned
+native tests passing. Owner daily briefing is configured as one no-agent native
+cron at 07:00 Asia/Jakarta, first next run 2026-11-13T07:00:00+07:00. Its script
+sends todo then events as two native messages; cron delivery is local to avoid a
+third bubble. Time is changeable through john_briefing configure. Existing future
+owner todo/event reminders were reconciled successfully; old generations remain
+paused and past one-shots are not replayed. Actual scheduled WhatsApp receipt
+remains pending. See PROJECT_CONTEXT.md for verification boundaries.
+
 Reference: `RaftFeed/john-mustard` main at
 `16d78e8ef4b06156de722adefb7540dd7dd04957`, inspected 2026-11-04.
 The native gateway remains the only conversation runtime and scheduler.

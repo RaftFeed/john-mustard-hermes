@@ -1,5 +1,38 @@
 # John Mustard Hermes — konteks proyek
 
+## Workflow and daily briefing activated — 2026-11-12 WIB
+
+Reviewed workflow fixes 1f3c686 and briefing release 8f80648 were pushed to main
+and activated through official external deployment units. Independent readback
+matched active/healthy ledgers, exact code release and both installed SOUL files;
+service active, NRestarts=0, WhatsApp connected. Final deploy ran all 282 pinned
+native tests successfully. Build checks passed npm test (305 Node, module checks,
+runner integration and 11 bridge tests). Both profile configs remain unchanged:
+Flash Medium, 20 aliases each, john_hour, default transport true/owner false.
+
+Owner selected 07:00 WIB daily, changeable through john_briefing configure.
+Live readback verifies exactly one enabled john.daily_briefing no-agent job,
+schedule 0 7 * * *, next run 2026-11-13T07:00:00+07:00, deliver=local because
+the script uses native send_message_tool for two ordered bubbles (todo, events).
+Live reminder reconciliation succeeded for one future-deadline todo and four
+future events; current H-1/start jobs active, retired versions remain paused.
+Past one-shots were skipped. The superseded legacy daily scheduled-action row
+was archived by setting completed after a private backup; no records deleted.
+
+Owner live read-only acceptance confirmed lists arrived but exposed a previously
+removed meeting URL. Transcript tool evidence showed a prior formatting edit
+removed the URL from the stored event. Restored only the proven original link,
+kept original record/time, and independently verified separate Link Meet rendering.
+Formatting-only requests now explicitly forbid data/URL mutations. Original owner
+secretary skill remains intact. Status tool honestly returned no stored technical
+jobs. No outgoing test messages were sent by this session.
+
+Implementation, deployment and schedule readback are verified. Actual 07:00
+receipt, two live technical jobs/steering, and live restart/resume acceptance are
+still pending; fixtures and connected health do not prove those outcomes. Earlier
+pending-activation checkpoints below are historical. Final release code is
+8f80648; documentation-only checkpoints do not require a runtime redeployment.
+
 ## Daily briefing dan H-1 reminders checkpoint — 2026-11-12 WIB
 
 Task branch `codex/daily-digest-reminders-20261112` menambahkan:

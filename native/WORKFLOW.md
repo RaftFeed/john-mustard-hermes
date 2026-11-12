@@ -1,5 +1,16 @@
 # Owner technical workflow
 
+## Current activation checkpoint — 2026-11-12 WIB
+
+Workflow changes were reviewed and activated as 1f3c686; the subsequent briefing
+release 8f80648 includes them and is now active. Independent readback verified
+matching active/healthy ledgers/code, both SOUL files, active service and connected
+WhatsApp; all 282 pinned native tests passed during final deployment. Owner list
+and empty technical-status requests reached the live system. Two actual queued
+jobs, steering, restart/resume and notification receipt remain unverified.
+Later historical pending-activation statements below are superseded by this
+checkpoint only for integration/deployment, not live acceptance.
+
 ## Operational source
 
 `native/model_tiers.json` is the versioned source for model/fallback, worker bounds
