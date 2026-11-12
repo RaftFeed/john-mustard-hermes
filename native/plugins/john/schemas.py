@@ -62,13 +62,14 @@ SCHEMAS = [
             'targets': {'type': 'array', 'items': STRING,
                         'description': 'List of names, phone numbers, or JIDs to tag (for action=members).'}}),
     schema('john_briefing', 'Owner-only daily briefing and H-1 reminder reconciliation. '
-           'configure: set delivery time (HH:MM WIB); delivery target is always the authenticated '
-           'owner DM — no recipient argument. Idempotent, safe to repeat. '
-           'status: return saved time and last delivery date. '
-           'pause: pause the scheduled daily briefing cron job without deleting settings. '
+           'configure: set delivery time (HH:MM WIB, e.g. 07:00); idempotent, safe to repeat. '
+           'Delivery target is always the authenticated owner DM — no recipient argument. '
+           'Returns active=true only when cron job is confirmed active. '
+           'status: return saved time, job state and today delivery receipts. '
+           'pause: pause the scheduled daily briefing cron without deleting settings. '
            'reconcile_reminders: walk all active owner todos and agenda, schedule any missing H-1 '
            'reminders, resume eligible future paused jobs, return per-item proof. '
-           'Never send test messages. Root activates live delivery after configure.',
+           'Never send test messages; call configure to set time, cron fires automatically.',
            ['status', 'configure', 'pause', 'reconcile_reminders'],
            {'time': {'type': 'string', 'description': 'Delivery time HH:MM WIB, e.g. 07:00.'}}),
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '

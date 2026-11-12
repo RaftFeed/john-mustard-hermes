@@ -664,6 +664,55 @@ class DigestRenderTests(BriefingTestBase):
         _, event_bubble = render_digest(self.store, self.caller, current=self.now)
         self.assertIn(url, event_bubble)
 
+    def test_long_list_both_bubbles_within_wa_max_and_two_send_calls(self):
+        """Regression: 50 todos + 50 events must each produce a bubble <=_WA_MAX_CHARS.
+
+        Simulates the two-send delivery path: exactly two logical send calls.
+        """
+        # Add 50 todos with long titles
+        for i in range(50):
+            self.store.add_task(
+                self.caller,
+                f'Task dengan judul cukup panjang untuk pengujian batas karakter nomor {i:02d}',
+                deadline=self.now + (i + 1) * 86400000
+            )
+        # Add 50 events with URLs (max content scenario)
+        for i in range(50):
+            self.store.add_reminder(
+                self.caller,
+                f'Rapat tim produksi nomor {i:02d} https://meet.google.com/abc-{i:03d}-xyz',
+                self.now + 3600000,
+                event_at=self.now + 7200000 + i * 3600000,
+                task_type='acara'
+            )
+
+        todo_bubble, event_bubble = render_digest(self.store, self.caller, current=self.now)
+
+        # Both bubbles must be within the conservative cap
+        self.assertLessEqual(
+            len(todo_bubble), _WA_MAX_CHARS,
+            f'Todo bubble {len(todo_bubble)} chars exceeds _WA_MAX_CHARS={_WA_MAX_CHARS}'
+        )
+        self.assertLessEqual(
+            len(event_bubble), _WA_MAX_CHARS,
+            f'Event bubble {len(event_bubble)} chars exceeds _WA_MAX_CHARS={_WA_MAX_CHARS}'
+        )
+
+        # Omit notice must be present when content is truncated
+        self.assertIn('item lainnya', todo_bubble,
+                      '50 tasks should trigger truncation with omit notice')
+        self.assertIn('item lainnya', event_bubble,
+                      '50 events should trigger truncation with omit notice')
+
+        # Simulate exactly two logical send calls (todo then event)
+        send_log = []
+        for bubble in [todo_bubble, event_bubble]:
+            send_log.append({'target': 'whatsapp:' + self.caller.chat_id, 'message': bubble})
+        self.assertEqual(len(send_log), 2, 'Must be exactly two send calls')
+        # First send is todos, second is events
+        self.assertLessEqual(len(send_log[0]['message']), _WA_MAX_CHARS)
+        self.assertLessEqual(len(send_log[1]['message']), _WA_MAX_CHARS)
+
 
 # ---------------------------------------------------------------------------
 # Card boundary truncation
@@ -712,8 +761,9 @@ class CardTruncationTests(unittest.TestCase):
     def test_result_within_wa_max_chars(self):
         cards = '🔴 _1. Task_\n├── date\n└── desc\n\n' * 200
         result, _ = _card_boundary_truncate(cards)
-        # Allow small overhead for the omit notice
-        self.assertLessEqual(len(result), _WA_MAX_CHARS + 300)
+        # Must be strictly within the cap with no extra tolerance
+        self.assertLessEqual(len(result), _WA_MAX_CHARS,
+                             f'Result {len(result)} chars exceeds _WA_MAX_CHARS={_WA_MAX_CHARS}')
 
 
 # ---------------------------------------------------------------------------

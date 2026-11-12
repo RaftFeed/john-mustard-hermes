@@ -28,8 +28,10 @@ _KEY_BRIEFING_LAST = 'john_briefing_last_date'
 _DEFAULT_TIME = '07:00'
 _JOB_NAME = 'john.daily_briefing'
 
-# WhatsApp hard cap; a single card exceeding this is omitted with notice
-_WA_MAX_CHARS = 4096
+# WhatsApp actual limit is 4096 chars; subtract transport prefix headroom.
+# WhatsAppBehaviorMixin.MAX_MESSAGE_LENGTH=4096; reply-prefix can consume ~100 chars.
+# 3000 is the conservative safe cap so a single bubble never triggers chunking.
+_WA_MAX_CHARS = 3000
 _OMIT_SUFFIX_TEMPLATE = '\n\n… dan {n} item lainnya. Minta daftar lengkap untuk melihat semua.'
 
 # Stable error codes — no str(e) with paths or secrets

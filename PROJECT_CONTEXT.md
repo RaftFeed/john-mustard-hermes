@@ -14,16 +14,20 @@ deadline < 1 jam dari sekarang.
 Owner DM only. Dua bubble WhatsApp: todos aktif lalu events masa depan. Delivery:
 `exclusive_lock`, claim-before-send, replay-unknown-aborted, skipped ≠ sent. Target
 diverifikasi terhadap `JOHN_OWNER_IDS` saat eksekusi (bukan alias lama). Cron
-`deliver=local`, `no_agent=True`. Jadwal default 07:00 WIB, bisa diubah.
+`deliver=local`, `no_agent=True`. Default 07:00 WIB, bisa diubah owner kapan saja
+via `configure`; `active=true` hanya ketika cron berhasil dikonfirmasi.
+`_WA_MAX_CHARS=3000` (konservatif, reserve transport prefix WhatsApp 4096).
 
 `reconcile_reminders`: iterasi todos/events aktif owner; derivasi exact versioned job
 names dari `john_native_agenda:{id}` (generation + revision + stage); resume hanya job
 paused future exact-name; skip exhausted/old-revision/past-stage; `aggregate_ok`
 monotone AND; stable error codes tanpa path/secret.
 
-**Checkpoint verifikasi (sesi ini):**
-281 tes native lulus (226 baseline + 55 baru briefing/H-1/reconcile/regression).
-npm test exit 0: Node TAP, runner integration, 11 bridge tests.
+**SOUL diperbarui**: instruksi `john_briefing` (configure/status/pause/reconcile) dan
+kebijakan tautan acara — formatting requests TIDAK BOLEH mutasi URL tersimpan.
+
+**Checkpoint verifikasi (sesi ini — corrective commit):**
+282 tes native lulus. npm test exit 0 (Node TAP, module self-tests, runner, 11 bridge).
 Tidak ada pesan WhatsApp dikirim; tidak ada perubahan produksi/deploy.
 Root review/aktivasi dan live acceptance masih pending.
 
