@@ -1,4 +1,12 @@
-# Flash Low account fallback
+# Flash account fallback
+
+## High selection — 2026-11-13 WIB
+
+The policy also covers exact Antigravity Flash High, with the same deadlines,
+account cooldown, cancellation and two-slow-attempt bound as Low. Versioned parent
+default is now High; workers/delegation are unchanged. High timeout regression,
+nine router tests and 284 native tests passed. See PROJECT_CONTEXT.md for live
+activation status; the Low readback below is historical.
 
 ## Verified activation — 2026-11-13 WIB
 
@@ -42,7 +50,7 @@ transactional `updateProviderConnection`, never direct SQLite writes. Selection
 adds an exclusion alongside existing auth/model/quota gates. Expired fields need
 no cleanup. Concurrent success cannot clear this field. Other providers ignore it.
 
-For exact Antigravity Flash Low, wait at most 45 seconds per attempt for content,
+For exact Antigravity Flash Low or High, wait at most 45 seconds per attempt for content,
 reasoning, tool call or terminal response. Headers, comments, usage and role-only
 events do not qualify. Abort timeout attempt, persist exactly three hours on that
 account, then immediately select another eligible account with the same model.

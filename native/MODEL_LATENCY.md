@@ -1,6 +1,7 @@
 # Model latency cooldown
 
-As of 2026-11-13 WIB, exact `ag/gemini-3.8-flash-low` on the managed router
+As of 2026-11-13 WIB, exact `ag/gemini-3.8-flash-low` and
+`ag/gemini-3.8-flash-high` on the managed router
 endpoints is exempt from this model-level policy, including stale persisted
 model bans. Its account-level policy lives in [router/ACTIVATION.md](router/ACTIVATION.md):
 45s meaningful-first-response timeout, fixed three-hour account cooldown,

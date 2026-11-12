@@ -1,5 +1,11 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Flash High selection — 2026-11-13 WIB
+
+Owner selected `ag/gemini-3.8-flash-high` as default. Both Low and High use the
+same account fallback policy below and bypass native whole-model latency bans.
+Code/tests are verified; live activation is recorded in PROJECT_CONTEXT.md.
+
 ## Flash Low account fallback — active 2026-11-13 WIB
 
 Both live profile defaults and versioned policy use `ag/gemini-3.8-flash-low`.

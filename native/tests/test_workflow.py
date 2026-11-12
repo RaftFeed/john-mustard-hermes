@@ -328,7 +328,7 @@ class OperationalConfigTests(unittest.TestCase):
                 node = node.setdefault(part, {})
             node[parts[-1]] = value
         self.assertEqual(drift(config, 'owner'), [])
-        self.assertEqual(config['model']['default'], 'ag/gemini-3.8-flash-low')
+        self.assertEqual(config['model']['default'], 'ag/gemini-3.8-flash-high')
         config['platforms']['whatsapp']['enabled'] = True
         self.assertEqual(drift(config, 'owner'), ['platforms.whatsapp.enabled'])
         self.assertEqual(config['model_aliases'], {'existing': 'catalog-id'})

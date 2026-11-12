@@ -1,5 +1,9 @@
 # Flash Low default with higher-model escalation
 
+Owner subsequently selected Flash High on 2026-11-13 WIB. Versioned default is
+High and both tiers share the same account fallback policy. Live activation status
+is maintained in PROJECT_CONTEXT.md; the Low checkpoints below are historical.
+
 Verified 2026-11-13 WIB: both live profiles again use Flash Low; all other config
 values are unchanged. Account-level slow-response rotation is active in the
 persisted Coolify router runtime. See [router/ACTIVATION.md](router/ACTIVATION.md)

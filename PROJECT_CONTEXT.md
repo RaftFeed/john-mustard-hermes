@@ -1,5 +1,15 @@
 # John Mustard Hermes — konteks proyek
 
+## Flash High selected — 2026-11-13 WIB
+
+Owner now selects Flash High. Versioned default and regression expectations use
+`ag/gemini-3.8-flash-high`; account latency policy and native model-ban exemption
+cover both Low and High, preserving 45s first-response / fixed three-hour account
+cooldown / two-slow-attempt bounds. No worker, transport, alias or credential
+changes. npm test passed; 284 pinned native and nine router tests (including the
+copied compiled runtime) passed. Live activation/readback pending this checkpoint.
+Earlier Low checkpoints below are historical.
+
 ## Flash Low account fallback activated — 2026-11-13 WIB
 
 Reviewed release `0b8492d` is pushed on main and activated through the official

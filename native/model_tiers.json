@@ -1,5 +1,5 @@
 {
-  "model.default": "ag/gemini-3.8-flash-low",
+  "model.default": "ag/gemini-3.8-flash-high",
   "fallback_providers": [
     {"provider": "custom", "model": "ag/gemini-3.8-flash-high", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"},
     {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}

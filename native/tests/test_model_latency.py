@@ -11,20 +11,21 @@ from model_latency import Cooldowns, install_latency_policy, managed, account_ma
 
 
 class ModelLatencyTests(unittest.TestCase):
-    def test_flash_low_ignores_stale_model_ban_on_all_managed_router_hosts(self):
+    def test_account_managed_flash_tiers_ignore_stale_model_ban_on_router_hosts(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Cooldowns(Path(tmp)/'latency.db', clock=lambda: 1000)
             for base in ['http://localhost:20128/v1/', 'http://127.0.0.1:20128/v1',
                          'https://ai.raftfeed.dev/v1']:
-                low = SimpleNamespace(base_url=base, model='ag/gemini-3.8-flash-low')
-                with state.connect() as db:
-                    db.execute('INSERT OR REPLACE INTO cooldowns VALUES (?,?,?,?)',
-                               (state.key(low), 999999, 1000, 2))
-                self.assertTrue(account_managed(low))
-                self.assertFalse(managed(low))
-                self.assertEqual(state.remaining(low), 0)
-                self.assertEqual(state.flag(low), 0)
-                other = SimpleNamespace(base_url=base, model='ag/gemini-3.8-flash-high')
+                for tier in ['low', 'high']:
+                    agent = SimpleNamespace(base_url=base, model=f'ag/gemini-3.8-flash-{tier}')
+                    with state.connect() as db:
+                        db.execute('INSERT OR REPLACE INTO cooldowns VALUES (?,?,?,?)',
+                                   (state.key(agent), 999999, 1000, 2))
+                    self.assertTrue(account_managed(agent))
+                    self.assertFalse(managed(agent))
+                    self.assertEqual(state.remaining(agent), 0)
+                    self.assertEqual(state.flag(agent), 0)
+                other = SimpleNamespace(base_url=base, model='ag/gemini-3.8-flash-medium')
                 self.assertTrue(managed(other))
                 self.assertEqual(state.flag(other), 10800)
                 self.assertEqual(state.remaining(other), 10800)
