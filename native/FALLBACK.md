@@ -1,8 +1,9 @@
-# Flash Low default with higher-model escalation
+# Flash model defaults and higher-model escalation
 
 Owner subsequently selected Flash High on 2026-11-13 WIB. Versioned default is
-High and both tiers share the same account fallback policy. Live activation status
-is maintained in PROJECT_CONTEXT.md; the Low checkpoints below are historical.
+High and both tiers share the same account fallback policy. Release `be9960f` is
+active, both live defaults are High and native High probe passed in 22.53s.
+Detailed evidence is in PROJECT_CONTEXT.md; Low checkpoints below are historical.
 
 Verified 2026-11-13 WIB: both live profiles again use Flash Low; all other config
 values are unchanged. Account-level slow-response rotation is active in the

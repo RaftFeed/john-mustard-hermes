@@ -4,11 +4,13 @@
 
 Owner selected `ag/gemini-3.8-flash-high` as default. Both Low and High use the
 same account fallback policy below and bypass native whole-model latency bans.
-Code/tests are verified; live activation is recorded in PROJECT_CONTEXT.md.
+Release `be9960f` is active; native High probe passed in 22.53s and WhatsApp is
+connected. Other config and account identities are unchanged. Detailed evidence
+and verification limits are recorded in PROJECT_CONTEXT.md.
 
-## Flash Low account fallback — active 2026-11-13 WIB
+## Flash Low account fallback — historical activation 2026-11-13 WIB
 
-Both live profile defaults and versioned policy use `ag/gemini-3.8-flash-low`.
+At this earlier checkpoint, both profile defaults used `ag/gemini-3.8-flash-low`.
 Exact Low bypasses native model cooldown, including old persisted model bans.
 Guarded 9Router 0.5.116 compiled-runtime overlay enforces a 45-second meaningful
 first-response deadline, persistent three-hour **account** cooldown, same-model

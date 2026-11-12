@@ -5,8 +5,11 @@
 The policy also covers exact Antigravity Flash High, with the same deadlines,
 account cooldown, cancellation and two-slow-attempt bound as Low. Versioned parent
 default is now High; workers/delegation are unchanged. High timeout regression,
-nine router tests and 284 native tests passed. See PROJECT_CONTEXT.md for live
-activation status; the Low readback below is historical.
+nine router tests and 284 native tests passed. Release `be9960f` is activated;
+both live defaults are High and the recreated router's read-only helper hash
+matches the release. Native no-tools probe confirmed effective High in 22.53s;
+bridge connected, queue 0, all other config/account identities unchanged. See
+PROJECT_CONTEXT.md for details; the Low readback below is historical.
 
 ## Verified activation — 2026-11-13 WIB
 

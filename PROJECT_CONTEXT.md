@@ -7,7 +7,16 @@ Owner now selects Flash High. Versioned default and regression expectations use
 cover both Low and High, preserving 45s first-response / fixed three-hour account
 cooldown / two-slow-attempt bounds. No worker, transport, alias or credential
 changes. npm test passed; 284 pinned native and nine router tests (including the
-copied compiled runtime) passed. Live activation/readback pending this checkpoint.
+copied compiled runtime) passed. Pushed release `be9960f` activated through the
+official external deployer, whose 284-test gate passed again. Both live defaults
+are High, with every other config value unchanged (20 aliases each; default WA
+enabled, owner disabled). Native no-tools/non-persisted probe confirmed effective
+High and expected marker in 22.53s without model fallback. Service active,
+NRestarts=0, bridge connected, queue 0. Coolify recreated the router with the
+updated read-only helper; installed hash matches the release. All provider/account
+identities and router settings still match the prior snapshot, including 14 active
+AG accounts. No outgoing WhatsApp probe; incoming chat latency remains untested.
+Documentation-only follow-up does not require runtime redeployment.
 Earlier Low checkpoints below are historical.
 
 ## Flash Low account fallback activated — 2026-11-13 WIB
