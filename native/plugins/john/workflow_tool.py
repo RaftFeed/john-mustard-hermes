@@ -62,9 +62,11 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                 try:
                     ensure_supervisor(home, Caller(result['origin'], caller.aliases, True), dispatch)
                 except (ValueError, RuntimeError, OSError, PermissionError, TypeError):
+                    workflow.supervisor_setup(caller, result['task_id'], False)
                     return json.dumps({'ok': True, 'saved': True, 'supervisor_active': False,
                         'result': workflow.summary(workflow.owned(caller, result['task_id'])),
                         'blocker': 'Pekerjaan tersimpan; supervisor perlu diperiksa operator. Jangan buat ulang.'}, ensure_ascii=False)
+                workflow.supervisor_setup(caller, result['task_id'], True)
                 return json.dumps({'ok': True, 'saved': True, 'supervisor_active': True,
                     'result': workflow.summary(workflow.owned(caller, result['task_id']))}, ensure_ascii=False)
             else:

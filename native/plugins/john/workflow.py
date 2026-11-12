@@ -140,12 +140,16 @@ class Workflow:
             'cancelled': 'Tidak dilanjutkan'}.get(state, 'Periksa status')
         if state in {'blocked', 'interrupted'} and capped:
             next_action = 'Rekonsiliasi efek lalu tentukan scope baru bersama owner'
+        if proof.get('supervisor_active') is False:
+            blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
+            next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
         return {'task_id': row['task_id'], 'title': display(task.title), 'goal': display(task.body, 600),
                 'state': state, 'state_label': STATE_LABELS.get(state, 'Perlu diperiksa'),
                 'stage': row['stage'] if row['stage'] in STAGE_LABELS else 'engineering',
                 'stage_label': STAGE_LABELS.get(row['stage'], 'Pemeriksaan worker'),
                 'evidence': flags, 'blocker': blocker, 'next_action': next_action,
                 'attempts': row['attempt'], 'max_attempts': max_attempts,
+                'supervisor_active': proof.get('supervisor_active'),
                 'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
@@ -266,6 +270,15 @@ class Workflow:
                 raise ValueError('Acceptance evidence incomplete.')
             self.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?', (json.dumps(evidence), ident))
             self.transition(row, 'completed', 'verified')
+
+    def supervisor_setup(self, caller, ident, active):
+        """Persist scheduler setup outcome into evidence; never overwrites concurrent progress."""
+        with self.transaction():
+            row = self.owned(caller, ident)
+            existing = json.loads(row['evidence'])
+            existing['supervisor_active'] = active
+            self.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                            (json.dumps(existing), ident))
 
     def reconcile(self, ident, evidence):
         """Operator-only after worker is proven stopped; never exposed as model tool."""

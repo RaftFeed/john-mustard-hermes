@@ -50,6 +50,10 @@ needs_clarification with IDs/titles. Queue ordinals are deliberately unsupported
 current policy and retains reconciliation/serial barriers. A failed supervisor
 setup returns saved=true, supervisor_active=false and actual ID; never re-create
 that persisted request. Operator must repair/reconcile supervisor scheduling.
+Scheduler setup outcome persists in existing evidence. Subsequent status retains
+supervisor_active=false and actionable repair/no-duplicate guidance. Re-ensuring
+the same deduplicated request merges current evidence transactionally and clears
+only the scheduler-specific failure after success, preserving worker proof.
 
 `john_workflow` requires authenticated owner DM, including tool calls made when
 its schema is visible in restricted profiles. Task creation deduplicates by
@@ -156,5 +160,5 @@ Historical production activation: PROJECT_CONTEXT records official release
 63bc402 activation on 2026-11-11, matching active/healthy ledgers, active service
 and connected bridge. This is deployment evidence, not actual owner receipt.
 Current 2026-11-12 improvements are task-branch changes awaiting root review and
-separate official deployment authorization. Live incoming acceptance remains
+official activation under existing owner authorization. Live incoming acceptance remains
 pending. Do not count fixture success as full WhatsApp verification.

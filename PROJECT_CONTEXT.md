@@ -1,5 +1,16 @@
 # John Mustard Hermes — konteks proyek
 
+## Root review correction — 2026-11-12 WIB
+
+Kegagalan setup supervisor kini persisten dalam evidence workflow yang sama;
+status berikut tetap menampilkan supervisor belum aktif dan tindakan operator,
+tanpa menyarankan pekerjaan duplikat. Re-ensure pesan yang sama melakukan merge
+transaksional atas evidence terbaru dan hanya menghapus blocker scheduler setelah
+sukses; bukti worker dan barrier antrean dipertahankan. Implementasi/aktivasi sudah
+diotorisasi owner; berikutnya root review/aktivasi, bukan izin rutin tambahan.
+Checkout saja; tidak ada main/deploy/produksi berubah. Hasil gate koreksi dicatat
+sebelum commit.
+
 ## Workflow continuity checkpoint — 2026-11-12 WIB
 
 Task branch menambahkan status owner DM read-only (tanpa membuat DB kosong),

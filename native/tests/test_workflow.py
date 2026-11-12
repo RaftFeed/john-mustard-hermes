@@ -106,6 +106,36 @@ class WorkflowTests(unittest.TestCase):
         bad = self.tool({'action': 'status', 'home': '/other-profile'}, home)
         self.assertFalse(bad['ok'])
 
+    def test_supervisor_setup_persists_blocker_and_success_clears_it(self):
+        # Failure path: supervisor_active=False must survive in evidence and show blocker in status.
+        home = Path(self.tmp.name) / 'sv-setup'
+        with patch('john.workflow_tool.ensure_supervisor', side_effect=RuntimeError('cron failed')):
+            result = self.tool({'action': 'start', 'title': 'Sv task', 'instructions': 'Scoped'}, home)
+        self.assertFalse(result['supervisor_active'])
+        status = self.tool({'action': 'status'}, home)
+        entry = status['result'][0]
+        self.assertEqual(entry['task_id'], result['result']['task_id'])
+        self.assertIn('supervisor', entry['blocker'].lower())
+        self.assertFalse(entry['supervisor_active'])
+        # Dedup: same message-id returns same job, supervisor_active still False.
+        with patch('john.workflow_tool.ensure_supervisor', side_effect=RuntimeError('cron failed')):
+            dup = self.tool({'action': 'start', 'title': 'Sv task', 'instructions': 'Scoped'}, home)
+        self.assertEqual(dup['result']['task_id'], result['result']['task_id'])
+        # Existing job evidence survives supervisor_setup: add extra evidence field first.
+        from john.workflow import Workflow
+        w = Workflow(home / 'runtime/john-workflow.db')
+        self.addCleanup(w.close)
+        tid = result['result']['task_id']
+        import json
+        existing = json.loads(w.db.execute('SELECT evidence FROM john_workflow WHERE task_id=?', (tid,)).fetchone()[0])
+        existing['custom_field'] = 'preserved'
+        w.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?', (json.dumps(existing), tid))
+        w.db.commit()
+        w.supervisor_setup(self.owner, tid, True)
+        after = json.loads(w.db.execute('SELECT evidence FROM john_workflow WHERE task_id=?', (tid,)).fetchone()[0])
+        self.assertTrue(after['supervisor_active'])
+        self.assertEqual(after.get('custom_field'), 'preserved')
+
     def test_tool_clarifies_and_resume_uses_actual_policy(self):
         home = Path(self.tmp.name) / 'controls'
         path = home / 'runtime/john-workflow.db'
