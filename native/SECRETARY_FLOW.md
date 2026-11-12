@@ -106,3 +106,27 @@ ticker serves default/owner profiles; no parallel scheduler is introduced.
 Completing, deleting or rescheduling pauses old jobs, and generated scripts
 recheck scoped data before emitting. Saving and active scheduling remain
 separate outcomes. Old inactive reminders are not automatically replayed.
+
+
+## Daily briefing (pending root deployment)
+
+`john_briefing configure` (owner DM only) sets HH:MM WIB delivery time (default 07:00).
+Delivery target is always the authenticated owner chat_id — no model-supplied recipient.
+Two daily WhatsApp bubbles: active todos then future events only (no plain reminders,
+no scheduled_action rows). Links in stored event messages are preserved as-is.
+
+Delivery contract: exclusive_lock prevents concurrent runs. Claim-before-send: sets
+`todo_claiming`/`event_claiming` before each attempt; if set without `sent` on next run,
+aborts without replay. `skipped` from transport is NOT treated as sent. Second bubble
+only sent after first confirmed. Partial delivery (first sent, second failed) is preserved;
+only second bubble retried on next run. Saved target verified against both original
+captured aliases (at configure time) AND current `JOHN_OWNER_IDS` at execution.
+
+`reconcile_reminders`: walks all active owner todos and future events; derives exact
+current versioned job names (from `john_native_agenda:{id}` generation + revision +
+stage); resumes only paused future-firing jobs with exact current names; never resumes
+exhausted, old-revision or past-stage jobs. After pre-resume, runs AgendaCron.sync and
+verifies every eligible future stage is actually enabled. Aggregate ok is monotone AND.
+
+Cron job uses `no_agent=True` and `deliver=local`; generated script self-delivers two
+bubbles. No test sends during configure; root handles 07:00 activation and live delivery.

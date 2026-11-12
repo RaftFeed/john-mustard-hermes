@@ -33,8 +33,14 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
-        if name in {'john_contacts', 'john_vault'}:
+        if name in {'john_contacts', 'john_vault', 'john_briefing'}:
             caller.require_owner()
+        # john_briefing manages its own store; return early before the shared store block.
+        if name == 'john_briefing':
+            from .briefing import execute_briefing
+            result = execute_briefing(name, args, caller=caller, read_config=read_config,
+                                      dispatch_native=dispatch_native)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         database = read_config('JOHN_DB_PATH', '')
         if not database:
             raise ValueError('Database John belum dikonfigurasi.')
@@ -47,7 +53,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             if name == 'john_logbook' and not store.is_whitelisted_phone(sender_digits):
                 raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
         try:
-            result = dispatch(store, caller, name, args, read_config, read_session)
+            result = dispatch(store, caller, name, args, read_config, read_session, dispatch_native)
             if name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':
                 if dispatch_native is None:
                     result['native_reminders'] = {'ok': False, 'error': 'Native cron tidak terhubung dalam konteks ini.'}
@@ -86,7 +92,7 @@ def configured_vault(store, read_config):
     return Vault(store, root, roots, legacy)
 
 
-def dispatch(store, caller, name, args, read_config, read_session):
+def dispatch(store, caller, name, args, read_config, read_session, dispatch_native=None):
     action = args['action']
     if name == 'john_tasks':
         if action == 'list':

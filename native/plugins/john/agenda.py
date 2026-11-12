@@ -80,8 +80,16 @@ class AgendaCron(TaskCron):
             return {'ok': True, 'enabled': False, 'job_ids': []}
         stages = [('due', row['remind_at'])]
         if row['event_at']:
-            stages = ([('early', row['remind_at'])] if row['remind_at'] < row['event_at'] else [])
-            stages += [('due', row['event_at'])]
+            h1_at = row['event_at'] - 3600000
+            custom_at = row['remind_at']
+            custom_stage = [('early', custom_at)] if custom_at < row['event_at'] else []
+            # Mandatory independent H-1: always schedule at event_at-3600000.
+            # No duplicate when custom remind_at is exactly the H-1 moment.
+            if custom_at == h1_at:
+                h1_stage = []  # custom_stage already covers it
+            else:
+                h1_stage = [('h1', h1_at)] if h1_at > 0 else []
+            stages = custom_stage + h1_stage + [('due', row['event_at'])]
         ids = []
         for stage, when in stages:
             if not row['recurrence'] and when < self.clock():
@@ -103,7 +111,7 @@ class AgendaCron(TaskCron):
                 month = str(local.month) if recurrence == 'yearly' else '*'
                 weekday = str((local.weekday() + 1) % 7) if recurrence == 'weekly' else '*'
                 schedule = f'{local.minute} {local.hour} {day} {month} {weekday}'
-                if stage == 'early' and recurrence in {'monthly', 'yearly'}:
+                if stage in {'early', 'h1'} and recurrence in {'monthly', 'yearly'}:
                     # A lead alert may fall in the previous month/year. A small
                     # no-agent daily calendar check handles variable month lengths.
                     schedule = f'{local.minute} {local.hour} * * *'
@@ -137,16 +145,24 @@ def emit_agenda(database, ident, aliases, expected_revision, stage, *, now=None)
         if row is None:
             return ''
         row = dict(row)
+    # 'h1' is the mandatory independent H-1 stage at event_at-3600000.
     if (row['chat_id'] not in aliases or row['status'] != 'pending' or row['deleted_at'] is not None
-            or revision(row) != expected_revision or stage not in {'early', 'due'}):
+            or revision(row) != expected_revision or stage not in {'early', 'h1', 'due'}):
         return ''
-    when = row['remind_at'] if stage == 'early' else (row['event_at'] or row['remind_at'])
-    if not row['recurrence'] and (now < when or (stage == 'early' and now >= row['event_at'])):
+    is_h1 = stage == 'h1'
+    is_early = stage in {'early', 'h1'}
+    if is_h1:
+        when = row['event_at'] - 3600000 if row['event_at'] else row['remind_at']
+    elif stage == 'early':
+        when = row['remind_at']
+    else:
+        when = row['event_at'] or row['remind_at']
+    if not row['recurrence'] and (now < when or (is_early and row['event_at'] and now >= row['event_at'])):
         return ''
     if row['recurrence']:
         local = timezone(timedelta(hours=7))
         original = datetime.fromtimestamp((row['event_at'] or row['remind_at']) / 1000, local)
-        lead = row['event_at'] - row['remind_at'] if row['event_at'] and stage == 'early' else 0
+        lead = (row['event_at'] - when) if row['event_at'] and is_early else 0
         candidate = datetime.fromtimestamp((now + lead) / 1000, local)
         kind = row['recurrence']
         if (candidate.date() < original.date() or
@@ -154,5 +170,5 @@ def emit_agenda(database, ident, aliases, expected_revision, stage, *, now=None)
                 kind == 'monthly' and candidate.day != original.day or
                 kind == 'yearly' and (candidate.month, candidate.day) != (original.month, original.day)):
             return ''
-    label = 'Acara segera dimulai' if row['event_at'] and stage == 'early' else 'Waktunya acara' if row['event_at'] else 'Pengingat'
+    label = 'Acara segera dimulai' if row['event_at'] and is_early else 'Waktunya acara' if row['event_at'] else 'Pengingat'
     return f"{label}: {row['message']}"

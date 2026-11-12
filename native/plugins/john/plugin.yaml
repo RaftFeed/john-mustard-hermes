@@ -11,6 +11,7 @@ provides_tools:
   - john_attached_video
   - john_tag_members
   - john_workflow
+  - john_briefing
 provides_hooks:
   - pre_gateway_dispatch
   - post_gateway_admission

@@ -126,9 +126,12 @@ class TaskCron:
                     continue
                 if stage == 'early' and (task['deadline'] <= self.clock() or task.get('reminded', 0) >= 1):
                     continue
+                if stage == 'early' and task['deadline'] - offset < self.clock():
+                    # H-1 window already passed (deadline ≤ 1 hour away); skip stale early creation.
+                    continue
                 if stage == 'due' and task.get('reminded', 0) >= 2:
                     continue
-                fire = max(self.clock() + 5000, task['deadline'] - offset)
+                fire = task['deadline'] - offset if stage == 'early' else max(self.clock() + 5000, task['deadline'])
                 schedule = datetime.fromtimestamp(fire / 1000, timezone.utc).isoformat()
                 fields = {'schedule': schedule, 'name': name, 'no_agent': True,
                           'script': self.script(caller, 'todo', ident, stage, deadline=task['deadline'], generation=generation),

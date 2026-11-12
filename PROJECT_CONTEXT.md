@@ -1,6 +1,33 @@
 # John Mustard Hermes — konteks proyek
 
-## Root review correction — 2026-11-12 WIB
+## Daily briefing dan H-1 reminders checkpoint — 2026-11-12 WIB
+
+Task branch `codex/daily-digest-reminders-20261112` menambahkan:
+
+**H-1 event reminders (mandatory independent)**
+Setiap event kini selalu mendapat H-1 reminder di `event_at−3600000` terlepas dari
+`remind_at` custom. Stage baru `h1` di `emit_agenda` / `AgendaCron._sync`. Tidak ada
+duplikat jika custom = H-1. `TaskCron` tidak lagi membuat stale early job ketika
+deadline < 1 jam dari sekarang.
+
+**Daily briefing (`john_briefing` tool)**
+Owner DM only. Dua bubble WhatsApp: todos aktif lalu events masa depan. Delivery:
+`exclusive_lock`, claim-before-send, replay-unknown-aborted, skipped ≠ sent. Target
+diverifikasi terhadap `JOHN_OWNER_IDS` saat eksekusi (bukan alias lama). Cron
+`deliver=local`, `no_agent=True`. Jadwal default 07:00 WIB, bisa diubah.
+
+`reconcile_reminders`: iterasi todos/events aktif owner; derivasi exact versioned job
+names dari `john_native_agenda:{id}` (generation + revision + stage); resume hanya job
+paused future exact-name; skip exhausted/old-revision/past-stage; `aggregate_ok`
+monotone AND; stable error codes tanpa path/secret.
+
+**Checkpoint verifikasi (sesi ini):**
+281 tes native lulus (226 baseline + 55 baru briefing/H-1/reconcile/regression).
+npm test exit 0: Node TAP, runner integration, 11 bridge tests.
+Tidak ada pesan WhatsApp dikirim; tidak ada perubahan produksi/deploy.
+Root review/aktivasi dan live acceptance masih pending.
+
+
 
 Kegagalan setup supervisor kini persisten dalam evidence workflow yang sama;
 status berikut tetap menampilkan supervisor belum aktif dan tindakan operator,

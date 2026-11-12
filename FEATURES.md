@@ -1,6 +1,35 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
-## Native workflow continuity and output — 2026-11-12 candidate
+## Daily briefing dan H-1 reminders — 2026-11-12 candidate
+
+Task branch adds two features awaiting root deployment:
+
+**H-1 event reminders (independent mandatory)**
+Every event now schedules a mandatory H-1 reminder at `event_at−3600000`
+in addition to any custom `remind_at` alert. No duplicate when custom equals H-1.
+TaskCron no longer creates stale early jobs when deadline is <1 hour away.
+H-1 stage name `h1` handled by `emit_agenda`; backward-compatible with `early`.
+
+**Daily briefing (`john_briefing` tool, owner DM only)**
+Owner-authorized daily digest at 07:00 WIB (configurable). Two separate WhatsApp
+bubbles: active todos then future events. Delivery managed by `_run_digest_delivery`:
+exclusive_lock prevents concurrent runs; claim-before-send prevents unknown-outcome
+replay; `skipped` result treated as unknown. Delivery target verified against current
+`JOHN_OWNER_IDS` at execution (not stale captured aliases). Cron job uses
+`deliver=local` and `no_agent=True`; script self-delivers two bubbles.
+
+`john_briefing` actions: `status` (shows job state + per-part receipt),
+`configure` (sets HH:MM WIB; delivery target from authenticated caller.chat_id only),
+`pause`, `reconcile_reminders` (walks all active todos/events, resumes paused future
+jobs using exact current versioned names, monotone aggregate_ok).
+
+Links policy (highest precedence): URLs in stored event message displayed as-is;
+formatting requests must NOT mutate stored message or remove URLs.
+
+281 native tests pass; npm test exit 0. Root review/deploy and live acceptance pending.
+See `native/SECRETARY_FLOW.md` and `native/plugins/john/briefing.py`.
+
+
 
 Owner-authorized task branch extends existing native Workflow: bounded read-only
 owner-DM status, recent terminal jobs, exact ID/title or sole-active targeting,

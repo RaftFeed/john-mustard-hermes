@@ -29,12 +29,18 @@ SCHEMAS = [
            ['list', 'save'], {'name': STRING, 'phone': STRING, 'role': STRING, 'notes': STRING, 'relationship': STRING}),
     schema('john_agenda', 'Personal secretary agenda: list existing and new events/reminders in SQLite; each DM/group '
            'can add/update and reconcile native cron delivery. Event: event_at is start time; default alert H-1 '
-           'and at start. Reminder: remind_at only. Explicit ingetin lagi/remind again ALWAYS adds a separate '
+           'and at start. Every event also gets a mandatory independent H-1 reminder at event_at-3600000 regardless '
+           'of custom remind_at; custom and H-1 coexist unless they coincide exactly. '
+           'Reminder: remind_at only. Explicit ingetin lagi/remind again ALWAYS adds a separate '
            'reminder without moving the event, including when its alert is after event start; do not ask whether '
            'to move the event when the user explicitly said remind again. '
            'Never confirm alerts active unless native_reminders.ok is true and enabled is true. '
            'Use native cron directly only for agent jobs, not personal agenda. Use actual IDs from tool results. '
-           'After a successful list, show display immediately without reformatting; result retains original rows/IDs. Do not inspect host files, raw databases or sessions '
+           'After a successful list, show display immediately without reformatting; result retains original rows/IDs. '
+           'LINKS POLICY (highest precedence): URLs in stored message are displayed as-is for the user. '
+           'Formatting requests MUST NOT mutate stored message text, remove URLs, or update the record. '
+           'Extract links for display only using the renderer; never call update to remove a URL from message. '
+           'Do not inspect host files, raw databases or sessions '
            'to fill optional metadata. Only declared arguments are valid; there is no reason argument.',
            ['list', 'add', 'update', 'complete', 'delete', 'restore', 'reconcile'],
            {'id': ID, 'message': STRING, 'event_at': TIME, 'remind_at': TIME,
@@ -55,6 +61,16 @@ SCHEMAS = [
            {'message': STRING,
             'targets': {'type': 'array', 'items': STRING,
                         'description': 'List of names, phone numbers, or JIDs to tag (for action=members).'}}),
+    schema('john_briefing', 'Owner-only daily briefing and H-1 reminder reconciliation. '
+           'configure: set delivery time (HH:MM WIB); delivery target is always the authenticated '
+           'owner DM — no recipient argument. Idempotent, safe to repeat. '
+           'status: return saved time and last delivery date. '
+           'pause: pause the scheduled daily briefing cron job without deleting settings. '
+           'reconcile_reminders: walk all active owner todos and agenda, schedule any missing H-1 '
+           'reminders, resume eligible future paused jobs, return per-item proof. '
+           'Never send test messages. Root activates live delivery after configure.',
+           ['status', 'configure', 'pause', 'reconcile_reminders'],
+           {'time': {'type': 'string', 'description': 'Delivery time HH:MM WIB, e.g. 07:00.'}}),
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
            'Draft evidence before analysis. Sheets use message send time (WIB), original chat in chatlog and Drive photo URLs in File. '
            'No start/end/location/ID/status columns; never ask these for Sheets. Nominal stays in its own column, not chatlog. '
