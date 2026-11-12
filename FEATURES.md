@@ -1,15 +1,18 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
-## Flash Low account fallback — review candidate 2026-11-13 WIB
+## Flash Low account fallback — active 2026-11-13 WIB
 
-Parent default now versioned as `ag/gemini-3.8-flash-low`; live setter/deploy pending.
+Both live profile defaults and versioned policy use `ag/gemini-3.8-flash-low`.
 Exact Low bypasses native model cooldown, including old persisted model bans.
-Guarded 9Router 0.5.116 compiled-runtime overlay proposes 45-second meaningful
+Guarded 9Router 0.5.116 compiled-runtime overlay enforces a 45-second meaningful
 first-response deadline, persistent three-hour **account** cooldown, same-model
 rotation and at most two slow attempts per request (then 503, third untouched).
 Cancellation has no penalty; committed partial/tool output never retries and
 closes explicitly on failure. Existing quota/auth gates remain authoritative.
 Workers/delegation/transports/aliases unchanged. See `native/router/ACTIVATION.md`.
+Official release activation, persistent Coolify mounts and isolated HTTP tests
+are verified; native Low probe passed in 3.18s. Incoming WhatsApp acceptance is
+untested; a short probe is not a conversation latency guarantee.
 
 ## Daily briefing dan H-1 reminders — 2026-11-12 candidate
 

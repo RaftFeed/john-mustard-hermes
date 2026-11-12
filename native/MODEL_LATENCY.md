@@ -1,5 +1,12 @@
 # Model latency cooldown
 
+As of 2026-11-13 WIB, exact `ag/gemini-3.8-flash-low` on the managed router
+endpoints is exempt from this model-level policy, including stale persisted
+model bans. Its account-level policy lives in [router/ACTIVATION.md](router/ACTIVATION.md):
+45s meaningful-first-response timeout, fixed three-hour account cooldown,
+same-model rotation and at most two slow attempts per request. The remainder of
+this document describes the retained policy for other models.
+
 Approved policy (2026-11-05 WIB): a native 9Router model call that stalls for
 120 seconds is flagged for three hours. A new incident after expiry but within
 48 hours of the previous incident raises cooldown to 24 hours. After 48 hours
@@ -12,7 +19,9 @@ are hash-checked before startup. This policy applies to the VPS gateway, includi
 restricted chats, owner chats, cron and native higher-model workers. Standalone
 CLI invocations and OpenCode are outside this policy.
 
-Only `http://127.0.0.1:20128/v1` is managed. A cooldown is scoped to that endpoint
+Managed endpoints are `http://127.0.0.1:20128/v1`,
+`http://localhost:20128/v1` and `https://ai.raftfeed.dev/v1`; they share the same
+canonical cooldown key. A cooldown is scoped to that endpoint
 and requested model ID, across all accounts in the normal 9Router pool. It is
 not a ban on an individual OAuth account or on a provider's other models.
 

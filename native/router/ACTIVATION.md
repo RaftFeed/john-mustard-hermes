@@ -1,4 +1,24 @@
-# Flash Low account fallback — review candidate, not activated
+# Flash Low account fallback
+
+## Verified activation — 2026-11-13 WIB
+
+Release `0b8492d` is pushed on main and active through the official native
+deployer (284 native tests passed, active/healthy ledgers match). Both profile
+defaults are Low; semantic readback confirms all other configuration unchanged,
+20 aliases each and sole default WhatsApp transport. Bridge connected, queue 0,
+service active, NRestarts=0.
+
+Coolify's source definition pins the inspected image digest and four read-only
+overlay mounts. Container recreation retained original data/environment/command/
+ports/networks; mounted hashes match the reviewed release. Account identities,
+router settings and all 14 active AG accounts match the pre-activation snapshot.
+No credentials, history or business data were reset.
+
+The isolated actual HTTP handler passed all four synthetic scenarios below,
+including partial error ordering before DONE. Direct requested-Low response took
+3.17s; isolated native agent confirmed effective Flash Low in 3.18s. These short
+probes do not establish end-to-end WhatsApp latency or receipt. No outgoing
+WhatsApp probe was sent; incoming acceptance remains untested.
 
 ## Contract and inspected runtime
 
@@ -50,7 +70,7 @@ are committed. Fixture test executes actual patched compiled outer loop and
 credential selector, exact executor expression, and store success normalization
 with synthetic accounts/executors; it does not claim full HTTP/live acceptance.
 
-## Activation only after root review, main integration and explicit resume
+## Operational activation and rollback procedure
 
 1. Confirm reviewed SHA on main. Take private configuration/code backups and
    record rollback release/image plus original Coolify service definition. Never
@@ -90,5 +110,7 @@ setter in both profiles. Retain all persisted data/history and custom account
 cooldown fields; never restore old live databases over newer data. If any version
 or hash differs, stop and regenerate/review patch rather than bypass guard.
 
-Current blockers: root review/main integration, approved Coolify activation and
-full mounted HTTP-path acceptance are pending. No live config/service changed.
+The procedure above was completed for the reviewed release. Synthetic HTTP
+acceptance used an isolated network, store and shortened test-only timeout;
+production retains 45 seconds and three hours. Original private backups and
+operational receipts are retained outside Git.

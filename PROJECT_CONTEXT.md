@@ -1,6 +1,36 @@
 # John Mustard Hermes — konteks proyek
 
-## Flash Low account fallback candidate — 2026-11-13 WIB
+## Flash Low account fallback activated — 2026-11-13 WIB
+
+Reviewed release `0b8492d` is pushed on main and activated through the official
+external native deployer. Active/healthy ledgers and code link match; deployment
+ran 284 native tests successfully. Both profiles now use Flash Low through the
+native setter. Independent semantic comparison confirms every other config value
+unchanged: 20 aliases each, default WhatsApp enabled and owner transport disabled.
+Service active, NRestarts=0, bridge connected and queue empty.
+
+Coolify's persisted service definition pins inspected 9Router 0.5.116 image bytes
+and mounts the helper plus three guarded compiled chunks read-only. Recreated
+container readback verifies all four hashes/mount flags. Original data mount,
+environment, command, ports, networks, provider/account identities and router
+settings match private pre-activation snapshots; 14 Antigravity accounts remain
+active. Exact Low rotates after 45s without meaningful first output, with a fixed
+three-hour account cooldown; two slow attempts then 503. Existing model
+availability fallbacks remain; this is not a 90s whole-conversation guarantee.
+
+Isolated HTTP acceptance using synthetic data passed first-slow/second-healthy,
+two-slow/third-untouched, client cancellation without penalty, and explicit
+partial failure before DONE. Production timeouts were not shortened. Direct
+requested-Low probe passed in 3.17s; isolated non-persisted native agent confirmed
+effective `ag/gemini-3.8-flash-low` and expected marker in 3.18s, with no fallback
+or WhatsApp message. These are single short probes, not a chat latency SLA.
+Root npm test passed independently: 313 total Node tests, 312 passed, one copied-
+runtime fixture skipped locally, plus module/runner checks and 11 bridge tests.
+The eight router tests including that compiled fixture passed on the VPS.
+Actual incoming WhatsApp acceptance is still untested. Private operational
+evidence stays outside Git. Documentation-only follow-up requires no redeploy.
+
+### Implementation checkpoint (historical, superseded by activation above)
 
 Task branch `codex/flash-low-account-fallback` from `80fb9d6`; implementation only,
 no production/config/service mutations or outgoing messages. Versioned parent

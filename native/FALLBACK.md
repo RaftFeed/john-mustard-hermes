@@ -1,5 +1,11 @@
 # Flash Low default with higher-model escalation
 
+Verified 2026-11-13 WIB: both live profiles again use Flash Low; all other config
+values are unchanged. Account-level slow-response rotation is active in the
+persisted Coolify router runtime. See [router/ACTIVATION.md](router/ACTIVATION.md)
+for the 45s timeout, fixed three-hour account cooldown, two-slow-attempt bound and
+actual activation evidence. Historical checkpoints below predate this readback.
+
 Owner selected Gemini 3.8 Flash Low as the DEFAULT on 2026-11-05 WIB, with
 automatic complexity checks and native higher-model delegation.
 The authenticated 9Router model catalog verified the exact ID
