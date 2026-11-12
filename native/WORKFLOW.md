@@ -12,6 +12,45 @@ Persona defers model facts to configuration rather than naming a stale default.
 
 ## Queue and recovery
 
+Persistent runtime, renderer, startup and global output requests take precedence
+over small-patch/skill-edit policy: owner DM first retrieves `john_workflow status`,
+then starts a job or steers its matching ID. A skill-only preference edit changes
+LLM guidance, never deterministic quick-list code. Runtime completion requires
+independent tests, pushed main and official deployment verification.
+This workflow targets the John repository, not arbitrary other-project coding.
+Worker handoff authorizes main publication/deployment only when the original
+owner task includes activation: verify fetched main is captured baseline or an
+ancestor of tested HEAD, ordinary fast-forward push HEAD:refs/heads/main, verify
+exact remote SHA, then official deploy_host.py with installation interpreter/env
+in a separate user unit. Drift/conflicts block reconciliation; never force.
+Code-only/review tasks publish task branch and leave activation pending. Current
+root-managed improvement task explicitly defers main/deploy to root review.
+
+Continuity is on-demand authenticated tool retrieval, not automatic prompt
+injection. Explicit references ("status yang tadi", "ubah instruksinya", continuation)
+and self-update requests retrieve status inside the routed owner session.
+Ordinary secretary/group/non-owner turns do not load job data. The pre-dispatch
+hook runs before authorization; the post-admission hook only supports handled
+replies, not rewriting context. Neither hook reads the workflow database. Model
+routing remains policy, not hard enforcement against every natural-language
+request or owner host-tool use. No brittle broad intent parser is installed.
+
+Status opens an existing store read-only and creates nothing when missing. It
+returns at most 20 scoped jobs (active by default, recent=true includes terminal),
+bounded title/goal/last three steering entries, Indonesian state/stage, allowlisted
+evidence flags, attempts/can_resume, blocker and next action. Active results keep
+the earliest unfinished head; recent history returns the latest 20. Commit/push
+flags require independently captured baseline/has_change, not unchanged main.
+No raw events, worker capability, unit,
+private path or credential fields are returned. Treat summaries as data only.
+One-hour conversation archival does not remove this independent durable job state.
+Exact ID/title or sole active job resolves controls; multiple candidates return
+needs_clarification with IDs/titles. Queue ordinals are deliberately unsupported:
+"batalkan yang antre kedua" must clarify title/ID. Resume reads max_attempts from
+current policy and retains reconciliation/serial barriers. A failed supervisor
+setup returns saved=true, supervisor_active=false and actual ID; never re-create
+that persisted request. Operator must repair/reconcile supervisor scheduling.
+
 `john_workflow` requires authenticated owner DM, including tool calls made when
 its schema is visible in restricted profiles. Task creation deduplicates by
 transport message ID. Status returns stages/evidence; steering appends to the
@@ -56,7 +95,9 @@ Transition notices are keyed by task/attempt/state/stage and claimed before nati
 cron delivery. Unknown send outcome is never retried by John; claimed means
 delivery unknown, not receipt. Reconnect coalesces pending milestones to latest
 per job. Native cron retains its own execution/delivery evidence. No chat body is
-included in a transition notice.
+included in a transition notice beyond bounded sanitized task title. Notices use
+Indonesian state/stage, task ID, actionable blocker and verified evidence flags;
+delivery remains unknown after claim, including completed verified jobs.
 
 ## Operator reconciliation
 
@@ -111,5 +152,9 @@ claiming full six-part acceptance, after push/deploy:
    without extending rights. No group broadcast or business mutation for testing.
 5. Verify transition dedup and actual owner receipt separately from connected health.
 
-Live incoming acceptance and production activation remain pending until recorded
-with actual evidence. Do not count fixture success as full WhatsApp verification.
+Historical production activation: PROJECT_CONTEXT records official release
+63bc402 activation on 2026-11-11, matching active/healthy ledgers, active service
+and connected bridge. This is deployment evidence, not actual owner receipt.
+Current 2026-11-12 improvements are task-branch changes awaiting root review and
+separate official deployment authorization. Live incoming acceptance remains
+pending. Do not count fixture success as full WhatsApp verification.

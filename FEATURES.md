@@ -1,5 +1,19 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Native workflow continuity and output — 2026-11-12 candidate
+
+Owner-authorized task branch extends existing native Workflow: bounded read-only
+owner-DM status, recent terminal jobs, exact ID/title or sole-active targeting,
+structured ambiguity, Indonesian notices and persisted scheduling partial success.
+Explicit references/self-updates retrieve context through authenticated tool only;
+ordinary secretary/group/non-owner turns do not load jobs. Restart/reconciliation
+barrier and at-most-once notice claim stay intact. Delivery is unknown without
+actual receipt. Self-update routing precedes direct small-patch/skill policy.
+Quick lists use versioned formatter (italic N. Title/header, Indonesian WIB date,
+90-character description, no assignee, separate meeting URL). No runtime skill
+overwrite. Release63bc402 activation is historical; these improvements await root
+review/deploy and live incoming acceptance. See `native/WORKFLOW.md`.
+
 ## Firecrawl workspace — 2026-11-10
 
 An independent owner-only Firecrawl workspace runs in the existing Coolify crawler

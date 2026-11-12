@@ -25,6 +25,109 @@ class WorkflowTests(unittest.TestCase):
     def add(self, key='one'):
         return self.w.enqueue(self.owner, key, 'Implement scoped task', 'No business mutations')
 
+    def tool(self, args, home=None, **kwargs):
+        from john.workflow_tool import execute
+        session = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': '12345',
+                   'HERMES_SESSION_CHAT_TYPE': 'dm', 'HERMES_SESSION_USER_ID': '12345',
+                   'HERMES_SESSION_MESSAGE_ID': 'fixture-message'}
+        return json.loads(execute(args, read_session=session.get,
+            read_config=lambda key, default='': '12345', home=home or self.path.parent, **kwargs))
+
+    def test_status_missing_profile_does_not_create_store(self):
+        home = Path(self.tmp.name) / 'missing-profile'
+        self.assertEqual(self.tool({'action': 'status'}, home)['result'], [])
+        self.assertFalse(home.exists())
+
+    def test_safe_target_resolution_never_chooses_latest(self):
+        first, second = self.add(), self.add('two')
+        row, candidates = self.w.resolve(self.owner)
+        self.assertIsNone(row)
+        self.assertEqual([c['id'] for c in candidates], [first['task_id'], second['task_id']])
+        self.assertIsNone(self.w.resolve(self.owner, title='Implement scoped task')[0])
+        self.assertEqual(self.w.resolve(self.owner, first['task_id'])[0]['task_id'], first['task_id'])
+        self.w.control(self.owner, second['task_id'], 'cancel')
+        self.assertEqual(self.w.resolve(self.owner)[0]['task_id'], first['task_id'])
+        self.assertEqual(len(self.w.status(self.owner, recent=True)), 2)
+        self.assertEqual(len(self.w.status(self.owner)), 1)
+
+    def test_status_keeps_queue_head_and_never_attests_baseline(self):
+        first = self.add()
+        claim = self.w.claim()
+        baseline = {'local_sha': 'a' * 40, 'remote_main_sha': 'a' * 40, 'dirty': False,
+                    'baseline_sha': 'a' * 40, 'has_change': False,
+                    'blocker': 'no_verified_change', 'uncertain_effects': False}
+        self.w.observe(claim['task_id'], claim['token'], baseline, alive=False, max_attempts=1, stagnant_limit=3)
+        for i in range(25):
+            self.add(str(i))
+        status = self.w.status(self.owner, max_attempts=1)
+        self.assertEqual(len(status), 20)
+        self.assertEqual(status[0]['task_id'], first['task_id'])
+        self.assertFalse(status[0]['evidence']['commit'])
+        self.assertFalse(status[0]['evidence']['push'])
+        self.assertFalse(status[0]['can_resume'])
+        self.assertIn('Batas percobaan', status[0]['blocker'])
+
+    def test_status_is_bounded_sanitized_and_delivery_unknown(self):
+        row = self.w.enqueue(self.owner, 'unsafe', 'MEDIA:/etc/passwd',
+            'token=private-secret /home/private/a https://user:pass@example.org ' + 'x' * 1000)
+        self.w.control(self.owner, row['task_id'], 'steer', 'password=private-secret MEDIA:/tmp/a')
+        claim = self.w.claim()
+        proof = {'tests': [{'exit': 0}], 'local_sha': 'a' * 40, 'remote_main_sha': 'a' * 40,
+                 'dirty': False, 'deploy_verified': True, 'token': 'private-secret', 'unit': '/home/private',
+                 'delivery': True, 'uncertain_effects': False}
+        self.w.observe(claim['task_id'], claim['token'], proof, alive=False, max_attempts=2, stagnant_limit=3)
+        status = self.w.status(self.owner)[0]
+        text = json.dumps(status)
+        for forbidden in ('private-secret', 'MEDIA:', '/home/', '/etc/', 'https://', claim['token']):
+            self.assertNotIn(forbidden, text)
+        self.assertLessEqual(len(status['goal']), 600)
+        self.assertEqual(status['evidence']['delivery'], 'unknown')
+        self.assertTrue(status['evidence']['tests'])
+        notices = self.w.take_notices(self.owner.chat_id)
+        self.assertNotIn('MEDIA:', json.dumps(notices))
+        from gateway.platforms.whatsapp_common import WhatsAppBehaviorMixin
+        formatted = WhatsAppBehaviorMixin().format_message(notices[-1]['body'])
+        self.assertNotIn('MEDIA:', formatted)
+        self.assertNotIn('file://', formatted)
+        self.assertIn('Menunggu lanjut eksplisit', notices[-1]['body'])
+        self.assertEqual(self.w.take_notices(self.owner.chat_id), [])
+
+    def test_tool_partial_schedule_failure_saved_once_and_readonly_status(self):
+        home = Path(self.tmp.name) / 'tool-profile'
+        with patch('john.workflow_tool.ensure_supervisor', side_effect=RuntimeError('cron failed')):
+            result = self.tool({'action': 'start', 'title': 'Fixture', 'instructions': 'Scoped'}, home)
+            duplicate = self.tool({'action': 'start', 'title': 'Fixture', 'instructions': 'Scoped'}, home)
+        self.assertTrue(result['saved'])
+        self.assertFalse(result['supervisor_active'])
+        self.assertEqual(result['result']['task_id'], duplicate['result']['task_id'])
+        with patch('john.workflow.Workflow.transaction', side_effect=AssertionError('read only')):
+            status = self.tool({'action': 'status', 'recent': True}, home)
+        self.assertEqual(len(status['result']), 1)
+        bad = self.tool({'action': 'status', 'home': '/other-profile'}, home)
+        self.assertFalse(bad['ok'])
+
+    def test_tool_clarifies_and_resume_uses_actual_policy(self):
+        home = Path(self.tmp.name) / 'controls'
+        path = home / 'runtime/john-workflow.db'
+        w = Workflow(path)
+        self.addCleanup(w.close)
+        first = w.enqueue(self.owner, 'one', 'First', 'Scoped')
+        w.enqueue(self.owner, 'two', 'Second', 'Scoped')
+        ambiguous = self.tool({'action': 'steer', 'instructions': 'New direction'}, home)
+        self.assertTrue(ambiguous['needs_clarification'])
+        self.assertEqual(len(ambiguous['candidates']), 2)
+        steered = self.tool({'action': 'steer', 'title': 'First', 'instructions': 'New direction'}, home)
+        self.assertEqual(steered['result']['task_id'], first['task_id'])
+        claim = w.claim()
+        w.observe(claim['task_id'], claim['token'], {'uncertain_effects': False},
+                  alive=False, max_attempts=3, stagnant_limit=3)
+        w.db.execute('UPDATE john_workflow SET attempt=2 WHERE task_id=?', (first['task_id'],))
+        w.db.commit()
+        with patch('john.workflow_supervisor.policy', return_value={'max_attempts': 3}):
+            resumed = self.tool({'action': 'resume', 'id': first['task_id']}, home)
+        self.assertTrue(resumed['ok'], resumed)
+        self.assertEqual(resumed['result']['state'], 'queued')
+
     def test_serial_restart_barrier_and_explicit_resume_no_replay(self):
         first, second = self.add(), self.add('two')
         claim = self.w.claim()
@@ -151,6 +254,13 @@ class WorkflowTests(unittest.TestCase):
                             home=Path(self.tmp.name) / 'must-not-create'))
         self.assertFalse(result['ok'])
         self.assertFalse((Path(self.tmp.name) / 'must-not-create').exists())
+        for kind, chat in [('group', '12345@g.us'), ('dm', '99999')]:
+            session.update(HERMES_SESSION_CHAT_TYPE=kind, HERMES_SESSION_CHAT_ID=chat,
+                           HERMES_SESSION_USER_ID='12345' if kind == 'group' else chat)
+            with patch('john.workflow_tool.Path', side_effect=AssertionError('Auth before home access')):
+                result = json.loads(execute({'action': 'status', 'recent': True},
+                    read_session=session.get, read_config=lambda key, default='': '12345'))
+            self.assertFalse(result['ok'])
 
     def test_verified_owner_alias_preserves_each_jobs_notification_origin(self):
         owner = Caller('12345', ('12345', '90001@lid'), True)
@@ -210,12 +320,19 @@ class SecretaryConcurrencyTests(unittest.TestCase):
         self.addCleanup(queue.close)
         owner = Caller('90001@lid', ('90001@lid',), True)
         queue.enqueue(owner, 'hold', 'Held engineering task', 'Wait at safe boundary')
+        queue.enqueue(owner, 'second', 'Queued engineering task', 'Wait behind first')
         queue.claim()  # Deliberately held; no worker completion.
+        self.assertEqual([r['state'] for r in queue.status(owner)], ['starting', 'queued'])
+        self.assertTrue(self.run_tool('john_tasks', {'action': 'list'})['ok'])
+        self.assertTrue(self.run_tool('john_agenda', {'action': 'list'})['ok'])
         task = self.run_tool('john_tasks', {'action': 'add', 'task': 'Secretary remains available'})
         self.assertTrue(task['ok'], task)
         changed = self.run_tool('john_tasks', {'action': 'update', 'id': task['result']['id'],
                                              'changes': {'done': True}})
         self.assertTrue(changed['ok'], changed)
+        restored = self.run_tool('john_tasks', {'action': 'update', 'id': task['result']['id'],
+                                               'changes': {'done': False}})
+        self.assertTrue(restored['ok'], restored)
         self.assertIsNone(queue.claim())
         store = Store(self.path)
         self.addCleanup(store.close)

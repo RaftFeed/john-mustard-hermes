@@ -1,6 +1,8 @@
 # Spesifikasi workflow John
 
-Tanggal: 2026-11-11 Asia/Jakarta. Hasil interview owner; belum implementasi/deploy.
+Tanggal: 2026-11-11 Asia/Jakarta. Spesifikasi disetujui owner; alur sudah diimplementasikan.
+Aktivasi release 63bc402 tercatat 2026-11-11. Kontrak dan acceptance yang masih
+pending: [native/WORKFLOW.md](../native/WORKFLOW.md). Bagian rencana berikut historis.
 
 ## Tujuan
 John melayani sekretaris harian dan pekerjaan teknis secara seimbang. Masalah utama yang ingin dicegah: diam/macet tanpa kabar sehingga owner harus berulang kali meminta lanjut.

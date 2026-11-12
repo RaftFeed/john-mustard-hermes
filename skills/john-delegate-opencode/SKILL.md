@@ -10,10 +10,20 @@ metadata:
 ## Runtime native produksi — berlaku lebih dahulu
 
 John produksi berjalan langsung pada host, bukan sandbox hybrid. Untuk perubahan
-runtime John, konfigurasi startup, update dan deployment produksi yang diminta
-owner DM, gunakan worker OpenCode meskipun patch tampak kecil. Owner tidak perlu
+runtime John, renderer, output global, konfigurasi startup, update dan deployment produksi yang diminta
+owner DM, gunakan `john_workflow status` lalu `start` atau `steer` pekerjaan cocok,
+meskipun patch tampak kecil. Workflow menjalankan worker OpenCode. Owner tidak perlu
 menyebut nama worker. John membaca diagnostik dan memeriksa hasil; jangan menulis
 patch/deploy ad-hoc sendiri jika worker gagal atau belum selesai.
+
+Skill preferensi output bukan renderer: daftar exact melewati skill/LLM dan
+memakai `native/plugins/john/quick_lists.py`. Kebijakan versi kode: header dan
+N. Judul miring, tanggal Indonesia WIB, tanpa assignee, deskripsi maksimal 90
+karakter teks, URL acara terpisah dan cabang tree terakhir tertutup. Edit skill
+saja tidak boleh diklaim mengubah kode/global. Status persisten tersedia setelah
+arsip sesi satu jam; ambil hanya untuk referensi pekerjaan/self-update owner DM.
+Selesai runtime memerlukan tes, push main dan deploy resmi terverifikasi;
+notice claimed/health tidak membuktikan penerimaan WhatsApp.
 
 Baca [native-deployment.md](references/native-deployment.md) sebelum tugas tersebut.
 Worker wajib berjalan dalam unit systemd user terpisah dari john-native, memakai

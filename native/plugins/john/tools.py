@@ -61,7 +61,11 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                         result['native_reminders'] = TaskCron(store, get_hermes_home(), dispatch_native).sync_task(caller, result)
         finally:
             store.close()
-        return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        response = {'ok': True, 'result': result}
+        if name in {'john_tasks', 'john_agenda'} and args['action'] == 'list':
+            from .quick_lists import list_display
+            response['display'] = list_display(result, name, args.get('category'))
+        return json.dumps(response, ensure_ascii=False)
     except (ValueError, LookupError, PermissionError, TypeError, RuntimeError) as error:
         return json.dumps({'ok': False, 'error_type': type(error).__name__, 'error': str(error)}, ensure_ascii=False)
     except sqlite3.Error:

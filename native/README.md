@@ -9,10 +9,10 @@ containers are retained stopped; do not start another WhatsApp consumer.
 The sections below preserve historical candidate/probe findings. Their earlier
 "not installed" and "production hybrid" statements describe the pre-cutover state.
 
-This directory contains compatibility tests and a candidate native John plugin,
-not a replacement bot.
-Production still uses the existing hybrid runtime. Do not start a second live
-WhatsApp consumer from these files.
+This directory contains the active native John plugin and compatibility tests.
+Hybrid probe findings below are historical, not instructions to activate another
+runtime. Workflow release `63bc402` activation was recorded on 2026-11-11;
+see [WORKFLOW.md](WORKFLOW.md) for continuity and pending incoming acceptance.
 
 ## Run the probes
 

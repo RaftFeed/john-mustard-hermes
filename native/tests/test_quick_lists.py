@@ -28,7 +28,8 @@ class QuickListTests(unittest.TestCase):
         self.assertEqual(len(text.splitlines()[-1].removeprefix('└── ')), 90)
         self.assertIn('└── Tanpa deadline', card({'task': 'Kosong'}, 'tasks', 1, now))
         self.assertNotIn('├──', card({'task': 'Kosong'}, 'tasks', 1, now))
-        self.assertIn('_To-Do List_', self.query('todo')['reply'])
+        self.assertIn('_[To-Do List]_', self.query('todo')['reply'])
+        self.assertNotIn('Hari ini', text)
 
     def test_event_links_extracted_without_changing_storage(self):
         now = datetime(2026, 11, 12, tzinfo=WIB)
@@ -42,6 +43,32 @@ class QuickListTests(unittest.TestCase):
             self.assertEqual(row['message'], f'Rapat [gabung]({url})')
             for unsafe in ('MEDIA:', '![', 'file://', '/etc/'):
                 self.assertNotIn(unsafe, text)
+            row['message'] = f'Rapat (Meet: {url})'
+            self.assertIn('_1. Rapat_', card(row, 'events', 1, now))
+        self.assertIn('Link:', card({'message': 'Malformed https://[broken'}, 'events', 1, now))
+
+    def test_normal_list_tools_share_exact_formatter(self):
+        with patch('john.quick_lists.now_ms', return_value=1800000000000):
+            tool = self.run_tool('john_tasks', {'action': 'list', 'include_done': False})
+            self.assertEqual(tool['display'], self.query('todo')['reply'])
+            self.run_tool('john_agenda', {'action': 'add', 'message': 'Meeting (Meet: https://meet.google.com/abc)',
+                                         'event_at': 1800010000000})
+            tool = self.run_tool('john_agenda', {'action': 'list', 'category': 'event', 'include_completed': False})
+            self.assertEqual(tool['display'], self.query('acara')['reply'])
+            mixed = self.run_tool('john_agenda', {'action': 'list'})
+            self.assertIn('Daftar Acara', mixed['display'])
+            self.assertIn('Pengingat', mixed['display'])
+
+    def test_recurring_target_date_display_uses_occurrence_not_original(self):
+        original = int(datetime(2026, 11, 12, 9, tzinfo=WIB).timestamp() * 1000)
+        added = self.run_tool('john_agenda', {'action': 'add', 'message': 'Weekly fixture',
+                                            'event_at': original, 'recurrence': 'weekly'})
+        self.assertTrue(added['ok'])
+        result = self.run_tool('john_agenda', {'action': 'list', 'category': 'event',
+                                             'target_date': '2026-11-19'})
+        self.assertIn('Kamis, 19 November 2026 • 09.00 WIB', result['display'])
+        self.assertNotIn('12 November', result['display'])
+        self.assertEqual(result['result'][0]['event_at'], original)
 
     def source(self, chat='90001@lid', kind='dm'):
         return {'platform': 'whatsapp', 'chat_id': chat, 'chat_type': kind,
@@ -111,6 +138,19 @@ class QuickListTests(unittest.TestCase):
         self.assertNotIn('MEDIA:', reply)
         self.assertNotIn('![', reply)
         self.assertNotIn('file://', reply)
+
+    def test_sanitization_survives_actual_whatsapp_formatter(self):
+        from gateway.platforms.whatsapp_common import WhatsAppBehaviorMixin
+        adapter = WhatsAppBehaviorMixin()
+        now = datetime(2026, 11, 12, tzinfo=WIB)
+        text = card({'task': 'MEDIA:https://example.org/x.png',
+                     'description': 'file:///etc/passwd ![x](file:///tmp/a)'}, 'tasks', 1, now)
+        formatted = adapter.format_message(text)
+        for unsafe in ('MEDIA:', 'file://', '![', '/etc/'):
+            self.assertNotIn(unsafe, formatted)
+        for url in ('https://example.org/home/docs', 'https://example.org/a/tmp/b'):
+            rendered = adapter.format_message(card({'message': f'Rapat ({url})'}, 'events', 1, now))
+            self.assertIn(url, rendered)
 
     def test_identical_visible_lists_with_different_ids_are_ambiguous(self):
         reply = self.query('todo')['reply']

@@ -10,13 +10,41 @@ import json
 from pathlib import Path
 import time
 import uuid
+import re
+import sqlite3
+
+
+def display(value, limit=240):
+    """Bounded data-only summaries: omit credentials, URLs and host paths."""
+    from .quick_lists import plain
+    text = plain(value)
+    text = re.sub(r'https?://\S+|(?:[∕/](?:home|tmp|etc|var|root|mnt)/)\S*', '[redacted]', text, flags=re.I)
+    text = re.sub(r'(?i)\b(?:token|password|secret|api[_ -]?key|credential)\s*[:=]\s*\S+', '[redacted]', text)
+    return text[:limit]
+
+
+STATE_LABELS = {'queued': 'Mengantre', 'starting': 'Menyiapkan worker', 'running': 'Dikerjakan',
+                'interrupted': 'Menunggu lanjut eksplisit', 'blocked': 'Menunggu rekonsiliasi',
+                'completed': 'Selesai terverifikasi', 'cancelled': 'Dibatalkan'}
+STAGE_LABELS = {'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker',
+                'engineering': 'Implementasi', 'preparing': 'Persiapan',
+                'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
+                'resume_authorized': 'Lanjut diizinkan', 'cancelled': 'Dibatalkan',
+                'gateway_restarted': 'Restart; efek perlu diperiksa',
+                'worker_stopped_wait_resume': 'Worker berhenti',
+                'stagnant_stop_reconcile': 'Kemajuan terhenti', 'handoff_failed': 'Worker gagal dimulai'}
 
 
 class Workflow:
-    def __init__(self, path, *, clock=time.time):
+    def __init__(self, path, *, clock=time.time, readonly=False):
         from hermes_cli import kanban_db as board
         from hermes_cli.kanban_db_connect import connect
         self.board, self.clock = board, clock
+        self.home = Path(path).parent.parent
+        if readonly:
+            self.db = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
+            self.db.row_factory = sqlite3.Row
+            return
         Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = connect(Path(path))
         self.db.executescript('''
@@ -68,6 +96,67 @@ class Workflow:
             raise LookupError('Pekerjaan tidak ditemukan dalam DM ini.')
         return row
 
+    def resolve(self, caller, ident='', title=''):
+        caller.require_owner()
+        if ident:
+            return self.owned(caller, ident), []
+        rows = self.db.execute('SELECT w.*,t.title FROM john_workflow w JOIN tasks t ON t.id=w.task_id '
+            'WHERE w.origin IN (' + ','.join('?' for _ in caller.aliases) + ') ORDER BY w.sequence', caller.aliases).fetchall()
+        matches = [r for r in rows if r['title'] == title] if title else [
+            r for r in rows if r['state'] not in {'completed', 'cancelled'}]
+        if len(matches) == 1:
+            return matches[0], []
+        return None, [{'id': r['task_id'], 'title': display(r['title'])} for r in matches[:20]]
+
+    def summary(self, row, max_attempts=None):
+        task = self.board.get_task(self.db, row['task_id'])
+        proof = json.loads(row['evidence'])
+        tests = proof.get('tests', [])
+        sha = proof.get('local_sha')
+        changed = (proof.get('has_change') is True and bool(proof.get('baseline_sha')) and
+                   sha != proof['baseline_sha'] and proof.get('blocker') != 'no_verified_change')
+        flags = {'stored': True, 'tests': bool(tests) and all(t.get('exit') == 0 for t in tests),
+                 'commit': bool(sha) and changed and proof.get('dirty') is False,
+                 'push': bool(sha) and changed and sha == proof.get('remote_main_sha'),
+                 'deploy': proof.get('deploy_verified') is True, 'delivery': 'unknown'}
+        state = row['state']
+        if max_attempts is None:
+            from .workflow_supervisor import policy
+            max_attempts = policy(self.home)['max_attempts']
+        capped = row['attempt'] >= max_attempts
+        uncertain = proof.get('uncertain_effects', True)
+        blockers = {'uncommitted_changes': 'Perubahan belum di-commit',
+                    'verification_tests_failed': 'Tes belum lulus', 'main_not_pushed': 'Main belum di-push',
+                    'official_deploy_not_verified': 'Deploy resmi belum terverifikasi',
+                    'no_verified_change': 'Belum ada perubahan terverifikasi'}
+        blocker = blockers.get(proof.get('blocker'), '')
+        if state in {'blocked', 'interrupted'} and not blocker:
+            blocker = 'Efek perlu direkonsiliasi operator' if uncertain else 'Menunggu resume eksplisit owner'
+        if state in {'blocked', 'interrupted'} and capped:
+            blocker = 'Batas percobaan tercapai; owner perlu memutuskan scope baru'
+        next_action = ('Operator periksa efek dan pastikan worker berhenti' if uncertain else 'Owner dapat meminta resume') if state in {'blocked', 'interrupted'} else {
+            'queued': 'Tunggu supervisor; antrean serial', 'starting': 'Tunggu handoff worker',
+            'running': 'Pantau status atau beri arahan pada ID ini', 'completed': 'Hasil terverifikasi; penerimaan WhatsApp belum terbukti',
+            'cancelled': 'Tidak dilanjutkan'}.get(state, 'Periksa status')
+        if state in {'blocked', 'interrupted'} and capped:
+            next_action = 'Rekonsiliasi efek lalu tentukan scope baru bersama owner'
+        return {'task_id': row['task_id'], 'title': display(task.title), 'goal': display(task.body, 600),
+                'state': state, 'state_label': STATE_LABELS.get(state, 'Perlu diperiksa'),
+                'stage': row['stage'] if row['stage'] in STAGE_LABELS else 'engineering',
+                'stage_label': STAGE_LABELS.get(row['stage'], 'Pemeriksaan worker'),
+                'evidence': flags, 'blocker': blocker, 'next_action': next_action,
+                'attempts': row['attempt'], 'max_attempts': max_attempts,
+                'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped,
+                'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
+
+    def status(self, caller, recent=False, max_attempts=None):
+        caller.require_owner()
+        rows = self.db.execute('SELECT * FROM john_workflow WHERE origin IN (' +
+            ','.join('?' for _ in caller.aliases) + ')' +
+            ('' if recent else " AND state NOT IN ('completed','cancelled')") +
+            (' ORDER BY sequence DESC LIMIT 20' if recent else ' ORDER BY sequence LIMIT 20'), caller.aliases).fetchall()
+        return [self.summary(row, max_attempts) for row in (reversed(rows) if recent else rows)]
+
     def enqueue(self, caller, request_key, title, body):
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, body)) or
@@ -90,8 +179,15 @@ class Workflow:
 
     def notice(self, row, state, stage):
         key = f"{row['task_id']}:{row['attempt']}:{state}:{stage}"
+        current = self.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+        status = self.summary(current)
+        flags = status['evidence']
+        verified = ', '.join(label for k, label in [('stored', 'tersimpan'), ('tests', 'tes lulus'),
+            ('commit', 'commit'), ('push', 'push main'), ('deploy', 'deploy resmi')] if flags[k])
+        body = (f"{status['title']} ({row['task_id']}): {status['state_label']} / {status['stage_label']}. "
+                f"Bukti: {verified}. {status['blocker']} {status['next_action']}. Penerimaan WhatsApp belum diketahui.")
         self.db.execute('INSERT OR IGNORE INTO john_workflow_notices(transition,task_id,origin,body) VALUES(?,?,?,?)',
-            (key, row['task_id'], row['origin'], f"Pekerjaan {row['task_id']}: {state} / {stage}"))
+            (key, row['task_id'], row['origin'], body))
 
     def transition(self, row, state, stage):
         self.db.execute('UPDATE john_workflow SET state=?,stage=?,updated=? WHERE task_id=?',

@@ -42,35 +42,43 @@ def snapshot_key(caller):
 
 def plain(value):
     value = ' '.join(str(value or '').split())
-    value = re.sub(r'(?i)media\s*:', 'MEDIA\u200b:', value)
-    value = value.replace('![', '!［').replace('file://', 'file\u200b://')
-    return re.sub(r'(?<![\w/])/(home|tmp|etc|var|root|mnt)/', r'∕\1/', value)
+    value = re.sub(r'(?i)media\s*:', 'MEDIA：', value)
+    value = re.sub(r'(?i)file://', 'file：//', value.replace('![', '!［'))
+    # Preserve actual web URLs while neutralizing local paths, including file URIs.
+    return re.sub(r'https?://\S+|/(?:home|tmp|etc|var|root|mnt)/',
+                  lambda m: m.group() if m.group().lower().startswith(('http://', 'https://'))
+                  else '∕' + m.group()[1:], value, flags=re.I)
 
 
 def card(row, kind, index, now):
-    when = row.get('deadline') if kind == 'tasks' else row.get('event_at') or row.get('remind_at')
+    when = row.get('deadline') if kind == 'tasks' else row.get('occurrence_at') or row.get('event_at') or row.get('remind_at')
     title = str(row.get('task') if kind == 'tasks' else row.get('message') or '')
     links = []
     if kind == 'events':
         def extract(match):
             url = match.group(1).rstrip('.,;!?')
-            host = urlsplit(url).hostname or ''
+            try:
+                host = urlsplit(url).hostname or ''
+            except ValueError:
+                host = ''  # Display only: malformed host must not fail the list.
             label = 'Link Meet' if host == 'meet.google.com' else 'Link Zoom' if host == 'zoom.us' or host.endswith('.zoom.us') else 'Link'
             links.append(label + ': ' + plain(url))
             return ''
         # Consume optional Markdown label/URL wrappers, never change stored text.
-        title = re.sub(r'(?:\[[^\]\n]*\]\()?\(?<?(https?://[^\s<>\)\]]+)>?\)?', extract, title, flags=re.I)
+        title = re.sub(r'(?:\[[^\]\n]*\]\(|\(\s*(?:(?:Meet|Zoom|Link)\s*:\s*)?)?<?(https?://[^\s<>\)]+)>?\)?', extract, title, flags=re.I)
     title = plain(title).strip(' -–|') or 'Tanpa judul'
     if when:
         date = datetime.fromtimestamp(when / 1000, WIB)
         days = (date.date() - now.date()).days
         emoji = '🔴' if days <= 0 else '🟡' if days == 1 else '🟢'
-        relative = 'Hari ini' if days == 0 else 'Besok' if days == 1 else f'H-{days}' if days > 1 else 'Terlewat'
+        relative = ''
         recurrence = row.get('recurrence')
         if recurrence:
             relative = 'Berulang ' + {'daily': 'harian', 'weekly': 'mingguan',
                                       'monthly': 'bulanan', 'yearly': 'tahunan'}.get(recurrence, plain(recurrence))
-        label = f'{relative} ({DAYS[date.weekday()]}, {date.day} {MONTHS[date.month - 1]} {date.year} • {date:%H.%M} WIB)'
+        label = f'{DAYS[date.weekday()]}, {date.day} {MONTHS[date.month - 1]} {date.year} • {date:%H.%M} WIB'
+        if relative:
+            label += ' • ' + relative
     else:
         emoji, label = '🟠', 'Tanpa deadline'
     lines = [f'{emoji} _{index}. {title}_']
@@ -84,6 +92,22 @@ def card(row, kind, index, now):
     lines.extend(('└── ' if i == len(branches) - 1 else '├── ') + value
                  for i, value in enumerate(branches))
     return '\n'.join(lines)
+
+
+def section(rows, kind, now):
+    header = {'tasks': '🌄 _[To-Do List]_', 'events': '🗓️ _[Daftar Acara & Agenda]_',
+              'reminders': '⏰ _[Pengingat]_'}[kind]
+    return header + '\n\n' + ('\n\n'.join(card(r, kind, i, now)
+        for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.')
+
+
+def list_display(rows, tool, category=None, *, current=None):
+    now = datetime.fromtimestamp((now_ms() if current is None else current) / 1000, WIB)
+    if tool == 'john_tasks':
+        return section(rows, 'tasks', now)
+    kinds = [category] if category else ['event', 'reminder']
+    return '\n\n'.join(section([r for r in rows if bool(r.get('event_at')) == (kind == 'event')],
+        'events' if kind == 'event' else 'reminders', now) for kind in kinds)
 
 
 def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
@@ -103,14 +127,11 @@ def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
             for kind in kinds:
                 if kind == 'tasks':
                     rows = store.tasks(caller, include_done=False)
-                    header = '🌄 _To-Do List_'
                 else:
                     rows = agenda_rows(store, caller, category='event' if kind == 'events' else 'reminder',
                                        include_completed=False)
                     rows = [r for r in rows if r.get('recurrence') or (r.get('event_at') or r['remind_at']) >= current]
-                    header = '🗓️ _Daftar Acara & Agenda_' if kind == 'events' else '⏰ _Pengingat_'
-                sections.append(header + '\n\n' + ('\n\n'.join(card(r, kind, i, now)
-                                for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.'))
+                sections.append(section(rows, kind, now))
                 mapping.extend({'kind': kind, 'number': i, 'id': r['id']} for i, r in enumerate(rows, 1))
             reply = '\n\n'.join(sections)
             key = snapshot_key(caller)

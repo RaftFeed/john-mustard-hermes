@@ -1,5 +1,34 @@
 # John Mustard Hermes — konteks proyek
 
+## Workflow continuity checkpoint — 2026-11-12 WIB
+
+Task branch menambahkan status owner DM read-only (tanpa membuat DB kosong),
+judul/goal/steering terbatas, state/stage Indonesia, evidence allowlist dan delivery
+unknown. Target exact ID/judul atau sole-active; ambigu meminta klarifikasi.
+Active status mempertahankan head antrean; recent mencakup terminal. Resume
+mengikuti max_attempts aktual; cron gagal tetap mengembalikan saved=true dan ID.
+Verifier menyimpan baseline/has_change agar baseline bersih bukan bukti commit/push.
+Kontinuitas melalui retrieval tool terautentikasi, bukan hook pre-authorization.
+SOUL/skill mendahulukan workflow untuk semua self-update, termasuk patch kecil;
+routing model tetap kebijakan, bukan hard enforcement bahasa alami.
+
+Formatter bersama kini dipakai jalur exact dan field display tool list tanpa
+mengubah result/ID/filter. Header mempertahankan bracket, tanggal tanpa prefix
+relatif, wrapper Meet/Zoom dihapus hanya pada tampilan. Sanitasi MEDIA/file memakai
+tanda baca terlihat agar bertahan melalui formatter WhatsApp upstream aktual.
+Regresi menemukan dan memperbaiki nama class adapter fixture serta path dalam
+file URL; final pinned suite **225 passed**, exit 0, termasuk tanggal occurrence
+recurring pada shared display dan URL web berpath home/tmp yang tetap utuh.
+Kontrak handoff kini menjelaskan fast-forward main dan deploy resmi hanya jika
+aktivasi termasuk izin tugas asli; tugas ini tetap root-review dahulu.
+Gate npm kedua lulus: **305
+Node**, module self-tests, runner integration, **11 bridge**, exit 0; gate akhir
+setelah koreksi sanitasi juga lulus dengan count yang sama, exit 0. Review inline mencakup caller,
+auth-before-home, SQL parameter, evidence dan batas transport. Dokumentasi aktivasi
+63bc402 historis direkonsiliasi; perubahan ini belum dideploy. Root review/main
+integration/deploy resmi dan incoming owner acceptance masih pending. Tidak ada
+live profile/skill/config/data/history atau pesan WhatsApp diubah/dikirim.
+
 ## Renderer checkpoint — 2026-11-12 WIB
 
 Formatter daftar native kini memakai header/judul miring, nomor N., tanggal

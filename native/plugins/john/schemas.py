@@ -16,7 +16,8 @@ TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {
                'category': STRING, 'assignee': STRING, 'done': {'type': 'boolean'}}
 SCHEMAS = [
     schema('john_tasks', 'Persistent personal tasks with deadlines, distinct from the native session todo_list planner. '
-           'Use actual record IDs returned by list/add. Caller scope is resolved by Hermes, never from arguments.',
+           'Use actual record IDs returned by list/add. Caller scope is resolved by Hermes, never from arguments. '
+           'Successful list returns display: show it without reformatting; result retains original rows/IDs.',
            ['list', 'add', 'update', 'delete', 'restore', 'reconcile'],
            {'id': ID, **{key: value for key, value in TASK_FIELDS.items() if key != 'done'},
             'target_date': {'type': 'string', 'description': 'Exact WIB date YYYY-MM-DD; list only.'},
@@ -33,7 +34,7 @@ SCHEMAS = [
            'to move the event when the user explicitly said remind again. '
            'Never confirm alerts active unless native_reminders.ok is true and enabled is true. '
            'Use native cron directly only for agent jobs, not personal agenda. Use actual IDs from tool results. '
-           'After a successful list, render it immediately. Do not inspect host files, raw databases or sessions '
+           'After a successful list, show display immediately without reformatting; result retains original rows/IDs. Do not inspect host files, raw databases or sessions '
            'to fill optional metadata. Only declared arguments are valid; there is no reason argument.',
            ['list', 'add', 'update', 'complete', 'delete', 'restore', 'reconcile'],
            {'id': ID, 'message': STRING, 'event_at': TIME, 'remind_at': TIME,
