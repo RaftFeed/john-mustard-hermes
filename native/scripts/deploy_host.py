@@ -197,6 +197,10 @@ def activate_release(repo, sha, root):
         owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
         skill_source = current / 'skills/john-delegate-opencode'
         install_managed_link(owner_skill, skill_source, root, 'owner-deploy-skill', plugin_backups)
+        self_update_skill = current / 'skills/john-self-update'
+        if self_update_skill.is_dir():
+            install_managed_link(root / 'home/profiles/owner/skills/john-self-update',
+                                 self_update_skill, root, 'owner-self-update-skill', plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         checked(['systemctl', '--user', 'daemon-reload'])
         ensure_idle(root)

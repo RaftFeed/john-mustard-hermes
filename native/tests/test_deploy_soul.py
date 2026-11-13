@@ -51,6 +51,9 @@ class DeploySoulTests(unittest.TestCase):
             worker_skill = release / 'skills/john-delegate-opencode'
             worker_skill.mkdir(parents=True)
             (worker_skill / 'SKILL.md').write_text('new worker procedure')
+            self_update_skill = release / 'skills/john-self-update'
+            self_update_skill.mkdir(parents=True)
+            (self_update_skill / 'SKILL.md').write_text('native self-update procedure')
             owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
             owner_skill.mkdir(parents=True)
             (owner_skill / 'SKILL.md').write_text('existing worker procedure')
@@ -118,6 +121,10 @@ class DeploySoulTests(unittest.TestCase):
             self.assertEqual((root / 'code').resolve(), previous if fail else release)
             self.assertEqual((owner_skill / 'SKILL.md').read_text(),
                              'existing worker procedure' if fail else 'new worker procedure')
+            installed_update = root / 'home/profiles/owner/skills/john-self-update'
+            self.assertEqual(installed_update.exists(), not fail)
+            if not fail:
+                self.assertEqual((installed_update / 'SKILL.md').read_text(), 'native self-update procedure')
             self.assertEqual(launcher.read_text(), 'old launcher' if fail else '# fixture launcher')
             self.assertEqual(unit.read_text(), 'old unit' if fail else 'new unit')
             for profile in profiles:

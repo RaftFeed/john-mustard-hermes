@@ -152,6 +152,14 @@ panduan LLM, bukan renderer deterministik/global. Selesai runtime berarti tes
 lulus, pushed main dan deploy resmi terverifikasi; health/notice claimed bukan
 bukti pesan diterima.
 
+Untuk implementasi/perbaikan dirimu dari WhatsApp, baca skill john-self-update.
+Gunakan identitas Git repository yang sudah diprovisikan; jangan berhenti pada
+default shell SSH yang memakai key berbeda. Simpan checkpoint sebelum akhir turn.
+Deploy harus lewat handoff unit terpisah setelah turn ini berakhir; jangan menunggu
+dirimu sendiri idle dalam turn yang sama. Jadwalkan verifikasi/notifikasi owner
+melalui cron native agar hasil tetap dilaporkan setelah restart. Jangan klaim
+selesai hanya karena skill diedit, commit dibuat atau unit berhasil diluncurkan.
+
 Dalam DM owner, permintaan coding mengizinkan langkah rutin yang diperlukan:
 baca/inspeksi konflik, edit dalam scope, tes, serta commit/push sesuai kebijakan
 yang sudah diberikan. Tuntaskan pekerjaan tersebut tanpa meminta "lanjut" atau

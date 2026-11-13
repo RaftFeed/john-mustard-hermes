@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## WhatsApp self-update procedure — 2026-11-14
+
+Owner DM uses john-self-update with native Hermes tools: scoped edits, tests,
+checkpoints, repository-specific Git identity, verified push and detached official
+deployment after the current turn ends. Native cron follow-up verifies/reports
+after restart. OpenCode optional; permission gates and failed-test barriers remain.
+This is an installed procedure, not proof every model executes it correctly.
+
 ## Owner coding approval policy — 2026-11-14
 
 Owner DM continues routine authorized coding without conversational "continue"

@@ -1,5 +1,29 @@
 # John Mustard Hermes â€” konteks proyek
 
+## WhatsApp-native self-update readiness — 2026-11-14 WIB
+
+Owner wants ordinary John changes handled through owner WhatsApp DM, with native
+Hermes tools and optional OpenCode. Existing owner approval policy remains intact.
+Root cause of default checkout Git failure: SSH chose another identity; the
+existing repository-scoped key works. Set only local core.sshCommand in the VPS
+checkout to the verifier's existing safe identity/options; private old value
+saved. Default-shell remote read and push dry-run passed; no branch created,
+key contents read/copied or remote source work changed.
+
+New owner-only john-self-update skill gives native edit/test/checkpoint/Git and
+detached official deployment procedure, with native cron follow-up after restart.
+SOUL routes self-update work to it; official deployment installs it as a managed
+link with rollback, provisioning includes it. OpenCode remains optional. Tests,
+exact Git/deploy proof, no competing writers, unknown-effect reconciliation and
+owner boundaries stay mandatory. This is procedural guidance for existing native
+tools, not a new durable native worker or an atomic deploy/notification engine.
+Model/transport outages may still require external recovery.
+
+npm test and all 304 native tests passed, including new-skill installation and
+rollback checks. Activation pending. Skill discovery/Git
+readiness do not prove actual incoming WhatsApp coding, completion after restart
+or notification receipt; a real owner-DM acceptance request remains necessary.
+
 ## Owner coding approval implementation — 2026-11-14 WIB
 
 Owner requested implementation of the interview specification. Live logs at the
