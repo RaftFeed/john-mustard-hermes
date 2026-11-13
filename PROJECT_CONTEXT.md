@@ -1,5 +1,16 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Owner coding approval interview — 2026-11-14 WIB
+
+Owner selected routine coding without repeated confirmation in private owner DM;
+destructive actions and consequential changes outside the task still require
+confirmation. See [.plans/owner-coding-approvals-spec.md](.plans/owner-coding-approvals-spec.md).
+Screenshot flags a Python heredoc and shows a five-minute approval timeout;
+provisioning sets smart mode. Deployed config/classifier were not inspected.
+This checkpoint records requirements only; no approval/runtime behavior changed.
+Documentation verification: npm test passed (313 Node tests passed, one skipped,
+module self-checks, runner checks and 11 bridge tests); git diff --check passed.
+
 ## Concise daily-briefing failure notices — 2026-11-13 WIB
 
 Owner requests a brief human notice instead of cron traceback/CLI guidance.
