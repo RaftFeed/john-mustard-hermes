@@ -9,8 +9,16 @@ High timeout unchanged. No router/account/credential or transport changes.
 Live direct no-tools marker probe on qd/dfmodel succeeded in 1.22s; response model
 was generic auto, so this proves route availability rather than independently
 attesting upstream model identity. Qoder executor uses server-fetched model_config
-for the selected canonical key. npm test and 297 native tests passed; activation
-pending.
+for the selected canonical key. npm test and 297 native tests passed.
+Release `d9792fc` pushed and activated through the official external deployer;
+297-test gate passed again. Active/healthy ledgers match, service active
+NRestarts=0, bridge connected queue zero. Independent readback confirms both
+profiles parent/delegation fallbacks only qd/dfmodel; main remains High, default
+WA true/owner false. Semantic comparison verified only the two fallback arrays
+changed. Native isolated no-tools/non-persisted Hermes probe selected qd/dfmodel
+and returned its marker in 6.50s. No outgoing WhatsApp probe. This verifies
+requested route/native compatibility, not upstream model identity or a forced
+end-to-end main-failure transition.
 
 ## Fast briefing status and distinct fallback — 2026-11-13 WIB
 

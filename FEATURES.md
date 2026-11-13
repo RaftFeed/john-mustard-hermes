@@ -5,6 +5,8 @@
 Parent/delegation fallback is qd/dfmodel (Qoder DeepSeek V4 Flash), replacing
 Sonnet. Gemini 3.8 Flash High remains main with existing account rotation and
 cooldown. This supersedes the historical Sonnet fallback checkpoints below.
+Release d9792fc active; npm test and 297 native tests passed. Native no-tools
+Qoder route probe passed; both profile fallback arrays independently verified.
 
 ## Deterministic briefing status — 2026-11-13
 
