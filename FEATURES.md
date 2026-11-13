@@ -1,5 +1,11 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Qoder DeepSeek fallback — 2026-11-13
+
+Parent/delegation fallback is qd/dfmodel (Qoder DeepSeek V4 Flash), replacing
+Sonnet. Gemini 3.8 Flash High remains main with existing account rotation and
+cooldown. This supersedes the historical Sonnet fallback checkpoints below.
+
 ## Deterministic briefing status — 2026-11-13
 
 Exact owner-DM status briefing requests bypass the LLM after native admission.

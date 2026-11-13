@@ -3,7 +3,7 @@
   "fallback_providers": [
     {
       "provider": "custom",
-      "model": "ag/claude-sonnet-4-6",
+      "model": "qd/dfmodel",
       "base_url": "https://ai.raftfeed.dev/v1",
       "api_mode": "chat_completions",
       "key_env": "OPENAI_API_KEY"
@@ -18,7 +18,7 @@
   "delegation.fallback_providers": [
     {
       "provider": "custom",
-      "model": "ag/claude-sonnet-4-6",
+      "model": "qd/dfmodel",
       "base_url": "https://ai.raftfeed.dev/v1",
       "api_mode": "chat_completions",
       "key_env": "OPENAI_API_KEY"

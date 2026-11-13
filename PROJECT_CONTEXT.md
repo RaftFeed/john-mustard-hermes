@@ -1,5 +1,17 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Qoder fallback selection — 2026-11-13 WIB
+
+Owner replaces Sonnet with Qoder DeepSeek V4 Flash for parent and delegation
+fallbacks. Exact inspected 9Router provider alias/model is qd/dfmodel, registry
+display DeepSeek-V4-Flash. High remains main; account rotation/cooldown and 105s
+High timeout unchanged. No router/account/credential or transport changes.
+Live direct no-tools marker probe on qd/dfmodel succeeded in 1.22s; response model
+was generic auto, so this proves route availability rather than independently
+attesting upstream model identity. Qoder executor uses server-fetched model_config
+for the selected canonical key. npm test and 297 native tests passed; activation
+pending.
+
 ## Fast briefing status and distinct fallback — 2026-11-13 WIB
 
 Owner live acceptance confirmed combined lists, quoted numbering and a delivered

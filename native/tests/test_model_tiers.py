@@ -31,6 +31,8 @@ class ModelTierTests(unittest.TestCase):
         from unittest.mock import patch
         model = self.settings['model.default']
         self.assertNotIn(model, [entry['model'] for entry in self.settings['fallback_providers']])
+        self.assertEqual([entry['model'] for entry in self.settings['fallback_providers']], ['qd/dfmodel'])
+        self.assertEqual([entry['model'] for entry in self.settings['delegation.fallback_providers']], ['qd/dfmodel'])
         config = {'providers': {'custom': {'models': self.settings['providers.custom.models']}}}
         with patch('hermes_cli.config.load_config_readonly', return_value=config):
             self.assertEqual(get_provider_request_timeout('custom', model), 105)
