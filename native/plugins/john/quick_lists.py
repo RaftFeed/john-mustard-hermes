@@ -45,9 +45,9 @@ def plain(value):
     value = re.sub(r'(?i)media\s*:', 'MEDIA：', value)
     value = re.sub(r'(?i)file://', 'file：//', value.replace('![', '!［'))
     # Preserve actual web URLs while neutralizing local paths, including file URIs.
-    return re.sub(r'https?://\S+|/(?:home|tmp|etc|var|root|mnt)/',
+    return re.sub(r'https?://\S+|(?<![\w])(?:[A-Za-z]:[\\/]|/)(?=\S)',
                   lambda m: m.group() if m.group().lower().startswith(('http://', 'https://'))
-                  else '∕' + m.group()[1:], value, flags=re.I)
+                  else m.group().replace('/', '∕').replace('\\', '∖'), value, flags=re.I)
 
 
 def card(row, kind, index, now):
@@ -134,11 +134,18 @@ def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
                 sections.append(section(rows, kind, now))
                 mapping.extend({'kind': kind, 'number': i, 'id': r['id']} for i, r in enumerate(rows, 1))
             reply = '\n\n'.join(sections)
-            key = snapshot_key(caller)
-            snapshots = json.loads(store.get_setting(key, '[]'))
-            snapshots = [s for s in snapshots if current - s['at'] < 3600000][-7:]
-            snapshots.append({'at': current, 'reply': reply, 'items': mapping})
-            store.set_setting(key, json.dumps(snapshots, ensure_ascii=False))
+            # Reference tracking must never suppress an otherwise successful read.
+            try:
+                key = snapshot_key(caller)
+                snapshots = json.loads(store.get_setting(key, '[]'))
+                snapshots = [s for s in snapshots if current - s['at'] < 3600000][-7:]
+                snapshots.append({'at': current, 'digest': hashlib.sha256(reply.encode()).hexdigest(),
+                                  'items': mapping})
+                while snapshots and len(json.dumps(snapshots, ensure_ascii=False)) > 16000:
+                    snapshots.pop(0)
+                store.set_setting(key, json.dumps(snapshots, ensure_ascii=False))
+            except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+                pass
             return {'action': 'handled', 'reply': reply}
         finally:
             store.close()
@@ -156,7 +163,8 @@ def quoted_list_context(event, *, read_config, clock=now_ms):
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
             snapshots = json.loads(store.get_setting(snapshot_key(caller), '[]'))
-            matches = [s for s in snapshots if s['reply'] == event.reply_to_text
+            digest = hashlib.sha256(event.reply_to_text.encode()).hexdigest()
+            matches = [s for s in snapshots if (s.get('digest') == digest or s.get('reply') == event.reply_to_text)
                        and clock() - s['at'] < 3600000]
             # Identical visible lists can refer to deleted/recreated records.
             # Without an outbound message ID, never guess between those maps.

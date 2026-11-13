@@ -61,6 +61,19 @@ def ensure_external_deploy(cgroup_file=Path('/proc/self/cgroup')):
         raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not john-native.service.')
 
 
+def ensure_idle(root):
+    """Fail closed before switching releases if foreground work is active/unknown."""
+    for home in (root / 'home', root / 'home/profiles/owner'):
+        registry = home / 'runtime/active_sessions.json'
+        if not registry.exists():
+            continue
+        state = json.loads(registry.read_text())
+        if not isinstance(state, dict) or not isinstance(state.get('entries'), list):
+            raise RuntimeError('Cannot verify active conversation state; deployment deferred.')
+        if state['entries']:
+            raise RuntimeError('Active conversation; deployment deferred without restart.')
+
+
 def deploy(repo, sha, root):
     ensure_external_deploy()
     repo, root = Path(repo).resolve(strict=True), Path(root).resolve(strict=True)
@@ -146,6 +159,9 @@ def activate_release(repo, sha, root):
     old_guard = guard_launcher.read_bytes() if guard_launcher.exists() else None
     plugin_backups = []
     soul_backups = []
+    restart_attempted = False
+    # This check is after test gates, before any live release or policy mutation.
+    ensure_idle(root)
     try:
         launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary_launcher = launcher.with_suffix('.py.new')
@@ -180,12 +196,15 @@ def activate_release(repo, sha, root):
         install_managed_link(owner_skill, skill_source, root, 'owner-deploy-skill', plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         checked(['systemctl', '--user', 'daemon-reload'])
+        ensure_idle(root)
+        restart_attempted = True
         checked(['systemctl', '--user', 'restart', 'john-native'])
         wait_healthy(root)
         if current.resolve() != release.resolve():
             raise RuntimeError('Startup guard restored another release; activation rejected.')
     except Exception:
-        subprocess.run(['systemctl', '--user', 'stop', 'john-native'], check=False)
+        if restart_attempted:
+            subprocess.run(['systemctl', '--user', 'stop', 'john-native'], check=False)
         if previous:
             rollback = root / '.code-rollback'
             if rollback.is_symlink():
@@ -217,7 +236,7 @@ def activate_release(repo, sha, root):
         else:
             unit.unlink(missing_ok=True)
         checked(['systemctl', '--user', 'daemon-reload'])
-        if was_active and previous:
+        if restart_attempted and was_active and previous:
             checked(['systemctl', '--user', 'restart', 'john-native'])
             wait_healthy(root)
         raise

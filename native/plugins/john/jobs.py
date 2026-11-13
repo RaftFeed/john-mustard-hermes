@@ -12,6 +12,7 @@ from .locks import exclusive_lock
 
 def emit_record(database, entity, ident, stage, aliases, *, now=None, expected_deadline=None):
     """Native no-agent script stdout. Native cron owns durable delivery/retries."""
+    from .quick_lists import plain
     ident = record_id(ident)
     if entity not in {'todo', 'reminder'} or stage not in {'early', 'due'}:
         raise ValueError('Jenis pengingat tidak valid.')
@@ -32,10 +33,10 @@ def emit_record(database, entity, ident, stage, aliases, *, now=None, expected_d
             if stage == 'due' and now < row['deadline']:
                 return ''
             label = 'Deadline mendekat' if stage == 'early' else 'Sudah jatuh tempo'
-            return f"{label}: tugas #{ident} — {row['task']}"
+            return f"{label}: tugas #{ident} — {plain(row['task'])}"
         if row['status'] == 'completed' or now < row['remind_at']:
             return ''
-        return f"Pengingat #{ident}: {row['message']}"
+        return f"Pengingat #{ident}: {plain(row['message'])}"
 
 
 class TaskCron:
@@ -122,7 +123,8 @@ class TaskCron:
                     continue
                 # Preserve delivered stages and intentional native pauses on an unchanged deadline.
                 if existing:
-                    managed.append(existing['id'])
+                    if existing.get('enabled', True) and existing.get('state') != 'exhausted':
+                        managed.append(existing['id'])
                     continue
                 if stage == 'early' and (task['deadline'] <= self.clock() or task.get('reminded', 0) >= 1):
                     continue
@@ -138,6 +140,6 @@ class TaskCron:
                           'deliver': 'whatsapp:' + caller.chat_id, 'repeat': 1}
                 managed.append(self.call({'action': 'create', **fields})['job_id'])
             self.store.set_setting(key, json.dumps(current))
-            return {'ok': True, 'enabled': active, 'job_ids': managed}
+            return {'ok': True, 'enabled': bool(managed), 'job_ids': managed}
         except Exception:
             return self.failure()

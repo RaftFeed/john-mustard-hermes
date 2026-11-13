@@ -1,5 +1,26 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Response audit fixes — 2026-11-13 WIB
+
+Four confirmed audit findings addressed in John integration, without editing the
+pinned Hermes core. Scheduled agenda/task/reminder text uses the same plain-text
+sanitizer as lists, neutralizing MEDIA/Markdown/local paths while retaining web
+URLs and original stored data. Task reminder status includes only enabled,
+non-exhausted native cron jobs. Quick-list references store bounded text hashes
+and whole ID maps, retain old exact-text lookup compatibility, and cannot suppress
+a successful list if snapshot persistence fails.
+
+Official deploy checks both profile foreground registries after tests and again
+before restart. Active/invalid state defers; a turn appearing after release setup
+rolls back files/code without stopping or restarting the running gateway. This is
+a point-in-time barrier, not an atomic admission drain. No media-policy config or
+legitimate attachment/export capability changes.
+
+Verification: npm test passed. Native tests cover actual Hermes attachment and
+bare-file extraction, unchanged stored message, paused/exhausted jobs, repeated
+large lists, failed snapshot writes and busy-deploy rollback. All 295 native
+tests passed; activation pending. No outbound WhatsApp probes or business data changes.
+
 ## Explicit briefing failures and fresh-process initialization â€” 2026-11-13 WIB
 
 Production 18:10 briefing dispatched at 18:10:59 but exited empty/zero after

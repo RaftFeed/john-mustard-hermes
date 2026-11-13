@@ -17,6 +17,15 @@ class QuickListTests(unittest.TestCase):
     setUp = fixtures.PluginToolTests.setUp
     run_tool = fixtures.PluginToolTests.run_tool
 
+    def test_large_lists_and_failed_reference_storage_still_display(self):
+        for index in range(25):
+            self.run_tool('john_tasks', {'action': 'add', 'task': str(index) + 'x' * 700})
+        for _ in range(10):
+            self.assertIn('To-Do List', self.query('todo')['reply'])
+        from john.store import Store
+        with patch.object(Store, 'set_setting', side_effect=ValueError('fixture unavailable')):
+            self.assertIn('To-Do List', self.query('todo')['reply'])
+
     def test_formatter_policy_dates_markup_and_bounded_details(self):
         now = datetime(2026, 11, 12, 8, tzinfo=WIB)
         row = {'task': 'Judul', 'deadline': int(now.timestamp() * 1000),

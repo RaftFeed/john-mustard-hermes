@@ -15,7 +15,22 @@ if os.name != 'nt':
 
 @unittest.skipIf(os.name == 'nt', 'Native deployment uses Linux fcntl/systemd.')
 class DeploySoulTests(unittest.TestCase):
-    def exercise(self, fail, smoke=False, recovered=False):
+    def test_busy_and_malformed_registry_defer_without_service_calls(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            registry = root / 'home/runtime/active_sessions.json'
+            registry.parent.mkdir(parents=True)
+            for state in [{'entries': [{'session_id': 'fixture'}]}, {'invalid': True}]:
+                registry.write_text(json.dumps(state))
+                with patch.object(deploy_host, 'checked') as checked:
+                    with self.assertRaises(RuntimeError):
+                        deploy_host.ensure_idle(root)
+                    checked.assert_not_called()
+            registry.write_text('{"entries": []}')
+            deploy_host.ensure_idle(root)
+
+    def exercise(self, fail, smoke=False, recovered=False, busy=False):
         with tempfile.TemporaryDirectory(prefix='john-deploy-test-') as directory:
             home = Path(directory)
             root = home / 'native'
@@ -58,6 +73,10 @@ class DeploySoulTests(unittest.TestCase):
 
             def checked(args, **kwargs):
                 nonlocal failed
+                if busy and args == ['systemctl', '--user', 'daemon-reload']:
+                    registry = root / 'home/runtime/active_sessions.json'
+                    registry.parent.mkdir(parents=True, exist_ok=True)
+                    registry.write_text('{"entries": [{"session_id": "fixture"}]}')
                 if '-c' in args:
                     test_interpreters.append(args[0])
                     if smoke:
@@ -72,16 +91,19 @@ class DeploySoulTests(unittest.TestCase):
 
             with patch.object(Path, 'home', return_value=home), \
                     patch.object(deploy_host.subprocess, 'check_output', return_value='https://github.com/RaftFeed/john-mustard-hermes.git'), \
-                    patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                    patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as service_calls, \
                     patch.object(deploy_host, 'checked', side_effect=checked), \
                     patch.object(deploy_host, 'healthy', return_value=True), \
                     patch.object(deploy_host.time, 'sleep'), \
                     patch.object(deploy_host, 'ensure_external_deploy'):
                 if fail:
-                    with self.assertRaisesRegex(RuntimeError, 'fixture upstream import failed' if smoke else 'activation rejected' if recovered else 'fixture activation failed'):
+                    with self.assertRaisesRegex(RuntimeError, 'Active conversation' if busy else 'fixture upstream import failed' if smoke else 'activation rejected' if recovered else 'fixture activation failed'):
                         deploy_host.deploy(repo, sha, root)
                 else:
                     deploy_host.deploy(repo, sha, root)
+            if busy:
+                self.assertFalse(any(call.args[0][:4] == ['systemctl', '--user', 'stop', 'john-native']
+                                     for call in service_calls.call_args_list))
             self.assertEqual(test_interpreters, [sys.executable] if smoke else [sys.executable, sys.executable])
             self.assertEqual((root / 'code').resolve(), previous if fail else release)
             self.assertEqual((owner_skill / 'SKILL.md').read_text(),
@@ -92,6 +114,9 @@ class DeploySoulTests(unittest.TestCase):
                 self.assertEqual((profile / 'SOUL.md').read_text(), 'old policy' if fail else 'new secretary policy')
                 entrypoint = (profile / 'scripts/john-briefing-digest.py').read_text()
                 self.assertIn('_run_digest_delivery' if fail else '_digest_main', entrypoint)
+
+    def test_new_turn_at_restart_boundary_restores_release_without_stopping(self):
+        self.exercise(True, busy=True)
 
     def test_success_installs_policy_in_both_profiles(self):
         self.exercise(False)

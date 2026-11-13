@@ -1,5 +1,14 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Response audit hardening — 2026-11-13
+
+Scheduled business messages are plain text, never user-controlled attachment
+instructions. Task reminder enabled status reflects enabled/non-exhausted cron
+jobs. Large lists remain visible when optional reference tracking cannot persist;
+bounded hashed snapshots preserve exact-list ID resolution. Official deployment
+defers on active/invalid conversation registries and restores without service
+interruption if a new turn is detected before restart. Hermes core unchanged.
+
 ## Honest briefing outcomes — 2026-11-13
 
 The generated cron entrypoint initializes shared delivery in its fresh process.

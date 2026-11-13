@@ -171,4 +171,5 @@ def emit_agenda(database, ident, aliases, expected_revision, stage, *, now=None)
                 kind == 'yearly' and (candidate.month, candidate.day) != (original.month, original.day)):
             return ''
     label = 'Acara segera dimulai' if row['event_at'] and is_early else 'Waktunya acara' if row['event_at'] else 'Pengingat'
-    return f"{label}: {row['message']}"
+    from .quick_lists import plain
+    return f"{label}: {plain(row['message'])}"

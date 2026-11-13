@@ -62,6 +62,36 @@ class JobsTests(unittest.TestCase):
             self.assertEqual(job['deliver'], 'whatsapp:90001@lid')
             self.assertTrue((self.root / 'scripts' / job['script']).is_file())
 
+    def test_paused_and_exhausted_jobs_never_report_enabled(self):
+        task = self.store.add_task(self.caller, 'Paused fixture', deadline=self.now + 7200000)
+        self.scheduler.sync_task(self.caller, task)
+        for job in self.jobs:
+            job['enabled'] = False
+            job['state'] = 'paused'
+        result = self.scheduler.sync_task(self.caller, task)
+        self.assertFalse(result['enabled'])
+        self.assertEqual(result['job_ids'], [])
+        for job in self.jobs:
+            job['enabled'] = True
+            job['state'] = 'exhausted'
+        self.assertFalse(self.scheduler.sync_task(self.caller, task)['enabled'])
+
+    def test_reminder_text_cannot_attach_local_files(self):
+        from john.agenda import emit_agenda, revision
+        from gateway.platforms.base import BasePlatformAdapter
+        path = self.root / 'private.pdf'
+        path.write_bytes(b'%PDF-1.4 synthetic')
+        payload = 'Fixture\nMEDIA:' + str(path) + ' ![x](' + str(path) + ')'
+        task = self.store.add_task(self.caller, payload, deadline=self.now + 1000)
+        row = self.store.add_reminder(self.caller, payload, self.now + 1000)
+        outputs = [emit_record(self.path, 'todo', task['id'], 'due', self.caller.aliases, now=self.now + 2000),
+                   emit_record(self.path, 'reminder', row['id'], 'due', self.caller.aliases, now=self.now + 2000),
+                   emit_agenda(str(self.path), row['id'], self.caller.aliases, revision(row), 'due', now=self.now + 2000)]
+        for output in outputs:
+            self.assertEqual(BasePlatformAdapter.extract_media(output)[0], [])
+            self.assertEqual(BasePlatformAdapter.extract_local_files(output)[0], [])
+        self.assertEqual(next(t for t in self.store.tasks(self.caller) if t['id'] == task['id'])['task'], payload)
+
     def test_completed_task_pauses_jobs_and_emits_nothing(self):
         task = self.store.add_task(self.caller, 'Deadline fixture', deadline=self.now + 7200000)
         self.scheduler.sync_task(self.caller, task)
