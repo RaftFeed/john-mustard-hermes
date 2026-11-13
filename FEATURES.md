@@ -8,6 +8,9 @@ and appear through john_briefing status. Unknown sends never replay. Configure
 routes failure notices only to the authenticated owner chat; successful self-send
 remains local to cron, with two bubbles. Official deploy upgrades existing managed
 scripts with rollback. Schedule active/skill patched/commit are not delivery proof.
+Release 4e304f8 is active. npm test and 290 native tests passed; installed script
+and failure destination verified. Today's earlier uncertain send remains blocked,
+not falsely delivered. Actual next-message/failure-notice receipt is unverified.
 
 ## Native Hermes self-updates — 2026-11-13
 

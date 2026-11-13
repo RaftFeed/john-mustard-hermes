@@ -22,7 +22,17 @@ and replaced transport: first-send/two-part success, duplicate suppression,
 nonzero failure, redacted error and blocked unknown retry. Deployment rollback
 tests now include managed scripts. npm test initially hit transient fixture
 BRIDGE_UNAVAILABLE; focused test and full rerun passed. Final native suite: 290
-tests passed. Production activation pending. No real outbound test messages.
+tests passed. Release `4e304f8` is pushed and active via the official external
+deployer; its 290-test gate passed again. The initial deployment attempt rejected
+the copied deployer's CRLF/LF byte difference before mutation; normalized source
+was verified, exact committed bytes used, and the second attempt succeeded.
+Active/healthy ledgers, code path and installed briefing hashes match. Installed
+owner script now calls _digest_main. Service active, NRestarts=0, WhatsApp
+connected, queue zero. Profile configs byte-unchanged; native cron update added
+only the verified owner failure destination without changing the schedule/local
+success delivery. Today's unknown claim is preserved and status explicitly reads
+blocked / SEND_OUTCOME_UNKNOWN / reconciliation required. No real outbound test
+messages; next scheduled receipt and actual failure-notice receipt unverified.
 
 ## Native self-updates by default â€” 2026-11-13 WIB
 
