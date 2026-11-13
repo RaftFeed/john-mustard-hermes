@@ -1,8 +1,13 @@
 {
   "model.default": "ag/gemini-3.8-flash-high",
   "fallback_providers": [
-    {"provider": "custom", "model": "ag/gemini-3.8-flash-high", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"},
-    {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
+    {
+      "provider": "custom",
+      "model": "ag/claude-sonnet-4-6",
+      "base_url": "https://ai.raftfeed.dev/v1",
+      "api_mode": "chat_completions",
+      "key_env": "OPENAI_API_KEY"
+    }
   ],
   "agent.api_max_retries": 1,
   "agent.max_turns": 8,
@@ -11,13 +16,25 @@
   "delegation.base_url": "https://ai.raftfeed.dev/v1",
   "delegation.api_mode": "chat_completions",
   "delegation.fallback_providers": [
-    {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
+    {
+      "provider": "custom",
+      "model": "ag/claude-sonnet-4-6",
+      "base_url": "https://ai.raftfeed.dev/v1",
+      "api_mode": "chat_completions",
+      "key_env": "OPENAI_API_KEY"
+    }
   ],
   "delegation.max_spawn_depth": 1,
   "delegation.max_concurrent_children": 1,
-  "john.transport": {"default": true, "owner": false},
+  "john.transport": {
+    "default": true,
+    "owner": false
+  },
   "john.workflow": {
-    "worker_models": ["9router/cx/gpt-6.1-sol", "9router/ag/gemini-3.8-flash-high"],
+    "worker_models": [
+      "9router/cx/gpt-6.1-sol",
+      "9router/ag/gemini-3.8-flash-high"
+    ],
     "max_attempts": 2,
     "stagnant_observations": 3,
     "worker_runtime_seconds": 1800,
@@ -25,5 +42,11 @@
     "max_active_seconds": 1800,
     "test_timeout_seconds": 180,
     "supervisor_schedule": "* * * * *"
+  },
+  "providers.custom.models": {
+    "ag/gemini-3.8-flash-high": {
+      "timeout_seconds": 105,
+      "stale_timeout_seconds": 105
+    }
   }
 }

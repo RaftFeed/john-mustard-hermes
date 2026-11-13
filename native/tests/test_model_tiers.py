@@ -26,6 +26,19 @@ class ModelTierTests(unittest.TestCase):
         self.assertNotIn('api_key', json.dumps(self.settings))
         self.assertNotIn('ag/gemini-3.8-flash-low', [row['model'] for row in self.delegation['fallback_providers']])
 
+    def test_distinct_fallback_and_native_timeout_configuration(self):
+        from hermes_cli.timeouts import get_provider_request_timeout, get_provider_stale_timeout
+        from unittest.mock import patch
+        model = self.settings['model.default']
+        self.assertNotIn(model, [entry['model'] for entry in self.settings['fallback_providers']])
+        config = {'providers': {'custom': {'models': self.settings['providers.custom.models']}}}
+        with patch('hermes_cli.config.load_config_readonly', return_value=config):
+            self.assertEqual(get_provider_request_timeout('custom', model), 105)
+            self.assertEqual(get_provider_stale_timeout('custom', model), 105)
+            from agent.chat_completion_helpers import _cloud_stale_timeout_for
+            self.assertEqual(_cloud_stale_timeout_for(SimpleNamespace(provider='custom', model=model), {}), 105)
+            self.assertIsNone(get_provider_request_timeout('custom', 'unrelated-model'))
+
     def test_restricted_child_cannot_gain_host_tools_or_recursive_delegation(self):
         parent = SimpleNamespace(enabled_toolsets=['john', 'web', 'clarify', 'delegation'], disabled_toolsets=[])
         enabled, disabled = _resolve_child_toolsets(parent, None, 'worker')

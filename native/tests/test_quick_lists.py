@@ -17,6 +17,24 @@ class QuickListTests(unittest.TestCase):
     setUp = fixtures.PluginToolTests.setUp
     run_tool = fixtures.PluginToolTests.run_tool
 
+    def test_briefing_status_bypasses_model_and_keeps_unknown_wording(self):
+        from datetime import datetime
+        from john.store import Store
+        from john.briefing import WIB
+        store = Store(self.config['JOHN_DB_PATH'])
+        try:
+            today = datetime.now(WIB).strftime('%Y-%m-%d')
+            store.set_setting('john_briefing_claim:' + today, '{"todo_claiming":true}')
+        finally:
+            store.close()
+        with patch('john.tools.dispatch_business_cron', return_value={'success':True,'jobs':[]}), \
+                patch('subprocess.run', side_effect=AssertionError('No host/provider calls')):
+            reply = self.query('Cek status briefing hari ini. Bedakan jadwal aktif dengan pesan terkirim')['reply']
+        self.assertIn('Belum terkonfirmasi', reply)
+        self.assertNotIn('Belum terkirim', reply)
+        self.assertNotIn('Status briefing', self.query('status briefing', self.source('12345@g.us','group'))['reply'])
+        self.assertIsNone(self.query('ubah status briefing besok'))
+
     def test_large_lists_and_failed_reference_storage_still_display(self):
         for index in range(25):
             self.run_tool('john_tasks', {'action': 'add', 'task': str(index) + 'x' * 700})

@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Deterministic briefing status — 2026-11-13
+
+Exact owner-DM status briefing requests bypass the LLM after native admission.
+Schedule state is separate from per-part transport confirmation; unknown delivery
+is explicitly unconfirmed. Flash High default remains; distinct fallback is
+Sonnet, removing same-model endpoint replay. Native per-model request/stale budget
+is 105s, not a whole-conversation SLA. 297 native tests and npm test passed.
+
 ## Response audit hardening — 2026-11-13
 
 Scheduled business messages are plain text, never user-controlled attachment

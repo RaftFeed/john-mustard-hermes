@@ -1,5 +1,26 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Fast briefing status and distinct fallback — 2026-11-13 WIB
+
+Owner live acceptance confirmed combined lists, quoted numbering and a delivered
+new reminder. Briefing status took minutes during provider failure, retried High
+through a second endpoint and called an unknown delivery definitely unsent.
+Exact owner-DM briefing status requests now use the admitted deterministic reader,
+native cron/store status and fixed Indonesian wording without a provider call.
+Unknown means unconfirmed/reconciliation, not definitely unsent. Non-owner/group
+requests cannot access the status. Other intents retain normal model routing.
+
+Versioned fallback is now distinct Sonnet only; Flash High stays the default.
+Use upstream-supported per-model custom provider request/stale timeout of 105s,
+with headroom above router's two 45s slow-account attempts. Account cooldown and
+partial-output no-replay remain unchanged. This is a per-attempt/stall budget,
+not a total multi-tool conversation deadline. No upstream source patch required.
+
+npm test and 297 native tests passed. Native resolver honors explicit 105s over
+default context/reasoning floors; exact-status regression requires no host/model
+calls and denies group access. Activation and owner-authorized labeled two-part
+cron test pending. Today's uncertain production claim must remain untouched.
+
 ## Response audit fixes — 2026-11-13 WIB
 
 Four confirmed audit findings addressed in John integration, without editing the

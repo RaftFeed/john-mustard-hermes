@@ -195,6 +195,23 @@ def _action_status(store, caller, dispatch_native):
     }
 
 
+def status_display(status):
+    """Deterministic owner-only status; unknown never means definitely unsent."""
+    state = {'active': 'Aktif', 'paused': 'Dijeda'}.get(status.get('job_state'), 'Belum terverifikasi')
+    uncertain = status.get('today_needs_reconciliation')
+    sent = status.get('today_todo_sent') and status.get('today_event_sent')
+    delivery = ('Belum terkonfirmasi; perlu rekonsiliasi, jangan kirim ulang otomatis.' if uncertain else
+                'Kedua bagian diterima transport; penerimaan di WhatsApp belum diverifikasi.' if sent else
+                'Gagal; belum ada konfirmasi pengiriman.' if status.get('today_delivery_status') == 'failed' else
+                'Belum ada percobaan pengiriman terkonfirmasi hari ini.')
+    parts = ['Status briefing hari ini:',
+             f"• Jadwal: {state} • {status.get('time_wib', '—')} WIB.",
+             '• Pengiriman: ' + delivery,
+             '• To-do: ' + ('ada konfirmasi transport' if status.get('today_todo_sent') else 'belum ada konfirmasi'),
+             '• Acara: ' + ('ada konfirmasi transport' if status.get('today_event_sent') else 'belum ada konfirmasi')]
+    return '\n'.join(parts)
+
+
 def _action_configure(store, caller, time_str, read_config, dispatch_native):
     hour, minute = _parse_time(time_str)
 

@@ -111,16 +111,27 @@ def list_display(rows, tool, category=None, *, current=None):
 
 
 def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
+    status_request = ' '.join((text or '').strip().casefold().rstrip('.!?').split()) in {
+        'status briefing', 'cek status briefing', 'cek status briefing hari ini',
+        'cek status briefing hari ini. bedakan jadwal aktif dengan pesan terkirim',
+        'status briefing hari ini'}
     kinds = requested_lists(text)
-    if not kinds or source.get('platform') != 'whatsapp':
+    if (not kinds and not status_request) or source.get('platform') != 'whatsapp':
         return None
     if read_config is None:
         from agent.secret_scope import get_secret
         read_config = get_secret
     try:
         caller = caller_for(source, read_config)
+        if status_request:
+            caller.require_owner()
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
+            if status_request:
+                from .briefing import _action_status, status_display
+                from .tools import dispatch_business_cron
+                result = _action_status(store, caller, dispatch_business_cron)
+                return {'action': 'handled', 'reply': status_display(result)}
             current = clock()
             now = datetime.fromtimestamp(current / 1000, WIB)
             sections, mapping = [], []
