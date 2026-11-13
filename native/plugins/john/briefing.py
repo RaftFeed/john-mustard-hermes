@@ -160,6 +160,10 @@ def _action_status(store, caller, dispatch_native):
     # Per-part receipt for today
     today = datetime.now(WIB).strftime('%Y-%m-%d')
     today_claim = json.loads(store.get_setting(f'john_briefing_claim:{today}', '{}'))
+    today_result = json.loads(store.get_setting(f'john_briefing_result:{today}', '{}'))
+    uncertain = any(today_claim.get(f'{part}_claiming') and not today_claim.get(f'{part}_sent')
+                    for part in ('todo', 'event'))
+    default_status = 'blocked' if uncertain else 'sent' if today_claim.get('todo_sent') and today_claim.get('event_sent') else 'not_attempted'
 
     # Actual job state from cron
     job_state = None
@@ -180,6 +184,10 @@ def _action_status(store, caller, dispatch_native):
         'job_id': job_id or None,
         'job_state': job_state,
         'last_delivery_date': last_date or None,
+        'today_delivery_status': today_result.get('status', default_status),
+        'today_delivery_error': today_result.get('error') or ('SEND_OUTCOME_UNKNOWN' if uncertain else None),
+        'today_failure_part': today_result.get('part'),
+        'today_needs_reconciliation': bool(uncertain),
         'today_todo_sent': bool(today_claim.get('todo_sent')),
         'today_event_sent': bool(today_claim.get('event_sent')),
         'today_todo_claiming': bool(today_claim.get('todo_claiming') and not today_claim.get('todo_sent')),
@@ -204,7 +212,8 @@ def _action_configure(store, caller, time_str, read_config, dispatch_native):
     home = get_hermes_home()
     script_name = _install_digest_script(home, database, caller.aliases)
 
-    job_id = _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native)
+    job_id = _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native,
+                                    failure_deliver='whatsapp:' + caller.chat_id)
     if job_id:
         store.set_setting(_KEY_BRIEFING_JOB, job_id)
 
@@ -240,8 +249,8 @@ def _install_digest_script(home, database, owner_aliases):
         'import json, sys\n'
         'from pathlib import Path\n'
         f'sys.path.insert(0, {str(plugins_dir)!r})\n'
-        'from john.briefing import _run_digest_delivery\n'
-        f'_run_digest_delivery({str(database)!r}, {tuple(sorted(owner_aliases))!r})\n'
+        'from john.briefing import _digest_main\n'
+        f'_digest_main({str(database)!r}, {tuple(sorted(owner_aliases))!r})\n'
     )
     tmp = path.with_suffix('.new')
     tmp.write_text(payload, encoding='utf-8')
@@ -266,7 +275,7 @@ def _action_pause(store, dispatch_native):
         return {'paused': False, 'error': _ERR_CRON_FAIL}
 
 
-def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native):
+def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native, *, failure_deliver=None):
     """Create or update the daily briefing cron job. Returns job_id or ''.
 
     deliver is always 'local' — the script sends its own two bubbles.
@@ -303,6 +312,7 @@ def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native):
                 'schedule': schedule, 'script': script_name,
                 'deliver': 'local',
                 'no_agent': True,
+                **({'failure_deliver': failure_deliver} if failure_deliver else {}),
             })
             r2 = json.loads(raw2) if isinstance(raw2, str) else raw2
             if not (isinstance(r2, dict) and r2.get('success')):
@@ -323,6 +333,7 @@ def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native):
             'no_agent': True,
             'script': script_name,
             'deliver': 'local',
+            **({'failure_deliver': failure_deliver} if failure_deliver else {}),
         })
         r4 = json.loads(raw4) if isinstance(raw4, str) else raw4
         if isinstance(r4, dict) and r4.get('success'):
@@ -607,7 +618,8 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
     - If event_claiming set without event_sent: prior second send was unknown — do NOT retry.
     - Re-read JOHN_OWNER_IDS at execution; verify saved target ∈ current AND original aliases.
     - 'skipped' result is NOT a successful send (never mark as sent).
-    - Partial delivery (todo_sent, not event_sent) is preserved; only event retried.
+    - Partial delivery is preserved; unknown outcomes remain blocked, never replayed.
+    - Returns structured status; _digest_main exits nonzero for failures/blocks.
     - stdout is empty; cron deliver=local means no auto-delivery bubble.
     """
     try:
@@ -615,12 +627,12 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
         from john.identity import owner_aliases as _owner_aliases, Caller
         from john.locks import exclusive_lock
     except Exception:
-        return
+        return {'status': 'failed', 'error': 'BRIEFING_INIT_FAILED'}
 
     try:
         store = Store(database)
     except Exception:
-        return
+        return {'status': 'failed', 'error': 'STORE_ERROR'}
 
     try:
         db_path = Path(database)
@@ -628,29 +640,34 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
 
         with exclusive_lock(lock_path):
             today = datetime.now(WIB).strftime('%Y-%m-%d')
+            def finish(status, error=None, part=None):
+                result = {'status': status, 'error': error, 'part': part}
+                store.set_setting(f'john_briefing_result:{today}', json.dumps(result))
+                return result
+
             claim_key = f'john_briefing_claim:{today}'
             claim = json.loads(store.get_setting(claim_key, '{}'))
 
             # Both delivered today already
             if claim.get('todo_sent') and claim.get('event_sent'):
-                return
+                return finish('already_sent')
 
             # Check for unknown prior outcomes — do NOT replay
             # todo_claiming without todo_sent = prior send outcome unknown
             if claim.get('todo_claiming') and not claim.get('todo_sent'):
-                return  # unknown outcome; root/operator must reconcile
+                return finish('blocked', 'SEND_OUTCOME_UNKNOWN', 'todo')
             # event_claiming without event_sent = prior event send unknown
             if claim.get('event_claiming') and not claim.get('event_sent'):
-                return  # unknown outcome; don't replay second bubble either
+                return finish('blocked', 'SEND_OUTCOME_UNKNOWN', 'event')
 
             # Verify saved target is a current AND originally-allowed owner alias
             chat_id = store.get_setting(_KEY_BRIEFING_CHAT, '')
             if not chat_id:
-                return
+                return finish('failed', 'TARGET_MISSING')
 
             original_allowed = set(original_owner_aliases_tuple)
             if chat_id not in original_allowed:
-                return  # target not in originally captured aliases
+                return finish('failed', 'TARGET_NOT_AUTHORIZED')
 
             # Re-read current JOHN_OWNER_IDS for live verification
             try:
@@ -658,10 +675,10 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
                 current_owner_ids = get_secret('JOHN_OWNER_IDS', '') or ''
                 current_aliases = _owner_aliases(current_owner_ids) if current_owner_ids else set()
             except Exception:
-                return  # cannot verify current aliases; abort safely
+                return finish('failed', 'OWNER_VERIFICATION_FAILED')
 
             if chat_id not in current_aliases:
-                return  # target no longer in current owner config
+                return finish('failed', 'TARGET_NOT_AUTHORIZED')
 
             # Build caller from verified aliases
             caller = Caller(chat_id, tuple(sorted(current_aliases)), True)
@@ -669,7 +686,7 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
             try:
                 todo_bubble, event_bubble = render_digest(store, caller)
             except Exception:
-                return
+                return finish('failed', 'RENDER_ERROR')
 
             def _do_send(message):
                 """Returns True iff send definitively succeeded (success=True, not skipped)."""
@@ -701,7 +718,7 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
                     store.set_setting(claim_key, json.dumps(claim))
                 else:
                     # Send failed or unknown; claim stays; next run sees todo_claiming and aborts
-                    return
+                    return finish('failed', 'SEND_NOT_CONFIRMED', 'todo')
 
             # Send event bubble only if todo was delivered
             if claim.get('todo_sent') and not claim.get('event_sent'):
@@ -713,8 +730,24 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
                     claim.pop('event_claiming', None)
                     store.set_setting(claim_key, json.dumps(claim))
                     store.set_setting(_KEY_BRIEFING_LAST, today)
-                # If second send fails: todo_sent stays True; event_claiming stays set;
-                # next run sees event_claiming without event_sent and aborts (no replay)
+                    return finish('sent')
+                # Preserve both the first receipt and uncertain second-send claim.
+                return finish('failed', 'SEND_NOT_CONFIRMED', 'event')
     finally:
         store.close()
     # Always return empty stdout (cron deliver=local; no third bubble)
+
+
+def _digest_main(database, original_owner_aliases_tuple):
+    """CLI boundary: failed/blocked runs must exit nonzero, never cron 'ok'."""
+    try:
+        # Native cron launches this script in a fresh interpreter.
+        from john.shared_delivery import install
+        install()
+        result = _run_digest_delivery(database, original_owner_aliases_tuple)
+    except Exception:
+        raise RuntimeError('BRIEFING_RUN_FAILED') from None
+    if not isinstance(result, dict) or result.get('status') not in {'sent', 'already_sent'}:
+        code = result.get('error', 'BRIEFING_RUN_FAILED') if isinstance(result, dict) else 'BRIEFING_RUN_FAILED'
+        raise RuntimeError(code) from None
+    return result

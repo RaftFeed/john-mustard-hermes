@@ -1,6 +1,30 @@
-# John Mustard Hermes — konteks proyek
+# John Mustard Hermes â€” konteks proyek
 
-## Native self-updates by default — 2026-11-13 WIB
+## Explicit briefing failures and fresh-process initialization â€” 2026-11-13 WIB
+
+Production 18:10 briefing dispatched at 18:10:59 but exited empty/zero after
+first-send rejection, leaving todo_claiming without a receipt. Prior isolated
+sender verification initialized the wrapper before sending and missed that cron
+scripts start fresh. Generated scripts now call _digest_main, which initializes
+shared delivery before the first send and exits nonzero on failed/blocked/error
+outcomes. Core persists stable per-day status/error/part; john_briefing status
+also exposes historical unknown claims as blocked, with reconciliation required.
+Unknown claims remain intact; no silent retry or manual guard deletion.
+
+Configure pins failure_deliver to the authenticated owner chat, retaining local
+successful delivery (two bubbles). Official deployment upgrades existing managed
+digest entrypoints atomically and restores them on rollback; schedules/data/claims
+are not rewritten. SOUL distinguishes schedule/skill/commit from actual delivery
+or deployment. Existing unactivated server-only formatting commit is preserved.
+
+Fresh-process tests use native cron's actual launcher, synthetic owner profiles
+and replaced transport: first-send/two-part success, duplicate suppression,
+nonzero failure, redacted error and blocked unknown retry. Deployment rollback
+tests now include managed scripts. npm test initially hit transient fixture
+BRIDGE_UNAVAILABLE; focused test and full rerun passed. Final native suite: 290
+tests passed. Production activation pending. No real outbound test messages.
+
+## Native self-updates by default â€” 2026-11-13 WIB
 
 Owner removed mandatory OpenCode delegation for John's self-updates. Hermes
 built-in terminal/file/planning/skill tools are now the default implementation
@@ -22,7 +46,7 @@ zero; foreground registry empty. No outbound probe or business/cron mutations.
 Live owner-DM self-update behavior still requires acceptance. Prior mandatory
 workflow statements below are historical and superseded by this owner decision.
 
-## Scheduled delivery repair — 2026-11-13 WIB
+## Scheduled delivery repair â€” 2026-11-13 WIB
 
 Screenshot report confirmed by production journal: owner cron delivery failed
 with WhatsApp not configured/enabled. Owner-disabled is intentional to prevent
@@ -64,7 +88,7 @@ context. No outbound probe or replay of missed/unknown deliveries. Actual next
 scheduled WhatsApp receipt and incoming response latency remain unverified;
 eight turns is an iteration bound, not a whole-response latency SLA.
 
-## Flash High selected — 2026-11-13 WIB
+## Flash High selected â€” 2026-11-13 WIB
 
 Owner now selects Flash High. Versioned default and regression expectations use
 `ag/gemini-3.8-flash-high`; account latency policy and native model-ban exemption
@@ -83,7 +107,7 @@ AG accounts. No outgoing WhatsApp probe; incoming chat latency remains untested.
 Documentation-only follow-up does not require runtime redeployment.
 Earlier Low checkpoints below are historical.
 
-## Flash Low account fallback activated — 2026-11-13 WIB
+## Flash Low account fallback activated â€” 2026-11-13 WIB
 
 Reviewed release `0b8492d` is pushed on main and activated through the official
 external native deployer. Active/healthy ledgers and code link match; deployment
@@ -145,7 +169,7 @@ integration and explicit resume precede official deploy/Coolify persistent overl
 and model.default-only native setter for both profiles. Safe zero-active-turn
 barrier and exactly-one-WA verification required before later restarts.
 
-## Workflow and daily briefing activated — 2026-11-12 WIB
+## Workflow and daily briefing activated â€” 2026-11-12 WIB
 
 Reviewed workflow fixes 1f3c686 and briefing release 8f80648 were pushed to main
 and activated through official external deployment units. Independent readback
@@ -178,19 +202,19 @@ still pending; fixtures and connected health do not prove those outcomes. Earlie
 pending-activation checkpoints below are historical. Final release code is
 8f80648; documentation-only checkpoints do not require a runtime redeployment.
 
-## Daily briefing dan H-1 reminders checkpoint — 2026-11-12 WIB
+## Daily briefing dan H-1 reminders checkpoint â€” 2026-11-12 WIB
 
 Task branch `codex/daily-digest-reminders-20261112` menambahkan:
 
 **H-1 event reminders (mandatory independent)**
-Setiap event kini selalu mendapat H-1 reminder di `event_at−3600000` terlepas dari
+Setiap event kini selalu mendapat H-1 reminder di `event_atâˆ’3600000` terlepas dari
 `remind_at` custom. Stage baru `h1` di `emit_agenda` / `AgendaCron._sync`. Tidak ada
 duplikat jika custom = H-1. `TaskCron` tidak lagi membuat stale early job ketika
 deadline < 1 jam dari sekarang.
 
 **Daily briefing (`john_briefing` tool)**
 Owner DM only. Dua bubble WhatsApp: todos aktif lalu events masa depan. Delivery:
-`exclusive_lock`, claim-before-send, replay-unknown-aborted, skipped ≠ sent. Target
+`exclusive_lock`, claim-before-send, replay-unknown-aborted, skipped â‰  sent. Target
 diverifikasi terhadap `JOHN_OWNER_IDS` saat eksekusi (bukan alias lama). Cron
 `deliver=local`, `no_agent=True`. Default 07:00 WIB, bisa diubah owner kapan saja
 via `configure`; `active=true` hanya ketika cron berhasil dikonfirmasi.
@@ -202,9 +226,9 @@ paused future exact-name; skip exhausted/old-revision/past-stage; `aggregate_ok`
 monotone AND; stable error codes tanpa path/secret.
 
 **SOUL diperbarui**: instruksi `john_briefing` (configure/status/pause/reconcile) dan
-kebijakan tautan acara — formatting requests TIDAK BOLEH mutasi URL tersimpan.
+kebijakan tautan acara â€” formatting requests TIDAK BOLEH mutasi URL tersimpan.
 
-**Checkpoint verifikasi (sesi ini — corrective commit):**
+**Checkpoint verifikasi (sesi ini â€” corrective commit):**
 282 tes native lulus. npm test exit 0 (Node TAP, module self-tests, runner, 11 bridge).
 Tidak ada pesan WhatsApp dikirim; tidak ada perubahan produksi/deploy.
 Root review/aktivasi dan live acceptance masih pending.
@@ -220,7 +244,7 @@ diotorisasi owner; berikutnya root review/aktivasi, bukan izin rutin tambahan.
 Checkout saja; tidak ada main/deploy/produksi berubah. Hasil gate koreksi dicatat
 sebelum commit.
 
-## Workflow continuity checkpoint — 2026-11-12 WIB
+## Workflow continuity checkpoint â€” 2026-11-12 WIB
 
 Task branch menambahkan status owner DM read-only (tanpa membuat DB kosong),
 judul/goal/steering terbatas, state/stage Indonesia, evidence allowlist dan delivery
@@ -249,7 +273,7 @@ auth-before-home, SQL parameter, evidence dan batas transport. Dokumentasi aktiv
 integration/deploy resmi dan incoming owner acceptance masih pending. Tidak ada
 live profile/skill/config/data/history atau pesan WhatsApp diubah/dikirim.
 
-## Renderer checkpoint — 2026-11-12 WIB
+## Renderer checkpoint â€” 2026-11-12 WIB
 
 Formatter daftar native kini memakai header/judul miring, nomor N., tanggal
 Indonesia WIB, deskripsi maksimal 90 karakter dan tautan acara terpisah; assignee
@@ -261,7 +285,7 @@ integration, 11 bridge tests), exit 0. Import bootstrap awal gagal karena
 PYTHONPATH belum mencakup pinned source; invocation terkoreksi lulus. Live
 WhatsApp masih pending.
 
-## Verified correction handoff — 2026-11-11 UTC
+## Verified correction handoff â€” 2026-11-11 UTC
 
 Root-reviewed corrections now pass 21 workflow/config/concurrency tests and full
 pinned native suite (214 tests). Full `npm test` passed with Node22 and external
@@ -285,7 +309,7 @@ does not establish delivery or owner-request semantic acceptance. Verifier and
 worker share the existing non-root service identity; receipts are operational
 checks, not an OS security boundary against a malicious host-capable worker.
 
-## Root review repair checkpoint — 2026-11-11 UTC
+## Root review repair checkpoint â€” 2026-11-11 UTC
 
 Root reported importing `dd2f08f` and `0aabc57`; only `dd2f08f` push independently
 verified. Fixed OpenCode1.19.3 greedy `--file`: static positional message now
@@ -306,7 +330,7 @@ completed read/test tools supplement Git progress, duplicate events do not reset
 600-second idle window; systemd runtime remains 1800 seconds. Resource ceilings
 remain configurable, not measured SLAs. Final checks recorded above.
 
-## Workflow implementation checkpoint — 2026-11-11 UTC
+## Workflow implementation checkpoint â€” 2026-11-11 UTC
 
 Owner authorized all six workflow improvements in `.plans/john-workflow-spec.md`.
 Implementation plan: `.plans/john-workflow-implementation.md`; operational and
@@ -463,7 +487,7 @@ diperiksa, tetapi discovery otomatis pada katalog desktop baru belum diuji.
 Scope tugas ini instalasi lokal; publikasi repo skill terpisah belum diminta
 dan tidak dilakukan. File skill global berada di luar Git repo proyek ini.
 
-## Checkpoint integrasi dashboard — 2026-11-04 WIB
+## Checkpoint integrasi dashboard â€” 2026-11-04 WIB
 
 User menegaskan style dan semua fitur John asli harus dipertahankan; fitur Hermes
 adalah tambahan, bukan penggantian frontend/login. Web John asli telah diperiksa
@@ -613,7 +637,7 @@ gateway/dashboard active dan WhatsApp connected. Tidak ada reset riwayat atau
 pesan WA synthetic yang dikirim. Keputusan eskalasi tetap kebijakan model dengan
 probe contoh, bukan jaminan klasifikasi sempurna untuk setiap pesan mendatang.
 
-## Checkpoint provider recheck — 2026-11-05 WIB
+## Checkpoint provider recheck â€” 2026-11-05 WIB
 
 Benchmark ulang VPS: 30 model, 44 request pendek; tujuh model berhasil termasuk
 Sonnet/Opus/GPT-OSS yang sebelumnya unavailable. Skenario secretary fixture satu
@@ -623,7 +647,7 @@ Detail/batas: reports/2026-11-05-provider-recheck/README.md. npm test lulus.
 Model/config produksi tidak berubah. Cooldown latency 120s/3h/24h masih usulan,
 belum diimplementasikan; pisahkan waktu provider dari tool/loop dan hindari replay mutasi.
 
-## Checkpoint non-owner identity repair — 2026-11-05 WIB
+## Checkpoint non-owner identity repair â€” 2026-11-05 WIB
 
 Live Rima DM uses chat LID and sender phone JID; bridge forward/reverse maps
 are mutually consistent. The plugin previously compared numeric strings and
@@ -633,7 +657,7 @@ owner privilege remains explicit and groups unchanged. No database mutations
 or identity guesses. Seven identity tests and 130 candidate native tests pass.
 Activation is pending; preserve unrelated live secretary/sharing edits during deployment.
 
-## Checkpoint latency cooldown implementation — 2026-11-05 WIB
+## Checkpoint latency cooldown implementation â€” 2026-11-05 WIB
 
 Approved 120s stalled-model policy implemented in native/scripts/model_latency.py
 and host launcher: persistent endpoint/model cooldown 3h, repeated incident within
@@ -659,7 +683,7 @@ full release berikutnya, rekonsiliasi perubahan WA/live dengan Git agar tidak
 menghapus fitur sharing dan perubahan lain yang belum berada pada branch lokal.
 
 
-## Checkpoint gateway terpusat — 2026-11-08 WIB
+## Checkpoint gateway terpusat â€” 2026-11-08 WIB
 
 Owner meminta client laptop/VPS memakai `https://ai.raftfeed.dev/v1`.
 OpenCode kedua host kini memakai domain dan katalog 60 model VPS. Claude Code
@@ -695,7 +719,7 @@ benchmark/SLA. WhatsApp John connected; john-native, hermes-gateway dan
 john-dashboard active. OpenCode reload laptop berhasil. Backup lokal di
 ~/.config/9router-migration-backups; backup VPS pada lokasi home yang sama, privat.
 
-## Checkpoint fitur owner VPS — 2026-11-08 WIB
+## Checkpoint fitur owner VPS â€” 2026-11-08 WIB
 
 Owner meminta melengkapi kemampuan Hermes, termasuk browser/desktop VPS.
 Browser lokal Chromium ARM64 145.0.7632.0 dan cua-driver Hermes-pinned 0.21.0
@@ -730,7 +754,7 @@ computer_use, code_execution dan image_gen tersedia. Tidak ada listener publik
 pada port debug 9222 saat diperiksa. Pemeriksaan ini bukan jaminan seluruh
 provider dan semua integrasi Hermes sudah aktif.
 
-## Pemulihan startup — 2026-11-08 WIB
+## Pemulihan startup â€” 2026-11-08 WIB
 
 John native gagal startup sejak restart 14.49 WIB karena perubahan live pada
 upstream `agent/provider_media.py` menghapus `GENERATED_SUBDIR` dan
@@ -751,7 +775,7 @@ Verifikasi pemulihan: npm test lulus (303 tes Node, self-test modul, runner dan
 sama, service running dan WhatsApp connected.
 
 
-## Multi-user secretary checkpoint — 2026-11-08 WIB
+## Multi-user secretary checkpoint â€” 2026-11-08 WIB
 
 Owner approved personal DM scope and a shared scope per group for todo, agenda
 and active reminders. `john_agenda` mutations and task deadline reconciliation
@@ -786,7 +810,7 @@ delete/restore, no-agent jobs and fixed origin delivery. No outbound WhatsApp
 probe was sent; actual reminder reception remains unverified in this session.
 
 
-## Subsequent deployment outage — 2026-11-08 20:30 WIB
+## Subsequent deployment outage â€” 2026-11-08 20:30 WIB
 
 A later deployment at approximately 20:25 WIB switched the live `code` symlink
 to release `9b0f841368e4f52f86587a5265ccf8fdadd4181c` and replaced live John
@@ -807,7 +831,7 @@ Recovery verification: npm test passed; repeated health checks retained the same
 PID/restart counter with WhatsApp connected. Actual reply receipt was not tested.
 
 
-## Integrated main audit and startup recovery — 2026-11-08 WIB
+## Integrated main audit and startup recovery â€” 2026-11-08 WIB
 
 Another main deployment activated `91d2821` at 20:39 WIB, again losing the
 release-local desktop launcher. Persistent dependency-runtime override now calls
@@ -844,7 +868,7 @@ that policy is now retained in tracked source rather than left as a divergent
 runtime-only change. No secrets, databases or untracked skills were staged.
 
 
-## Follow-up outage prevention — 2026-11-08 WIB
+## Follow-up outage prevention â€” 2026-11-08 WIB
 
 Work continues directly on main, fast-forwarded to the integrated source. The
 reason prior work used a branch was that the session started on that existing
@@ -887,7 +911,7 @@ NRestarts=0. The expanded recovery fixtures ran against isolated roots; no
 intentional production outage or unsolicited WhatsApp message was introduced.
 
 
-## Owner runtime delegation policy — 2026-11-08 WIB
+## Owner runtime delegation policy â€” 2026-11-08 WIB
 
 Owner requested OpenCode delegation for the runtime/deployment work that caused
 recent outages. SOUL and john-delegate-opencode v1.1.0 now make this mandatory
@@ -930,7 +954,7 @@ checks. This verifies policy installation and external worker connectivity;
 an actual future WhatsApp-triggered worker deployment was not exercised.
 
 
-## Secretary list latency — 2026-11-08 WIB
+## Secretary list latency â€” 2026-11-08 WIB
 
 User screenshot showed a three-minute, iteration-23 wait for todo/acara. Session
 trace confirmed the scoped agenda tool had already succeeded at 23:09:04 WIB;
@@ -979,7 +1003,7 @@ measures server handling rather than end-to-end delivery latency. Live snapshots
 are scoped and bounded; no private list contents were logged in this checkpoint.
 
 
-## VPS OpenCode laptop-profile installation — 2026-11-08 WIB
+## VPS OpenCode laptop-profile installation â€” 2026-11-08 WIB
 
 Owner requested the VPS OpenCode setup match the laptop. Installed the union of
 73 skills visible to the laptop OpenCode profile (local OpenCode/shared Gemini/
@@ -1013,7 +1037,7 @@ integrations working. The Codex app's connected plugins are not migrated by this
 filesystem profile installation.
 
 
-## Drive hierarchy reconfiguration — 2026-11-10 WIB
+## Drive hierarchy reconfiguration â€” 2026-11-10 WIB
 
 Browser verified the owner moved existing files into John Mustard / Logbook /
 Rafid and John Mustard / Keuangan. Existing spreadsheet IDs remain valid; the
@@ -1037,7 +1061,7 @@ Integrated concurrent finance category/manual-record changes from origin/main;
 kept its category detection, nominal extraction, date parser and existing tests.
 
 
-### DM folder clarification � 2026-11-10 WIB
+### DM folder clarification ï¿½ 2026-11-10 WIB
 
 Owner clarified finance must use one subfolder per DM user, analogous to the
 logbook hierarchy. FINANCE_OWNER_FOLDER_ID selects the owner's existing Rafid
@@ -1060,7 +1084,7 @@ were expanded. Eleven focused Sheets tests and npm test passed after the DM
 clarification. Final activation/live readback remains pending.
 
 
-### Private email access and file links — 2026-11-10 WIB
+### Private email access and file links â€” 2026-11-10 WIB
 
 Owner requested DM users supply an email for access to only their own finance
 folder/files. john_logbook now offers link (returns the stored spreadsheet URL
@@ -1078,7 +1102,7 @@ permissions, and absence of public-link creation. Final activation/readback
 will be verified after required npm checks finish.
 
 
-### Activation and live acceptance — 2026-11-10 WIB
+### Activation and live acceptance â€” 2026-11-10 WIB
 
 Business code 89cbe32 was pushed to main and activated through the official
 external deployer; 181 native tests passed and sustained WhatsApp health was

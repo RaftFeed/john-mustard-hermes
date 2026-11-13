@@ -88,6 +88,30 @@ def install_managed_link(path, target, root, label, backups):
     path.symlink_to(target, target_is_directory=True)
 
 
+def upgrade_briefing_script(home, backups):
+    """Upgrade the installed managed entrypoint without touching schedule/claims."""
+    path = home / 'scripts/john-briefing-digest.py'
+    if not path.is_file():
+        return
+    original = path.read_bytes()
+    source = original.decode('utf-8')
+    old_import = 'from john.briefing import _run_digest_delivery\n'
+    if old_import not in source:
+        if 'from john.briefing import _digest_main\n' in source:
+            return
+        raise ValueError('Unrecognized managed briefing script; refusing overwrite.')
+    if '\n_run_digest_delivery(' not in source:
+        raise ValueError('Unrecognized managed briefing entrypoint.')
+    upgraded = source.replace(old_import, 'from john.briefing import _digest_main\n')
+    upgraded = upgraded.replace('\n_run_digest_delivery(', '\n_digest_main(')
+    compile(upgraded, str(path), 'exec')
+    backups.append((path, original))
+    pending = path.with_suffix('.new')
+    pending.write_text(upgraded, encoding='utf-8')
+    pending.chmod(path.stat().st_mode & 0o777)
+    pending.replace(path)
+
+
 def activate_release(repo, sha, root):
     release = root / 'releases' / sha
     if not release.exists():
@@ -144,6 +168,7 @@ def activate_release(repo, sha, root):
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
             soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
+            upgrade_briefing_script(home, soul_backups)
             for name in ['john', 'john_hour']:
                 target = current / 'native/plugins' / name
                 if not target.is_dir():

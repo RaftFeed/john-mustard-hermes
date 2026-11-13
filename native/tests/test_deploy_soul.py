@@ -50,6 +50,9 @@ class DeploySoulTests(unittest.TestCase):
                 (profile / 'plugins').mkdir(parents=True)
                 (profile / 'plugins/john').symlink_to(previous / 'native/plugins/john', target_is_directory=True)
                 (profile / 'SOUL.md').write_text('old policy')
+                (profile / 'scripts').mkdir()
+                (profile / 'scripts/john-briefing-digest.py').write_text(
+                    'from john.briefing import _run_digest_delivery\n_run_digest_delivery("fixture.db", ())\n')
             failed = False
             test_interpreters = []
 
@@ -87,6 +90,8 @@ class DeploySoulTests(unittest.TestCase):
             self.assertEqual(unit.read_text(), 'old unit' if fail else 'new unit')
             for profile in profiles:
                 self.assertEqual((profile / 'SOUL.md').read_text(), 'old policy' if fail else 'new secretary policy')
+                entrypoint = (profile / 'scripts/john-briefing-digest.py').read_text()
+                self.assertIn('_run_digest_delivery' if fail else '_digest_main', entrypoint)
 
     def test_success_installs_policy_in_both_profiles(self):
         self.exercise(False)

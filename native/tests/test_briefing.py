@@ -882,11 +882,36 @@ class DigestDeliveryContractTests(BriefingTestBase):
         self.assertEqual(len(log), 0,
                          'Must abort if current JOHN_OWNER_IDS no longer includes target')
 
+    def test_failed_send_is_persisted_and_status_never_calls_it_delivered(self):
+        self._setup_configured()
+        self._mock_secret('15551230001,90001@lid')
+        self._mock_smt(lambda args: {'success': False})
+        result = _run_digest_delivery(str(self.path), self.caller.aliases)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['error'], 'SEND_NOT_CONFIRMED')
+        status = _action_status(self.store, self.caller, self.dispatch)
+        self.assertEqual(status['today_delivery_error'], 'SEND_NOT_CONFIRMED')
+        self.assertTrue(status['today_needs_reconciliation'])
+        self.assertFalse(status['today_todo_sent'])
+        retry = _run_digest_delivery(str(self.path), self.caller.aliases)
+        self.assertEqual(retry['status'], 'blocked')
+        self.assertEqual(retry['error'], 'SEND_OUTCOME_UNKNOWN')
+
+    def test_cli_boundary_rejects_failure_and_unknown_outcomes(self):
+        from john.briefing import _digest_main
+        from unittest.mock import patch
+        for result in [{'status': 'failed', 'error': 'SEND_NOT_CONFIRMED'},
+                       {'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN'}, None]:
+            with patch('john.shared_delivery.install'), patch('john.briefing._run_digest_delivery', return_value=result):
+                with self.assertRaises(RuntimeError):
+                    _digest_main(str(self.path), self.caller.aliases)
+
     def test_no_third_stdout_bubble_cron_uses_local_deliver(self):
         result = _action_configure(self.store, self.caller, '07:00', {}.get, self.dispatch)
         created = [c for c in self.calls if c.get('action') == 'create']
         self.assertEqual(len(created), 1)
         self.assertEqual(created[0].get('deliver'), 'local')
+        self.assertEqual(created[0].get('failure_deliver'), 'whatsapp:' + self.caller.chat_id)
 
 
 if __name__ == '__main__':

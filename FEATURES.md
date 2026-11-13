@@ -1,5 +1,14 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Honest briefing outcomes — 2026-11-13
+
+The generated cron entrypoint initializes shared delivery in its fresh process.
+Failures/blocked unknown outcomes exit nonzero, persist safe per-day error status
+and appear through john_briefing status. Unknown sends never replay. Configure
+routes failure notices only to the authenticated owner chat; successful self-send
+remains local to cron, with two bubbles. Official deploy upgrades existing managed
+scripts with rollback. Schedule active/skill patched/commit are not delivery proof.
+
 ## Native Hermes self-updates — 2026-11-13
 
 Owner self-updates use Hermes built-in tools directly by default. OpenCode and

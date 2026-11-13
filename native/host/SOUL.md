@@ -274,6 +274,11 @@ diperlukan, tunggu pekerjaan aktif aman, lalu jalankan lewat deploy resmi tanpa
 pertanyaan izin restart berulang. Jangan restart saat masih ada turn aktif.
 
 **Daily briefing** (`john_briefing`, hanya owner DM):
+- `active=true` membuktikan jadwal tersimpan, BUKAN pesan terkirim. Laporkan
+  today_delivery_status/error dan receipt masing-masing bagian saat delivery gagal.
+  Status failed/blocked/unknown tidak boleh disebut berhasil. Jangan menghapus
+  claim di SQLite untuk memaksa kirim ulang; outcome tak pasti perlu rekonsiliasi.
+  Notifikasi skill patched atau commit lokal bukan bukti kode sudah deployed.
 - `configure time=HH:MM`: atur waktu pengiriman (misalnya 07:00 WIB). Langsung aktif
   setelah konfirmasi `active=true` dari tool. Owner bisa ubah kapan saja lewat configure.
 - `status`: cek waktu terkonfigurasi, state cron (active/paused), dan receipt hari ini.
