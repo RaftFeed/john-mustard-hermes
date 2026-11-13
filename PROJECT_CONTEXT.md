@@ -13,8 +13,13 @@ The external deploy process need not be an OpenCode agent. No model, turn budget
 transport, scheduler, admission or credential settings change.
 
 Verified this task: npm test passed; 286 pinned native tests passed. Reviewed
-policy surfaces and unchanged workflow authorization/callers. Activation pending;
-live owner-DM self-update behavior still requires acceptance. Prior mandatory
+policy surfaces and unchanged workflow authorization/callers. Release `723ba5b`
+is pushed and active through the official external deployer, whose 286-test gate
+passed again. Active/healthy ledgers and code link match; both installed SOUL
+hashes and the installed optional OpenCode skill match the release. Both profile
+configs are byte-unchanged. Service active, NRestarts=0, bridge connected, queue
+zero; foreground registry empty. No outbound probe or business/cron mutations.
+Live owner-DM self-update behavior still requires acceptance. Prior mandatory
 workflow statements below are historical and superseded by this owner decision.
 
 ## Scheduled delivery repair — 2026-11-13 WIB

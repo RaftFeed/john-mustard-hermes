@@ -8,6 +8,8 @@ changes. Existing worker effects must be reconciled before switching paths.
 Owner-DM scope, testing, verified main push and official external deployment
 with health/rollback checks remain required. No runtime configuration changes.
 This supersedes earlier mandatory self-update routing statements below.
+Release 723ba5b is active, with matching installed instructions and optional
+skill; npm test and 286 native tests passed. Both profile configs unchanged.
 
 ## Scheduled owner delivery repair — 2026-11-13
 
