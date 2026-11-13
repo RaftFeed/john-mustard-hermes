@@ -3,10 +3,17 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import re
+from urllib.parse import urlsplit
 
 from .jobs import TaskCron
 from .locks import exclusive_lock
 from .store import local_day, now_ms, record_id
+
+WIB = timezone(timedelta(hours=7))
+DAYS = ('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu')
+MONTHS = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+          'Agustus', 'September', 'Oktober', 'November', 'Desember')
 
 
 def revision(row):
@@ -170,6 +177,39 @@ def emit_agenda(database, ident, aliases, expected_revision, stage, *, now=None)
                 kind == 'monthly' and candidate.day != original.day or
                 kind == 'yearly' and (candidate.month, candidate.day) != (original.month, original.day)):
             return ''
-    label = 'Acara segera dimulai' if row['event_at'] and is_early else 'Waktunya acara' if row['event_at'] else 'Pengingat'
+    target_ts = row['event_at'] or row['remind_at']
+    dt = datetime.fromtimestamp(target_ts / 1000, WIB)
+    recurrence = row.get('recurrence')
+    relative = ''
+    if recurrence:
+        desc = {'daily': 'harian', 'weekly': 'mingguan', 'monthly': 'bulanan', 'yearly': 'tahunan'}.get(recurrence, str(recurrence))
+        relative = f' • Berulang {desc}'
+    time_label = f'{DAYS[dt.weekday()]}, {dt.day} {MONTHS[dt.month - 1]} {dt.year} • {dt:%H.%M} WIB{relative}'
+
     from .quick_lists import plain
-    return f"{label}: {plain(row['message'])}"
+    raw_msg = (row.get('message') or '').strip()
+    links = []
+
+    def extract_url(m):
+        url = m.group(1).rstrip('.,;!?')
+        try:
+            host = urlsplit(url).hostname or ''
+        except ValueError:
+            host = ''
+        label = 'Link Meet' if host == 'meet.google.com' else 'Link Zoom' if host == 'zoom.us' or host.endswith('.zoom.us') else 'Link'
+        links.append(f'{label}: {url}')
+        return ''
+
+    clean_title = re.sub(r'(?:\[[^\]\n]*\]\(|\(\s*(?:(?:Meet|Zoom|Link)\s*:\s*)?)?<?(https?://[^\s<>\)]+)>?\)?', extract_url, raw_msg, flags=re.I)
+    clean_title = plain(' '.join(clean_title.split()).strip(' -–|') or 'Tanpa judul')
+
+    branches = [time_label]
+    if row.get('event_at') and is_early:
+        branches.append('Acara segera dimulai')
+    branches.extend(links)
+
+    lines = ['⏰ _Waktunya jadwal kegiatan!_', f'🔔 *{clean_title}*']
+    for i, b in enumerate(branches):
+        prefix = '└── ' if i == len(branches) - 1 else '├── '
+        lines.append(prefix + b)
+    return '\n'.join(lines)
