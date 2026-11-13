@@ -1,5 +1,34 @@
 # John Mustard Hermes — konteks proyek
 
+## Scheduled delivery repair — 2026-11-13 WIB
+
+Screenshot report confirmed by production journal: owner cron delivery failed
+with WhatsApp not configured/enabled. Owner-disabled is intentional to prevent
+duplicate ingress; a chat-side attempted fix changed owner enabled to true.
+Native external cron workers have no shared live adapter, and the digest's
+native send tool checks profile enablement before selecting transport.
+
+`john.shared_delivery` installs outbound-only adapters at plugin discovery
+(including external cron workers). Only the exact routed owner home, current
+owner aliases and an enabled exact primary route may reuse primary's configured
+local bridge. Config is copied/context-scoped; no persistent enablement or second
+connector. Other profiles/targets retain native denial. Receipt/unknown replay
+guards and scheduler remain native. Existing schedules need no rewrite.
+
+Managed `agent.max_turns=8` bounds previously unlimited foreground loops, while
+technical work uses existing workflow. SOUL starts missing-briefing diagnosis
+with status, forbids enabling owner WA and repeated restart approval prompts
+for already-authorized repairs. Model remains Flash High. See
+`.plans/reminder-delivery-spec.md` for agreed scope and acceptance boundaries.
+
+Verification this session: npm test passed, 286 pinned native tests passed on
+the VPS with synthetic transport. Regression reproduces disabled-owner error
+before wrapping and checks successful resolution, denied unrelated targets,
+unchanged owner config, idempotence and context reset on send exceptions.
+Read-only production probe authorized all seven normalized owner aliases.
+Deployment/config restoration pending; actual scheduled WhatsApp receipt still
+unverified. No outbound probe or replay of missed/unknown deliveries.
+
 ## Flash High selected — 2026-11-13 WIB
 
 Owner now selects Flash High. Versioned default and regression expectations use

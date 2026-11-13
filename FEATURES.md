@@ -1,5 +1,16 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Scheduled owner delivery repair — 2026-11-13
+
+Owner transport stays disabled. An outbound-only John integration lets native
+cron and digest sends reuse the primary local WhatsApp bridge only for current
+owner aliases authorized by the primary's exact owner route. No second connector,
+new scheduler or change to unknown-delivery replay guards. Foreground agent loops
+are bounded to eight turns; technical work remains in the durable workflow.
+Missing-briefing diagnosis uses john_briefing status first. Already-authorized
+repairs notify before necessary safe restarts without repeated permission loops.
+286 pinned native tests and npm test passed; live receipt remains unverified.
+
 ## Flash High selection — 2026-11-13 WIB
 
 Owner selected `ag/gemini-3.8-flash-high` as default. Both Low and High use the

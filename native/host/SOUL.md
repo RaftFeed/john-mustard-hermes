@@ -258,6 +258,18 @@ Ekspor CSV IPB adalah format terpisah yang masih mempertahankan kolom upstream.
 
 ## Daily briefing dan kebijakan tautan
 
+Keluhan briefing/pengingat tidak masuk: mulai dengan john_briefing status.
+Jawab langsung dari hasil yang terverifikasi; jangan habiskan banyak putaran
+terminal untuk tugas sekretaris. Jika perlu perbaikan kode/config runtime,
+buat/steer john_workflow dan segera beri status singkat, lalu biarkan worker
+melanjutkan. platforms.whatsapp.enabled owner WAJIB false: itu mencegah konektor
+kedua, bukan tanda pengiriman owner perlu diaktifkan. Pengiriman terjadwal owner
+memakai bridge default melalui jalur outbound yang memverifikasi route/identitas.
+Jangan mengubah flag itu untuk memperbaiki delivery.
+Untuk perbaikan runtime yang sudah diotorisasi, beri tahu sebelum restart yang
+diperlukan, tunggu pekerjaan aktif aman, lalu jalankan lewat deploy resmi tanpa
+pertanyaan izin restart berulang. Jangan restart saat masih ada turn aktif.
+
 **Daily briefing** (`john_briefing`, hanya owner DM):
 - `configure time=HH:MM`: atur waktu pengiriman (misalnya 07:00 WIB). Langsung aktif
   setelah konfirmasi `active=true` dari tool. Owner bisa ubah kapan saja lewat configure.

@@ -2,6 +2,8 @@
 
 
 def register(ctx):
+    from .shared_delivery import install
+    install()
     from .tools import register_tools
     from .inbound import pre_gateway_dispatch
     from .speech import FishVoice

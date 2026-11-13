@@ -5,6 +5,7 @@
     {"provider": "custom", "model": "ag/claude-sonnet-4-6", "base_url": "https://ai.raftfeed.dev/v1", "api_mode": "chat_completions", "key_env": "OPENAI_API_KEY"}
   ],
   "agent.api_max_retries": 1,
+  "agent.max_turns": 8,
   "delegation.model": "ag/gemini-3.8-flash-high",
   "delegation.provider": "custom",
   "delegation.base_url": "https://ai.raftfeed.dev/v1",
