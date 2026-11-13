@@ -23,11 +23,14 @@ Persona defers model facts to configuration rather than naming a stale default.
 
 ## Queue and recovery
 
-Persistent runtime, renderer, startup and global output requests take precedence
-over small-patch/skill-edit policy: owner DM first retrieves `john_workflow status`,
-then starts a job or steers its matching ID. A skill-only preference edit changes
-LLM guidance, never deterministic quick-list code. Runtime completion requires
-independent tests, pushed main and official deployment verification.
+Self-updates use Hermes built-in terminal/file/planning/skill tools directly by
+default. OpenCode and john_workflow are optional when delegation is chosen, not
+prerequisites for runtime, renderer, startup or global output changes. An active
+matching worker must be inspected and reconciled before switching implementation
+paths; never create competing writers. A skill-only preference edit changes LLM
+guidance, never deterministic quick-list code. Either path requires independent
+tests, pushed main and official deployment verification. Deployment runs outside
+john-native's service; this external process need not be an OpenCode agent.
 This workflow targets the John repository, not arbitrary other-project coding.
 Worker handoff authorizes main publication/deployment only when the original
 owner task includes activation: verify fetched main is captured baseline or an
@@ -39,7 +42,8 @@ root-managed improvement task explicitly defers main/deploy to root review.
 
 Continuity is on-demand authenticated tool retrieval, not automatic prompt
 injection. Explicit references ("status yang tadi", "ubah instruksinya", continuation)
-and self-update requests retrieve status inside the routed owner session.
+retrieve status inside the routed owner session. Self-updates check workflow
+status when referring to an existing job or reconciling a potentially active worker.
 Ordinary secretary/group/non-owner turns do not load job data. The pre-dispatch
 hook runs before authorization; the post-admission hook only supports handled
 replies, not rewriting context. Neither hook reads the workflow database. Model

@@ -1,12 +1,21 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Native Hermes self-updates — 2026-11-13
+
+Owner self-updates use Hermes built-in tools directly by default. OpenCode and
+john_workflow are optional delegation paths, including runtime/renderer/startup
+changes. Existing worker effects must be reconciled before switching paths.
+Owner-DM scope, testing, verified main push and official external deployment
+with health/rollback checks remain required. No runtime configuration changes.
+This supersedes earlier mandatory self-update routing statements below.
+
 ## Scheduled owner delivery repair — 2026-11-13
 
 Owner transport stays disabled. An outbound-only John integration lets native
 cron and digest sends reuse the primary local WhatsApp bridge only for current
 owner aliases authorized by the primary's exact owner route. No second connector,
 new scheduler or change to unknown-delivery replay guards. Foreground agent loops
-are bounded to eight turns; technical work remains in the durable workflow.
+are bounded to eight turns; the durable workflow is an optional delegation path.
 Missing-briefing diagnosis uses john_briefing status first. Already-authorized
 repairs notify before necessary safe restarts without repeated permission loops.
 Release 5b10fde is active; 286 pinned native tests and npm test passed, with the
@@ -72,7 +81,7 @@ structured ambiguity, Indonesian notices and persisted scheduling partial succes
 Explicit references/self-updates retrieve context through authenticated tool only;
 ordinary secretary/group/non-owner turns do not load jobs. Restart/reconciliation
 barrier and at-most-once notice claim stay intact. Delivery is unknown without
-actual receipt. Self-update routing precedes direct small-patch/skill policy.
+actual receipt. Self-update implementation now defaults to native Hermes tools.
 Quick lists use versioned formatter (italic N. Title/header, Indonesian WIB date,
 90-character description, no assignee, separate meeting URL). No runtime skill
 overwrite. Release63bc402 activation is historical; these improvements await root

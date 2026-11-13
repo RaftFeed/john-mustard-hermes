@@ -1,7 +1,9 @@
 # Native runtime worker
 
-Use for owner-authorized John runtime changes and production deployment. This
-procedure takes priority over historical hybrid instructions in the entrypoint.
+Use when OpenCode delegation is chosen for owner-authorized John changes.
+Self-updates may use Hermes built-in tools directly; OpenCode is optional.
+Official deployment checks apply to either implementation path. This procedure
+takes priority over historical hybrid instructions when using an OpenCode worker.
 
 ## Handoff
 
@@ -41,9 +43,10 @@ lock, sustained health checks, startup guard, fallback ledger or rollback with
 ad-hoc copying, symlink edits or a delayed restart.
 
 Use the existing operator Git credentials; never print or copy keys. A failed
-push, merge conflict, missing worker/model or blocked permission is a blocker,
-not a reason for John to reproduce the mutation manually. Check the existing
-unit/session and any effects before retrying; do not launch duplicate writers.
+push, merge conflict or blocked permission stops deployment. A missing/failed
+OpenCode worker does not prevent native Hermes implementation: inspect the
+existing unit/session, stop/reconcile it and its effects before switching paths;
+never launch competing writers or replay uncertain mutations.
 
 ## Completion proof
 

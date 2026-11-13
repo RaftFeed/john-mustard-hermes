@@ -1,31 +1,34 @@
 ---
 name: john-delegate-opencode
-description: Delegasi coding owner dan worker wajib untuk perubahan runtime/deploy produksi John.
+description: Delegasi coding owner ke OpenCode ketika dipilih atau diminta; opsional untuk self-update John yang dapat memakai tool native Hermes.
 metadata:
-  version: 1.1.0
+  version: 1.1.1
 ---
 
 # Delegasi John ke OpenCode
 
 ## Runtime native produksi — berlaku lebih dahulu
 
-John produksi berjalan langsung pada host, bukan sandbox hybrid. Untuk perubahan
-runtime John, renderer, output global, konfigurasi startup, update dan deployment produksi yang diminta
-owner DM, gunakan `john_workflow status` lalu `start` atau `steer` pekerjaan cocok,
-meskipun patch tampak kecil. Workflow menjalankan worker OpenCode. Owner tidak perlu
-menyebut nama worker. John membaca diagnostik dan memeriksa hasil; jangan menulis
-patch/deploy ad-hoc sendiri jika worker gagal atau belum selesai.
+John produksi berjalan langsung pada host, bukan sandbox hybrid. Self-update
+runtime, renderer, startup dan deployment owner DM memakai tool native Hermes
+sebagai jalur default; skill ini dan OpenCode tidak wajib. Gunakan panduan di
+bawah hanya ketika delegasi OpenCode dipilih atau diminta owner.
+Untuk delegasi panjang, gunakan john_workflow status lalu start atau steer pada
+pekerjaan yang cocok. Jika worker gagal, periksa/hentikan proses dan reconcile
+efeknya sebelum melanjutkan dengan Hermes native; jangan buat dua writer atau
+mengulang mutasi yang belum pasti. Kegagalan OpenCode bukan larangan memakai
+tool native, tetapi kegagalan tes/izin tetap blocker.
 
 Skill preferensi output bukan renderer: daftar exact melewati skill/LLM dan
 memakai `native/plugins/john/quick_lists.py`. Kebijakan versi kode: header dan
 N. Judul miring, tanggal Indonesia WIB, tanpa assignee, deskripsi maksimal 90
 karakter teks, URL acara terpisah dan cabang tree terakhir tertutup. Edit skill
 saja tidak boleh diklaim mengubah kode/global. Status persisten tersedia setelah
-arsip sesi satu jam; ambil hanya untuk referensi pekerjaan/self-update owner DM.
+arsip sesi satu jam; ambil untuk referensi eksplisit atau memeriksa worker aktif.
 Selesai runtime memerlukan tes, push main dan deploy resmi terverifikasi;
 notice claimed/health tidak membuktikan penerimaan WhatsApp.
 
-Baca [native-deployment.md](references/native-deployment.md) sebelum tugas tersebut.
+Jika memilih OpenCode, baca [native-deployment.md](references/native-deployment.md).
 Worker wajib berjalan dalam unit systemd user terpisah dari john-native, memakai
 `.local/bin/opencode` yang mendukung `run --pure` dan konfigurasi 9Router yang
 sudah ada. Jangan memakai executable berbeda hanya karena namanya sama.

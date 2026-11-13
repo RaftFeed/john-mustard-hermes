@@ -1,4 +1,8 @@
-# Delegasi OpenCode — v1.0.2
+# Delegasi OpenCode — v1.1.1
+
+Keputusan owner 2026-11-13: delegasi ini opsional. Self-update John memakai tool
+native Hermes langsung secara default; OpenCode/workflow dipakai bila dipilih
+atau diminta. Gate tes/push/deploy tetap berlaku untuk kedua jalur.
 
 Tujuan: John menerjemahkan permintaan coding owner dari WA menjadi tugas
 OpenCode melalui konfigurasi 9Router yang sudah tersedia, dengan riwayat GitHub.

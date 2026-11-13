@@ -1,5 +1,22 @@
 # John Mustard Hermes — konteks proyek
 
+## Native self-updates by default — 2026-11-13 WIB
+
+Owner removed mandatory OpenCode delegation for John's self-updates. Hermes
+built-in terminal/file/planning/skill tools are now the default implementation
+path, including runtime, renderer and startup changes. OpenCode/john_workflow
+remain optional. SOUL, workflow tool description and the installed optional
+delegation skill agree. Inspect/reconcile any existing worker before switching
+paths; owner-DM authorization, no competing writers, tests, GitHub publication,
+official external deploy process and health/rollback checks remain intact.
+The external deploy process need not be an OpenCode agent. No model, turn budget,
+transport, scheduler, admission or credential settings change.
+
+Verified this task: npm test passed; 286 pinned native tests passed. Reviewed
+policy surfaces and unchanged workflow authorization/callers. Activation pending;
+live owner-DM self-update behavior still requires acceptance. Prior mandatory
+workflow statements below are historical and superseded by this owner decision.
+
 ## Scheduled delivery repair — 2026-11-13 WIB
 
 Screenshot report confirmed by production journal: owner cron delivery failed
@@ -16,7 +33,7 @@ connector. Other profiles/targets retain native denial. Receipt/unknown replay
 guards and scheduler remain native. Existing schedules need no rewrite.
 
 Managed `agent.max_turns=8` bounds previously unlimited foreground loops, while
-technical work uses existing workflow. SOUL starts missing-briefing diagnosis
+technical work originally used the workflow (now optional above). SOUL starts missing-briefing diagnosis
 with status, forbids enabling owner WA and repeated restart approval prompts
 for already-authorized repairs. Model remains Flash High. See
 `.plans/reminder-delivery-spec.md` for agreed scope and acceptance boundaries.
