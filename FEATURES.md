@@ -9,7 +9,9 @@ new scheduler or change to unknown-delivery replay guards. Foreground agent loop
 are bounded to eight turns; technical work remains in the durable workflow.
 Missing-briefing diagnosis uses john_briefing status first. Already-authorized
 repairs notify before necessary safe restarts without repeated permission loops.
-286 pinned native tests and npm test passed; live receipt remains unverified.
+Release 5b10fde is active; 286 pinned native tests and npm test passed, with the
+native test gate repeated by official deployment. Service/bridge are healthy and
+owner connector disabled. Live scheduled receipt remains unverified.
 
 ## Flash High selection — 2026-11-13 WIB
 

@@ -26,8 +26,21 @@ the VPS with synthetic transport. Regression reproduces disabled-owner error
 before wrapping and checks successful resolution, denied unrelated targets,
 unchanged owner config, idempotence and context reset on send exceptions.
 Read-only production probe authorized all seven normalized owner aliases.
-Deployment/config restoration pending; actual scheduled WhatsApp receipt still
-unverified. No outbound probe or replay of missed/unknown deliveries.
+Release `5b10fde` is pushed and activated through official deploy_host.py in a
+separate systemd unit; its 286-test gate passed again. Both release ledgers,
+code link and installed shared-delivery hashes independently match. Service
+active, NRestarts=0, primary bridge connected, queue zero. Native setters changed
+only max_turns to 8 in both profiles and owner WA back to false; semantic
+comparison verified all other config values unchanged. Foreground registry was
+empty, including a fresh check at the restart boundary. Exactly one enabled
+owner daily briefing remains at 07:00 WIB; historical delivery errors are retained.
+
+An isolated fixture used the installed native send_message tool, actual owner
+target resolver and disabled-owner config, replacing only transport and transcript
+mirror: it selected enabled primary bridge 3010, succeeded and restored the owner
+context. No outbound probe or replay of missed/unknown deliveries. Actual next
+scheduled WhatsApp receipt and incoming response latency remain unverified;
+eight turns is an iteration bound, not a whole-response latency SLA.
 
 ## Flash High selected — 2026-11-13 WIB
 
