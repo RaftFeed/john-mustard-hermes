@@ -20,9 +20,16 @@ tools, not a new durable native worker or an atomic deploy/notification engine.
 Model/transport outages may still require external recovery.
 
 npm test and all 304 native tests passed, including new-skill installation and
-rollback checks. Activation pending. Skill discovery/Git
-readiness do not prove actual incoming WhatsApp coding, completion after restart
-or notification receipt; a real owner-DM acceptance request remains necessary.
+rollback checks. Release `a42fcc3` pushed and active through official external
+deployment, whose 304-test gate passed again. Both ledgers/code match, service
+active NRestarts=0, bridge connected queue zero. Both profile configs byte-unchanged;
+native skill_view discovery passed and installed skill hashes match. Default
+checkout Git remote read works without extra overrides; pre-existing work preserved.
+Initial incremental bundle lacked server prerequisites; full bundle import solved
+this without touching its checkout/branch. No WhatsApp messages sent.
+Skill discovery/Git readiness do not prove actual incoming WhatsApp coding,
+completion after restart or notification receipt; a real owner-DM acceptance
+request remains necessary.
 
 ## Owner coding approval implementation — 2026-11-14 WIB
 
