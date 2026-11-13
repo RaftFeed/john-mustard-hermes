@@ -2,6 +2,8 @@
 
 
 def register(ctx):
+    from .cron_notices import install as install_cron_notices
+    install_cron_notices()
     from .shared_delivery import install
     install()
     from .tools import register_tools

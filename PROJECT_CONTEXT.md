@@ -1,5 +1,18 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Concise daily-briefing failure notices — 2026-11-13 WIB
+
+Owner requests a brief human notice instead of cron traceback/CLI guidance.
+John plugin wraps only the native failure-copy and repeat-nudge boundary for
+no-agent john.daily_briefing. Unknown delivery says unconfirmed/not resent to
+avoid duplicates; other failures say no confirmed send and details saved. Raw
+native errors, run status, logs and unknown-send claims remain unchanged. Already
+confirmed daily sends remain native idempotent no-ops; no false sent claim.
+Other cron jobs keep native wording. No upstream files/config/schedule changes.
+Actual native summarizer regression checks short text, scope, idempotence and
+absence of traceback/path/CLI instructions. npm test and 298 native tests passed;
+activation pending.
+
 ## Qoder fallback selection — 2026-11-13 WIB
 
 Owner replaces Sonnet with Qoder DeepSeek V4 Flash for parent and delegation

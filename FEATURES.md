@@ -1,5 +1,11 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Briefing failure copy — 2026-11-13
+
+Daily briefing failures use short Indonesian notices. Uncertain delivery is
+unconfirmed, never falsely called sent. Full native run errors/logs and failed
+status remain intact; unknown attempts never replay. Other cron copy unchanged.
+
 ## Qoder DeepSeek fallback — 2026-11-13
 
 Parent/delegation fallback is qd/dfmodel (Qoder DeepSeek V4 Flash), replacing
