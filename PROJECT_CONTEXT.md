@@ -18,8 +18,21 @@ not a total multi-tool conversation deadline. No upstream source patch required.
 
 npm test and 297 native tests passed. Native resolver honors explicit 105s over
 default context/reasoning floors; exact-status regression requires no host/model
-calls and denies group access. Activation and owner-authorized labeled two-part
-cron test pending. Today's uncertain production claim must remain untouched.
+calls and denies group access. Release `1892cc9` is pushed and active through
+external official deploy; its 297-test gate passed again. Both ledgers/code match,
+service active NRestarts=0, WhatsApp connected queue zero. Semantic comparison
+verified only the fallback list and High per-model timeout values changed in both
+profiles. Independent readback confirms High default, sole Sonnet fallback,
+request/stale=105 and sole default WA connector. Installed direct status returned
+in 0.033s with correct unconfirmed wording (not an incoming-chat latency SLA).
+
+Owner-authorized labeled two-part acceptance ran through real native cron at
+19:52 WIB using a private consistent business DB copy with isolated test claims.
+Both todo_sent/event_sent true; job completed once, last_status=ok, no reported
+error. Transport confirmations do not prove phone receipt. Original live unknown
+claim hash unchanged; live schedule unchanged. Private test copies/evidence remain
+outside Git. User can verify UJI BRIEFING 1/2 and 2/2 in the owner chat. No unknown
+production send replay and no messages to another recipient.
 
 ## Response audit fixes — 2026-11-13 WIB
 

@@ -7,6 +7,9 @@ Schedule state is separate from per-part transport confirmation; unknown deliver
 is explicitly unconfirmed. Flash High default remains; distinct fallback is
 Sonnet, removing same-model endpoint replay. Native per-model request/stale budget
 is 105s, not a whole-conversation SLA. 297 native tests and npm test passed.
+Release 1892cc9 active. Installed status read took 0.033s. Authorized real cron
+acceptance recorded both labeled test sends confirmed by transport; original
+unknown production claim untouched. Phone receipt requires user confirmation.
 
 ## Response audit hardening — 2026-11-13
 
