@@ -11,7 +11,11 @@ confirmed daily sends remain native idempotent no-ops; no false sent claim.
 Other cron jobs keep native wording. No upstream files/config/schedule changes.
 Actual native summarizer regression checks short text, scope, idempotence and
 absence of traceback/path/CLI instructions. npm test and 298 native tests passed;
-activation pending.
+Release `1a2e0e1` pushed and active via official external deploy, whose 298-test
+gate passed again. Both ledgers match; installed native summarizer returns the
+short unconfirmed wording. Profile configs unchanged; service active NRestarts=0,
+WhatsApp connected queue zero. No messages sent or claim/schedule changes.
+Live failure-notice receipt remains untested.
 
 ## Qoder fallback selection — 2026-11-13 WIB
 
