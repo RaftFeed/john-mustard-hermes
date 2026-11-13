@@ -29,7 +29,18 @@ Regression coverage includes native request shaping, hardline blocks, uncertain
 and failed reviewer results, profile isolation, and config rollback after partial
 write/restart failure or a new turn at activation. Inline security/code review
 found no blocking issues; changed Python files compile; git diff --check passed.
-No production approval config changed yet; activation pending.
+Release `b00261bb557bf9b16b28f1a11222e598c0829c63` pushed and activated via
+official external deployment, whose 304-test gate passed again. An isolated
+bundle-backed source repository preserved the VPS checkout's pre-existing work.
+Readback confirms active/healthy ledgers and code match, service active with
+NRestarts=0, WhatsApp connected with queue zero, and installed SOUL matches in
+both profiles. Default profile config is byte-identical to the private snapshot;
+owner semantic changes are only approvals.smart_policy, auxiliary.approval and
+command_allowlist (the three broad grants removed). Installed real native
+reviewer approved conflict inspection in 6.55s and escalated destructive reset
+in 5.67s; no assessed commands were executed. Main/delegation models, transport
+and caller permissions remain unchanged. Actual incoming WhatsApp coding
+acceptance remains untested; reviewer uncertainty/outage can still prompt.
 
 ## Owner coding approval interview — 2026-11-14 WIB
 

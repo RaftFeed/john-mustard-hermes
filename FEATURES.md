@@ -1,6 +1,6 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
-## Owner coding approval policy — 2026-11-14 candidate
+## Owner coding approval policy — 2026-11-14
 
 Owner DM continues routine authorized coding without conversational "continue"
 prompts. Native smart approvals remain enabled, using an owner-only operator
@@ -10,6 +10,9 @@ script/config/service grants are removed; unrelated grants and group/non-owner
 permissions remain. Destructive/uncertain/out-of-scope consequential actions
 still escalate. Official deployment backs up and restores owner config on failure.
 See .plans/owner-coding-approvals-spec.md for scope and limitations.
+Release b00261b is active; npm test and 304 native tests passed, including the
+official deployment gate. Installed reviewer approved conflict inspection and
+escalated destructive reset. Actual WhatsApp coding acceptance remains untested.
 
 ## Briefing failure copy — 2026-11-13
 
