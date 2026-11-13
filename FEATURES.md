@@ -1,5 +1,16 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Owner coding approval policy — 2026-11-14 candidate
+
+Owner DM continues routine authorized coding without conversational "continue"
+prompts. Native smart approvals remain enabled, using an owner-only operator
+policy and explicit Flash Low reviewer route; main/delegation models unchanged.
+Actual scripts are assessed rather than blanket-allowed. Known broad owner
+script/config/service grants are removed; unrelated grants and group/non-owner
+permissions remain. Destructive/uncertain/out-of-scope consequential actions
+still escalate. Official deployment backs up and restores owner config on failure.
+See .plans/owner-coding-approvals-spec.md for scope and limitations.
+
 ## Briefing failure copy — 2026-11-13
 
 Daily briefing failures use short Indonesian notices. Uncertain delivery is

@@ -53,6 +53,24 @@ exact classifier decision have not been inspected in this task.
 
 ## Status
 
-Interview complete; this document records the owner's selected behavior.
-Implementation and runtime activation are not part of this interview change.
-The supported way to express the scoped policy remains to be determined.
+Owner requested implementation after the interview. Native approvals.smart_policy
+and auxiliary.approval support the scoped change without patching Hermes.
+Official deployment now applies the owner settings with exact-byte rollback;
+provisioning uses the same settings. SOUL explicitly continues authorized work.
+The owner's known broad script/config/service grants are removed so those
+commands receive risk assessment again; unrelated grants remain untouched.
+
+The reviewer uses explicit Flash Low on the existing local gateway, a 20-second
+per-attempt timeout, low reasoning (the default none/MINIMAL is unsupported),
+and a 16-token cap in extra_body (native custom routing otherwise omits it).
+Main/delegation models and non-owner config remain unchanged. Native failures
+and uncertain verdicts still escalate; this is a risk-review policy, not a
+deterministic proof of arbitrary script behavior or task authorization. The
+guardian receives command effects and trusted operator policy, not the full
+owner request, so consequential operations whose authorization is unavailable
+can still need confirmation. No blanket script exemptions are introduced.
+
+Isolated native live assessments approved conflict inspection and scoped edits,
+and escalated git reset --hard, unrelated service stop and a destructive script
+claiming owner consent; assessed commands were never executed. Final validation
+and activation status are tracked in PROJECT_CONTEXT.md.

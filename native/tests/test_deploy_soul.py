@@ -30,7 +30,7 @@ class DeploySoulTests(unittest.TestCase):
             registry.write_text('{"entries": []}')
             deploy_host.ensure_idle(root)
 
-    def exercise(self, fail, smoke=False, recovered=False, busy=False):
+    def exercise(self, fail, smoke=False, recovered=False, busy=False, config_failure=False):
         with tempfile.TemporaryDirectory(prefix='john-deploy-test-') as directory:
             home = Path(directory)
             root = home / 'native'
@@ -65,6 +65,7 @@ class DeploySoulTests(unittest.TestCase):
                 (profile / 'plugins').mkdir(parents=True)
                 (profile / 'plugins/john').symlink_to(previous / 'native/plugins/john', target_is_directory=True)
                 (profile / 'SOUL.md').write_text('old policy')
+                (profile / 'config.yaml').write_text('approvals: {mode: smart}\n')
                 (profile / 'scripts').mkdir()
                 (profile / 'scripts/john-briefing-digest.py').write_text(
                     'from john.briefing import _run_digest_delivery\n_run_digest_delivery("fixture.db", ())\n')
@@ -89,15 +90,24 @@ class DeploySoulTests(unittest.TestCase):
                     failed = True
                     raise RuntimeError('fixture activation failed')
 
+            def configure_owner(owner_home, source, backups):
+                self.assertEqual(owner_home, root / 'home/profiles/owner')
+                path = owner_home / 'config.yaml'
+                backups.append((path, path.read_bytes()))
+                path.write_text('new owner approval policy')
+                if config_failure:
+                    raise RuntimeError('fixture config failed')
+
             with patch.object(Path, 'home', return_value=home), \
                     patch.object(deploy_host.subprocess, 'check_output', return_value='https://github.com/RaftFeed/john-mustard-hermes.git'), \
                     patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as service_calls, \
                     patch.object(deploy_host, 'checked', side_effect=checked), \
                     patch.object(deploy_host, 'healthy', return_value=True), \
                     patch.object(deploy_host.time, 'sleep'), \
+                    patch('owner_approvals.apply', side_effect=configure_owner), \
                     patch.object(deploy_host, 'ensure_external_deploy'):
                 if fail:
-                    with self.assertRaisesRegex(RuntimeError, 'Active conversation' if busy else 'fixture upstream import failed' if smoke else 'activation rejected' if recovered else 'fixture activation failed'):
+                    with self.assertRaisesRegex(RuntimeError, 'fixture config failed' if config_failure else 'Active conversation' if busy else 'fixture upstream import failed' if smoke else 'activation rejected' if recovered else 'fixture activation failed'):
                         deploy_host.deploy(repo, sha, root)
                 else:
                     deploy_host.deploy(repo, sha, root)
@@ -111,6 +121,9 @@ class DeploySoulTests(unittest.TestCase):
             self.assertEqual(launcher.read_text(), 'old launcher' if fail else '# fixture launcher')
             self.assertEqual(unit.read_text(), 'old unit' if fail else 'new unit')
             for profile in profiles:
+                self.assertEqual((profile / 'config.yaml').read_text(),
+                                 'approvals: {mode: smart}\n' if fail or profile == profiles[0]
+                                 else 'new owner approval policy')
                 self.assertEqual((profile / 'SOUL.md').read_text(), 'old policy' if fail else 'new secretary policy')
                 entrypoint = (profile / 'scripts/john-briefing-digest.py').read_text()
                 self.assertIn('_run_digest_delivery' if fail else '_digest_main', entrypoint)
@@ -123,6 +136,9 @@ class DeploySoulTests(unittest.TestCase):
 
     def test_failed_activation_restores_policy_and_code(self):
         self.exercise(True)
+
+    def test_partial_owner_config_failure_restores_exact_previous_config(self):
+        self.exercise(True, config_failure=True)
 
     def test_incomplete_release_is_rejected_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:

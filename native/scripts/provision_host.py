@@ -131,6 +131,8 @@ def prepare(root, legacy, *, live=False):
             'memory.memory_enabled': True, 'memory.user_profile_enabled': True,
             'tts.provider': 'john-fish'},
     }
+    from owner_approvals import SETTINGS as owner_approval_settings
+    profile_settings[home / 'profiles/owner'].update(owner_approval_settings)
     for profile, settings in profile_settings.items():
         profile.mkdir(parents=True, mode=0o700, exist_ok=True)
         secrets = dict(common_env)

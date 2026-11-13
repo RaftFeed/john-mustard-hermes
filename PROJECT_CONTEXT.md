@@ -1,5 +1,36 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Owner coding approval implementation — 2026-11-14 WIB
+
+Owner requested implementation of the interview specification. Live logs at the
+screenshot time showed two reviewer timeouts then escalation; both profiles used
+smart mode with no explicit approval route/policy. Owner had three broad permanent
+script/config/service grants. Native smart_policy and auxiliary.approval are
+supported; no upstream patch is needed. Official deployment now applies owner-only
+settings with exact-byte config rollback; provisioning shares the settings. SOUL
+explicitly continues routine coding without another "continue" prompt. Known broad
+grants are removed so risk review remains; unrelated grants are preserved.
+
+Reviewer: Flash Low via existing loopback gateway, 20s per attempt, low reasoning
+and extra_body 16-token cap. Native default none becomes unsupported MINIMAL on
+Flash; native custom routes also omit the top-level token cap. Main/delegation
+models and non-owner config stay unchanged. Failures/uncertainty still escalate;
+guardian has operator policy and command effects rather than full task context,
+so consequential authorization it cannot establish can still prompt.
+
+Isolated live native assessment approved read-only conflict inspection (6.96s)
+and scoped edit (4.55s); escalated reset --hard (6.05s), unrelated service stop
+(6.19s) and destructive script claiming consent (8.74s). No assessed commands
+were executed. Qoder was unavailable in this session's reviewer probe; native
+Flash default reasoning also failed before explicit compatibility settings.
+Final candidate validation: npm test passed (313 Node passed, one skipped,
+module/runner checks and 11 bridge tests); all 304 pinned native tests passed.
+Regression coverage includes native request shaping, hardline blocks, uncertain
+and failed reviewer results, profile isolation, and config rollback after partial
+write/restart failure or a new turn at activation. Inline security/code review
+found no blocking issues; changed Python files compile; git diff --check passed.
+No production approval config changed yet; activation pending.
+
 ## Owner coding approval interview — 2026-11-14 WIB
 
 Owner selected routine coding without repeated confirmation in private owner DM;

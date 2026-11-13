@@ -180,6 +180,9 @@ def activate_release(repo, sha, root):
             next_link.unlink()
         next_link.symlink_to(release, target_is_directory=True)
         next_link.replace(current)
+        # Settings are owner-only and share exact-byte rollback with SOUL/scripts.
+        from owner_approvals import apply as apply_owner_approvals
+        apply_owner_approvals(root / 'home/profiles/owner', root / 'hermes-source', soul_backups)
         for label, home in [('default', root / 'home'), ('owner', root / 'home/profiles/owner')]:
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
