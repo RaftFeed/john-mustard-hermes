@@ -19,7 +19,14 @@ legitimate attachment/export capability changes.
 Verification: npm test passed. Native tests cover actual Hermes attachment and
 bare-file extraction, unchanged stored message, paused/exhausted jobs, repeated
 large lists, failed snapshot writes and busy-deploy rollback. All 295 native
-tests passed; activation pending. No outbound WhatsApp probes or business data changes.
+tests passed. Release `c0daacb` is pushed and active through official external
+deployment, with the 295-test gate repeated successfully. Active/healthy ledgers,
+code link and installed quick-list hashes match. Both profile configs are byte
+unchanged; service active, NRestarts=0, bridge connected, queue zero. Independent
+installed-code fixture replays confirm zero parsed/accepted injected attachments,
+large list display succeeds, paused reminder enabled=false and no active job IDs.
+No outbound WhatsApp probes or business data changes. Real incoming/list/reminder
+receipt remains for user acceptance; original private server-only commit preserved.
 
 ## Explicit briefing failures and fresh-process initialization â€” 2026-11-13 WIB
 

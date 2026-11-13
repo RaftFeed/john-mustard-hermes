@@ -8,6 +8,8 @@ jobs. Large lists remain visible when optional reference tracking cannot persist
 bounded hashed snapshots preserve exact-list ID resolution. Official deployment
 defers on active/invalid conversation registries and restores without service
 interruption if a new turn is detected before restart. Hermes core unchanged.
+Release c0daacb active; npm test and 295 native tests passed, including deployment
+gate. Installed-code fixture replays passed; actual WhatsApp acceptance pending.
 
 ## Honest briefing outcomes — 2026-11-13
 
