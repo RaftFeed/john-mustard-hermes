@@ -61,17 +61,26 @@ def ensure_external_deploy(cgroup_file=Path('/proc/self/cgroup')):
         raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not john-native.service.')
 
 
-def ensure_idle(root):
+def ensure_idle(root, timeout=0):
     """Fail closed before switching releases if foreground work is active/unknown."""
-    for home in (root / 'home', root / 'home/profiles/owner'):
-        registry = home / 'runtime/active_sessions.json'
-        if not registry.exists():
-            continue
-        state = json.loads(registry.read_text())
-        if not isinstance(state, dict) or not isinstance(state.get('entries'), list):
-            raise RuntimeError('Cannot verify active conversation state; deployment deferred.')
-        if state['entries']:
+    deadline = time.time() + timeout
+    while True:
+        busy = False
+        for home in (root / 'home', root / 'home/profiles/owner'):
+            registry = home / 'runtime/active_sessions.json'
+            if not registry.exists():
+                continue
+            state = json.loads(registry.read_text())
+            if not isinstance(state, dict) or not isinstance(state.get('entries'), list):
+                raise RuntimeError('Cannot verify active conversation state; deployment deferred.')
+            if state['entries']:
+                busy = True
+                break
+        if not busy:
+            return
+        if time.time() >= deadline:
             raise RuntimeError('Active conversation; deployment deferred without restart.')
+        time.sleep(1)
 
 
 def deploy(repo, sha, root):
@@ -161,7 +170,7 @@ def activate_release(repo, sha, root):
     soul_backups = []
     restart_attempted = False
     # This check is after test gates, before any live release or policy mutation.
-    ensure_idle(root)
+    ensure_idle(root, timeout=60)
     try:
         launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary_launcher = launcher.with_suffix('.py.new')
