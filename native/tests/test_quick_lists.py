@@ -73,6 +73,11 @@ class QuickListTests(unittest.TestCase):
             row['message'] = f'Rapat (Meet: {url})'
             self.assertIn('_1. Rapat_', card(row, 'events', 1, now))
         self.assertIn('Link:', card({'message': 'Malformed https://[broken'}, 'events', 1, now))
+        row = {'message': 'Education Teams Twentieth~ Meet (Abiyyu Places)', 'event_at': 1794735000000}
+        text = card(row, 'events', 1, now)
+        self.assertIn('_1. Education Teams Twentieth~ Meet_', text)
+        self.assertIn('└── Abiyyu Places', text)
+        self.assertIn('├── ', text)
 
     def test_normal_list_tools_share_exact_formatter(self):
         with patch('john.quick_lists.now_ms', return_value=1800000000000):

@@ -66,6 +66,14 @@ def card(row, kind, index, now):
             return ''
         # Consume optional Markdown label/URL wrappers, never change stored text.
         title = re.sub(r'(?:\[[^\]\n]*\]\(|\(\s*(?:(?:Meet|Zoom|Link)\s*:\s*)?)?<?(https?://[^\s<>\)]+)>?\)?', extract, title, flags=re.I)
+    details = plain(row.get('description'))
+    paren = re.search(r'\s*\(([^()]+)\)\s*$', title)
+    if paren:
+        clean = title[:paren.start()].strip(' -–|')
+        if clean:
+            title = clean
+            if not details:
+                details = plain(paren.group(1).strip())
     title = plain(title).strip(' -–|') or 'Tanpa judul'
     if when:
         date = datetime.fromtimestamp(when / 1000, WIB)
@@ -82,7 +90,8 @@ def card(row, kind, index, now):
     else:
         emoji, label = '🟠', 'Tanpa deadline'
     lines = [f'{emoji} _{index}. {title}_']
-    details = plain(row.get('description'))
+    if not details:
+        details = plain(row.get('description'))
     if len(details) > 90:
         details = details[:89] + '…'
     branches = [label]
