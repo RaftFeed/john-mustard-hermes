@@ -1,5 +1,17 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Multi-user daily briefing — 2026-11-14 WIB
+
+Owner requests daily briefing available for all whitelisted contacts in DM.
+Briefing expands to iterate over authorized contacts in `contacts` table (DM only,
+excluding `@g.us`). Contacts with active todos or upcoming events receive their
+own scoped 2-bubble digest; anti-spam skips contacts with no active items.
+Daily claims and delivery outcomes are tracked per-recipient (`john_briefing_claim:<date>:<phone>`),
+isolating errors so one contact failure never blocks others. Default schedule is
+07:00 WIB; whitelisted DM users can configure custom delivery times via DM, which
+schedules an isolated cron job (`john.daily_briefing.<phone>`). Reconcile reminders
+remains owner-only. All 313 native tests passed.
+
 ## WhatsApp-native self-update readiness — 2026-11-14 WIB
 
 Owner wants ordinary John changes handled through owner WhatsApp DM, with native

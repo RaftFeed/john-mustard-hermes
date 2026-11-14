@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Multi-user daily briefing — 2026-11-14
+
+Whitelisted DM contacts receive their own scoped daily briefing of active todos
+and upcoming events. Anti-spam skips contacts with no active items. Delivery
+state is tracked per-contact; individual errors never block other recipients.
+Default delivery is 07:00 WIB; contacts may customize their time independently,
+which registers an isolated scheduled cron job.
+
 ## WhatsApp self-update procedure — 2026-11-14
 
 Owner DM uses john-self-update with native Hermes tools: scoped edits, tests,

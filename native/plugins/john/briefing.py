@@ -118,7 +118,7 @@ def _card_boundary_truncate(text, max_chars=_WA_MAX_CHARS):
 def execute_briefing(name, args, *, caller, read_config, dispatch_native=None):
     """Entry point called from tools.execute dispatch.
 
-    caller: authenticated Caller already verified as owner by tools.execute.
+    caller: authenticated Caller (owner or whitelisted DM contact).
     """
     action = args.get('action')
     database = read_config('JOHN_DB_PATH', '')
@@ -126,6 +126,12 @@ def execute_briefing(name, args, *, caller, read_config, dispatch_native=None):
         raise ValueError('Database John belum dikonfigurasi.')
     store = Store(database)
     try:
+        if not caller.owner:
+            if caller.chat_id.endswith('@g.us'):
+                raise PermissionError('Fitur ini hanya tersedia di DM.')
+            sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+            if not store.is_whitelisted_phone(sender_digits):
+                raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
         return _dispatch(store, caller, name, action, args, read_config, dispatch_native)
     finally:
         store.close()
@@ -140,9 +146,10 @@ def _dispatch(store, caller, name, action, args, read_config, dispatch_native):
         return _action_configure(store, caller, time_str, read_config, dispatch_native)
 
     if action == 'pause':
-        return _action_pause(store, dispatch_native)
+        return _action_pause(store, caller, dispatch_native)
 
     if action == 'reconcile_reminders':
+        caller.require_owner()
         from hermes_constants import get_hermes_home
         home = get_hermes_home()
         return _action_reconcile(store, caller, home, dispatch_native)
@@ -152,6 +159,25 @@ def _dispatch(store, caller, name, action, args, read_config, dispatch_native):
 
 def _action_status(store, caller, dispatch_native):
     """Return configured state, active/paused job state, and per-part receipt."""
+    if not caller.owner:
+        sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+        owner_time = store.get_setting(_KEY_BRIEFING_TIME, _DEFAULT_TIME)
+        time_str = store.get_setting(f'john_briefing_time:{sender_digits}', owner_time)
+        today = datetime.now(WIB).strftime('%Y-%m-%d')
+        claim_key = f'john_briefing_claim:{today}:{sender_digits}'
+        claim = json.loads(store.get_setting(claim_key, '{}'))
+        is_paused = store.get_setting(f'john_briefing_paused:{sender_digits}') == '1'
+        sent = bool(claim.get('todo_sent') and claim.get('event_sent'))
+        return {
+            'configured': True,
+            'chat_id': caller.chat_id,
+            'time_wib': time_str,
+            'job_state': 'paused' if is_paused else 'active',
+            'today_delivery_status': 'sent' if sent else 'not_attempted',
+            'today_todo_sent': bool(claim.get('todo_sent')),
+            'today_event_sent': bool(claim.get('event_sent')),
+        }
+
     chat_id = store.get_setting(_KEY_BRIEFING_CHAT, '')
     time_str = store.get_setting(_KEY_BRIEFING_TIME, _DEFAULT_TIME)
     job_id = store.get_setting(_KEY_BRIEFING_JOB, '')
@@ -215,36 +241,75 @@ def status_display(status):
 def _action_configure(store, caller, time_str, read_config, dispatch_native):
     hour, minute = _parse_time(time_str)
 
-    # Delivery target is the authenticated caller's chat_id — never model-supplied
-    chat_id = caller.chat_id
-    store.set_setting(_KEY_BRIEFING_CHAT, chat_id)
-    store.set_setting(_KEY_BRIEFING_TIME, f'{hour:02d}:{minute:02d}')
-
-    schedule = _cron_schedule(hour, minute)
-    old_job_id = store.get_setting(_KEY_BRIEFING_JOB, '')
-
-    # Install the managed digest script into the profile scripts directory
     database = store.db.execute('PRAGMA database_list').fetchone()[2]
     from hermes_constants import get_hermes_home
     home = get_hermes_home()
-    script_name = _install_digest_script(home, database, caller.aliases)
 
-    job_id = _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native,
-                                    failure_deliver='whatsapp:' + caller.chat_id)
-    if job_id:
-        store.set_setting(_KEY_BRIEFING_JOB, job_id)
+    if caller.owner:
+        chat_id = caller.chat_id
+        store.set_setting(_KEY_BRIEFING_CHAT, chat_id)
+        store.set_setting(_KEY_BRIEFING_TIME, f'{hour:02d}:{minute:02d}')
 
-    return {
-        'configured': True,
-        'chat_id': chat_id,
-        'time_wib': f'{hour:02d}:{minute:02d}',
-        'schedule': schedule,
-        'timezone': 'Asia/Jakarta',
-        'job_id': job_id or old_job_id or None,
-        'script': script_name,
-        'saved': True,
-        'active': bool(job_id),
-    }
+        schedule = _cron_schedule(hour, minute)
+        old_job_id = store.get_setting(_KEY_BRIEFING_JOB, '')
+
+        # Install the managed digest script into the profile scripts directory
+        script_name = _install_digest_script(home, database, caller.aliases)
+
+        job_id = _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native,
+                                        failure_deliver='whatsapp:' + caller.chat_id)
+        if job_id:
+            store.set_setting(_KEY_BRIEFING_JOB, job_id)
+
+        return {
+            'configured': True,
+            'chat_id': chat_id,
+            'time_wib': f'{hour:02d}:{minute:02d}',
+            'schedule': schedule,
+            'timezone': 'Asia/Jakarta',
+            'job_id': job_id or old_job_id or None,
+            'script': script_name,
+            'saved': True,
+            'active': bool(job_id),
+        }
+    else:
+        # Non-owner whitelisted DM user
+        sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+        store.set_setting(f'john_briefing_time:{sender_digits}', f'{hour:02d}:{minute:02d}')
+        store.set_setting(f'john_briefing_chat:{sender_digits}', caller.chat_id)
+        store.set_setting(f'john_briefing_paused:{sender_digits}', '0')
+
+        owner_time = store.get_setting(_KEY_BRIEFING_TIME, _DEFAULT_TIME)
+        job_name = f'john.daily_briefing.{sender_digits}'
+        old_job_id = store.get_setting(f'john_briefing_job_id:{sender_digits}', '')
+
+        schedule = _cron_schedule(hour, minute)
+        job_id = None
+        if f'{hour:02d}:{minute:02d}' != owner_time:
+            script_name = _install_contact_digest_script(home, database, sender_digits)
+            job_id = _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native,
+                                          failure_deliver='whatsapp:' + caller.chat_id,
+                                          job_name=job_name)
+            if job_id:
+                store.set_setting(f'john_briefing_job_id:{sender_digits}', job_id)
+        else:
+            if old_job_id and dispatch_native:
+                try:
+                    dispatch_native('cronjob_manage', {'action': 'pause', 'job_id': old_job_id,
+                                                       'reason': 'Matches owner default briefing schedule'})
+                except Exception:
+                    pass
+
+        return {
+            'configured': True,
+            'chat_id': caller.chat_id,
+            'time_wib': f'{hour:02d}:{minute:02d}',
+            'schedule': schedule,
+            'timezone': 'Asia/Jakarta',
+            'job_id': job_id or old_job_id or None,
+            'saved': True,
+            'active': True,
+        }
 
 
 def _install_digest_script(home, database, owner_aliases):
@@ -276,7 +341,48 @@ def _install_digest_script(home, database, owner_aliases):
     return filename
 
 
-def _action_pause(store, dispatch_native):
+def _install_contact_digest_script(home, database, phone):
+    plugins_dir = Path(home) / 'plugins'
+    scripts_dir = Path(home) / 'scripts'
+    scripts_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    filename = f'john-briefing-digest-{phone}.py'
+    path = scripts_dir / filename
+
+    payload = (
+        'import json, sys\n'
+        'from pathlib import Path\n'
+        f'sys.path.insert(0, {str(plugins_dir)!r})\n'
+        'from john.briefing import _digest_contact_main\n'
+        f'_digest_contact_main({str(database)!r}, {str(phone)!r})\n'
+    )
+    tmp = path.with_suffix('.new')
+    tmp.write_text(payload, encoding='utf-8')
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    return filename
+
+
+def _action_pause(store, caller_or_dispatch, dispatch_native=None):
+    if dispatch_native is None:
+        caller = None
+        dispatch_native = caller_or_dispatch
+    else:
+        caller = caller_or_dispatch
+
+    if caller and not caller.owner:
+        sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+        store.set_setting(f'john_briefing_paused:{sender_digits}', '1')
+        job_id = store.get_setting(f'john_briefing_job_id:{sender_digits}', '')
+        if job_id and dispatch_native:
+            try:
+                dispatch_native('cronjob_manage',
+                                {'action': 'pause', 'job_id': job_id,
+                                 'reason': 'User paused daily briefing'})
+            except Exception:
+                pass
+        return {'paused': True, 'chat_id': caller.chat_id}
+
     job_id = store.get_setting(_KEY_BRIEFING_JOB, '')
     if not job_id:
         return {'paused': False, 'reason': 'Tidak ada job briefing aktif.'}
@@ -292,7 +398,7 @@ def _action_pause(store, dispatch_native):
         return {'paused': False, 'error': _ERR_CRON_FAIL}
 
 
-def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native, *, failure_deliver=None):
+def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native, *, failure_deliver=None, job_name=_JOB_NAME):
     """Create or update the daily briefing cron job. Returns job_id or ''.
 
     deliver is always 'local' — the script sends its own two bubbles.
@@ -310,16 +416,16 @@ def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native, *, 
 
         # Pause any stale briefing jobs (different id from current)
         for job in jobs:
-            if job.get('name') == _JOB_NAME and job.get('id') != old_job_id:
+            if job.get('name') == job_name and job.get('id') != old_job_id:
                 if job.get('enabled', True):
                     dispatch_native('cronjob_manage',
                                    {'action': 'pause', 'job_id': job['id'],
-                                    'reason': 'Replaced by reconfigured john_briefing'})
+                                    'reason': f'Replaced by reconfigured {job_name}'})
 
-        existing = next((j for j in jobs if j.get('name') == _JOB_NAME
+        existing = next((j for j in jobs if j.get('name') == job_name
                          and j.get('id') == old_job_id), None)
         if existing is None:
-            existing = next((j for j in jobs if j.get('name') == _JOB_NAME), None)
+            existing = next((j for j in jobs if j.get('name') == job_name), None)
 
         if existing:
             jid = existing['id']
@@ -345,7 +451,7 @@ def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native, *, 
         # Create new job with deliver=local
         raw4 = dispatch_native('cronjob_manage', {
             'action': 'create',
-            'name': _JOB_NAME,
+            'name': job_name,
             'schedule': schedule,
             'no_agent': True,
             'script': script_name,
@@ -354,7 +460,8 @@ def _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native, *, 
         })
         r4 = json.loads(raw4) if isinstance(raw4, str) else raw4
         if isinstance(r4, dict) and r4.get('success'):
-            return r4['job_id']
+            job_obj = r4.get('job') or {}
+            return job_obj.get('id') or job_obj.get('job_id') or r4.get('job_id') or ''
     except Exception:
         pass
     return ''
@@ -667,6 +774,13 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
 
             # Both delivered today already
             if claim.get('todo_sent') and claim.get('event_sent'):
+                try:
+                    from agent.secret_scope import get_secret
+                    curr_ids = get_secret('JOHN_OWNER_IDS', '') or ''
+                    curr_aliases = _owner_aliases(curr_ids) if curr_ids else set()
+                except Exception:
+                    curr_aliases = set()
+                _deliver_to_whitelisted_contacts(store, today, curr_aliases)
                 return finish('already_sent')
 
             # Check for unknown prior outcomes — do NOT replay
@@ -747,12 +861,165 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
                     claim.pop('event_claiming', None)
                     store.set_setting(claim_key, json.dumps(claim))
                     store.set_setting(_KEY_BRIEFING_LAST, today)
-                    return finish('sent')
+                    res = finish('sent')
+                    _deliver_to_whitelisted_contacts(store, today, current_aliases)
+                    return res
                 # Preserve both the first receipt and uncertain second-send claim.
                 return finish('failed', 'SEND_NOT_CONFIRMED', 'event')
     finally:
         store.close()
     # Always return empty stdout (cron deliver=local; no third bubble)
+
+
+def _deliver_contact(store, phone, today):
+    """Deliver daily briefing to a single whitelisted contact."""
+    claim_key = f'john_briefing_claim:{today}:{phone}'
+    claim = json.loads(store.get_setting(claim_key, '{}'))
+    if claim.get('todo_sent') and claim.get('event_sent'):
+        return {'status': 'already_sent'}
+    if claim.get('todo_claiming') and not claim.get('todo_sent'):
+        return {'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN', 'part': 'todo'}
+    if claim.get('event_claiming') and not claim.get('event_sent'):
+        return {'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN', 'part': 'event'}
+
+    from john.identity import Caller
+
+    # Build caller
+    try:
+        lid_row = store.db.execute("SELECT lid FROM lid_mappings WHERE phone=?", (phone,)).fetchone()
+        lid = str(lid_row[0]) if lid_row and lid_row[0] else None
+    except Exception:
+        lid = None
+
+    dest_chat_id = f'{lid}@lid' if lid else f'{phone}@s.whatsapp.net'
+    aliases = [phone, f'{phone}@s.whatsapp.net', f'{phone}@c.us']
+    if lid:
+        aliases.append(f'{lid}@lid')
+    contact_caller = Caller(dest_chat_id, tuple(sorted(set(aliases))), False)
+
+    # Active items query
+    try:
+        contact_todos = store.tasks(contact_caller, include_done=False)
+        contact_events = agenda_rows(store, contact_caller, category='event', include_completed=False)
+        now_ts = now_ms()
+        contact_future_events = [
+            r for r in contact_events
+            if r.get('task_type') != 'scheduled_action'
+            and (r.get('recurrence') or (r.get('event_at') or 0) >= now_ts)
+        ]
+    except Exception:
+        return {'status': 'failed', 'error': 'STORE_QUERY_FAILED'}
+
+    # Anti-spam: Skip if no active items!
+    if not contact_todos and not contact_future_events:
+        return {'status': 'skipped', 'reason': 'no_active_items'}
+
+    try:
+        todo_bubble, event_bubble = render_digest(store, contact_caller)
+    except Exception:
+        return {'status': 'failed', 'error': 'RENDER_ERROR'}
+
+    def _do_send(msg):
+        try:
+            from tools.send_message_tool import send_message_tool
+            res_str = send_message_tool({
+                'action': 'send',
+                'target': 'whatsapp:' + dest_chat_id,
+                'message': msg,
+            })
+            res = json.loads(res_str) if isinstance(res_str, str) else res_str
+            if res.get('skipped'):
+                return False
+            return bool(res.get('success'))
+        except Exception:
+            return False
+
+    if not claim.get('todo_sent'):
+        claim['todo_claiming'] = True
+        store.set_setting(claim_key, json.dumps(claim))
+        if _do_send(todo_bubble):
+            claim['todo_sent'] = True
+            claim.pop('todo_claiming', None)
+            store.set_setting(claim_key, json.dumps(claim))
+        else:
+            return {'status': 'failed', 'error': 'SEND_NOT_CONFIRMED', 'part': 'todo'}
+
+    if claim.get('todo_sent') and not claim.get('event_sent'):
+        claim['event_claiming'] = True
+        store.set_setting(claim_key, json.dumps(claim))
+        if _do_send(event_bubble):
+            claim['event_sent'] = True
+            claim.pop('event_claiming', None)
+            store.set_setting(claim_key, json.dumps(claim))
+            return {'status': 'sent'}
+        return {'status': 'failed', 'error': 'SEND_NOT_CONFIRMED', 'part': 'event'}
+
+    return {'status': 'sent'}
+
+
+def _deliver_to_whitelisted_contacts(store, today, owner_aliases):
+    try:
+        contact_rows = store.db.execute("SELECT id, name, phone, role FROM contacts ORDER BY id").fetchall()
+    except Exception:
+        return
+    owner_time = store.get_setting(_KEY_BRIEFING_TIME, _DEFAULT_TIME)
+    for c in contact_rows:
+        try:
+            raw_phone = str(c['phone'] if isinstance(c, dict) else c[2] or '')
+            phone = re.sub(r'\D', '', raw_phone)
+            if not phone or phone in owner_aliases:
+                continue
+
+            # If contact customized time to something different, skip (handled by their own cron)
+            contact_time = store.get_setting(f'john_briefing_time:{phone}', '')
+            if contact_time and contact_time != owner_time:
+                continue
+
+            if store.get_setting(f'john_briefing_paused:{phone}') == '1':
+                continue
+
+            _deliver_contact(store, phone, today)
+        except Exception:
+            continue
+
+
+def _run_digest_delivery_for_contact(database, phone):
+    try:
+        from john.store import Store
+        from john.locks import exclusive_lock
+    except Exception:
+        return {'status': 'failed', 'error': 'BRIEFING_INIT_FAILED'}
+
+    try:
+        store = Store(database)
+    except Exception:
+        return {'status': 'failed', 'error': 'STORE_ERROR'}
+
+    try:
+        db_path = Path(database)
+        lock_path = db_path.with_suffix('.briefing.lock')
+        with exclusive_lock(lock_path):
+            today = datetime.now(WIB).strftime('%Y-%m-%d')
+            if store.get_setting(f'john_briefing_paused:{phone}') == '1':
+                return {'status': 'paused'}
+            if not store.is_whitelisted_phone(phone):
+                return {'status': 'failed', 'error': 'NOT_WHITELISTED'}
+            return _deliver_contact(store, phone, today)
+    finally:
+        store.close()
+
+
+def _digest_contact_main(database, phone):
+    try:
+        from john.shared_delivery import install
+        install()
+        result = _run_digest_delivery_for_contact(database, phone)
+    except Exception:
+        raise RuntimeError('BRIEFING_RUN_FAILED') from None
+    if not isinstance(result, dict) or result.get('status') not in {'sent', 'already_sent', 'skipped', 'paused'}:
+        code = result.get('error', 'BRIEFING_RUN_FAILED') if isinstance(result, dict) else 'BRIEFING_RUN_FAILED'
+        raise RuntimeError(code) from None
+    return result
 
 
 def _digest_main(database, original_owner_aliases_tuple):

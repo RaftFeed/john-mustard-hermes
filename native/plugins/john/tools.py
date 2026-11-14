@@ -33,7 +33,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
-        if name in {'john_contacts', 'john_vault', 'john_briefing'}:
+        if name in {'john_contacts', 'john_vault'}:
             caller.require_owner()
         # john_briefing manages its own store; return early before the shared store block.
         if name == 'john_briefing':

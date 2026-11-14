@@ -914,5 +914,84 @@ class DigestDeliveryContractTests(BriefingTestBase):
         self.assertEqual(created[0].get('failure_deliver'), 'whatsapp:' + self.caller.chat_id)
 
 
+class MultiUserBriefingTests(DigestDeliveryContractTests):
+    def setUp(self):
+        super().setUp()
+        self.store.save_contact(self.caller, 'Karimah', '6289514718700', role='Pacar')
+
+    def test_whitelisted_dm_user_can_configure_briefing_time(self):
+        from john.tools import execute
+        config = {'JOHN_DB_PATH': str(self.path), 'JOHN_OWNER_IDS': '15551230001,90001@lid'}
+        session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '6289514718700@s.whatsapp.net',
+            'HERMES_SESSION_USER_ID': '6289514718700@s.whatsapp.net',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+        }
+        res = json.loads(execute('john_briefing', {'action': 'configure', 'time': '08:00'},
+                                 read_session=session.get, read_config=config.get,
+                                 dispatch_native=self.dispatch))
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['result']['time_wib'], '08:00')
+        self.assertEqual(self.store.get_setting('john_briefing_time:6289514718700'), '08:00')
+
+    def test_whitelisted_dm_user_cannot_reconcile_reminders(self):
+        from john.tools import execute
+        config = {'JOHN_DB_PATH': str(self.path), 'JOHN_OWNER_IDS': '15551230001,90001@lid'}
+        session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '6289514718700@s.whatsapp.net',
+            'HERMES_SESSION_USER_ID': '6289514718700@s.whatsapp.net',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+        }
+        res = json.loads(execute('john_briefing', {'action': 'reconcile_reminders'},
+                                 read_session=session.get, read_config=config.get,
+                                 dispatch_native=self.dispatch))
+        self.assertFalse(res['ok'])
+        self.assertEqual(res['error_type'], 'PermissionError')
+
+    def test_non_whitelisted_dm_user_rejected(self):
+        from john.tools import execute
+        config = {'JOHN_DB_PATH': str(self.path), 'JOHN_OWNER_IDS': '15551230001,90001@lid'}
+        session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '6281111111111@s.whatsapp.net',
+            'HERMES_SESSION_USER_ID': '6281111111111@s.whatsapp.net',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+        }
+        res = json.loads(execute('john_briefing', {'action': 'status'},
+                                 read_session=session.get, read_config=config.get,
+                                 dispatch_native=self.dispatch))
+        self.assertFalse(res['ok'])
+        self.assertEqual(res['error_type'], 'PermissionError')
+
+    def test_contact_without_active_items_is_skipped(self):
+        from john.briefing import _deliver_contact
+        from datetime import datetime, timezone, timedelta
+        today = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+        res = _deliver_contact(self.store, '6289514718700', today)
+        self.assertEqual(res['status'], 'skipped')
+        self.assertEqual(res['reason'], 'no_active_items')
+
+    def test_contact_with_active_items_receives_digest(self):
+        from john.briefing import _deliver_contact
+        from john.identity import Caller
+        from datetime import datetime, timezone, timedelta
+        today = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+        contact_caller = Caller('6289514718700@s.whatsapp.net', ('6289514718700', '6289514718700@s.whatsapp.net'), False)
+        self.store.add_task(contact_caller, 'Tugas Kuliah')
+
+        log = self._mock_smt(lambda args: {'success': True})
+        res = _deliver_contact(self.store, '6289514718700', today)
+        self.assertEqual(res['status'], 'sent')
+        self.assertEqual(len(log), 2)
+        self.assertIn('whatsapp:6289514718700@s.whatsapp.net', log[0].get('target'))
+
+        log.clear()
+        res2 = _deliver_contact(self.store, '6289514718700', today)
+        self.assertEqual(res2['status'], 'already_sent')
+        self.assertEqual(len(log), 0)
+
+
 if __name__ == '__main__':
     unittest.main()
