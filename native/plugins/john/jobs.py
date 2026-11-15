@@ -1,7 +1,7 @@
 """Business job reconciliation using native cron; no timer, transport or agent loop."""
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -32,8 +32,19 @@ def emit_record(database, entity, ident, stage, aliases, *, now=None, expected_d
                 return ''
             if stage == 'due' and now < row['deadline']:
                 return ''
-            label = 'Deadline mendekat' if stage == 'early' else 'Sudah jatuh tempo'
-            return f"{label}: tugas #{ident} — {plain(row['task'])}"
+            title = plain(row['task']) or 'Tanpa judul'
+            description = plain(row['description']) if 'description' in row.keys() else ''
+            local = datetime.fromtimestamp(row['deadline'] / 1000, timezone.utc).astimezone(
+                timezone(timedelta(hours=7)))
+            weekdays = ('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu')
+            when = f'{weekdays[local.weekday()]}, {local.day:02d}-{local.month:02d}-{local.year} • {local:%H.%M} WIB'
+            lines = ['⏰ _Waktunya To-Do!_', '🔔 _To-Do_', f'*{title}*']
+            if stage == 'due':
+                lines.append('🔴 *TERLEWAT*')
+            lines.append(('├── ' if description else '└── ') + when)
+            if description:
+                lines.append('└── ' + description[:90])
+            return '\n'.join(lines)
         if row['status'] == 'completed' or now < row['remind_at']:
             return ''
         return f"Pengingat #{ident}: {plain(row['message'])}"

@@ -107,6 +107,22 @@ class JobsTests(unittest.TestCase):
         self.assertIn('Current task', result)
         self.assertEqual(emit_record(self.path, 'todo', task['id'], 'due', ('12345@g.us',), now=self.now + 2000), '')
 
+    def test_todo_deadline_alerts_use_todo_heading_for_early_and_due_stages(self):
+        task = self.store.add_task(self.caller, 'Submit report', deadline=self.now + 3600000, description='Upload the final PDF')
+        early = emit_record(self.path, 'todo', task['id'], 'early', self.caller.aliases, now=self.now)
+        due = emit_record(self.path, 'todo', task['id'], 'due', self.caller.aliases, now=self.now + 3600000)
+        for output in (early, due):
+            self.assertIn('_To-Do_', output)
+            self.assertIn('*Submit report*', output)
+            self.assertIn('Upload the final PDF', output)
+            self.assertIn('└──', output)
+            self.assertNotIn('Deadline mendekat', output)
+            self.assertNotIn('Sudah jatuh tempo', output)
+        self.assertIn("Waktunya", early)
+        self.assertIn("Waktunya", due)
+        self.assertNotIn("TERLEWAT", early)
+        self.assertIn("*TERLEWAT*", due)
+
     def test_cron_failure_is_reported_without_undoing_saved_task(self):
         task = self.store.add_task(self.caller, 'Saved task', deadline=self.now + 7200000)
         scheduler = TaskCron(self.store, self.root, lambda *args: json.dumps({'success': False, 'error': 'fixture'}),
