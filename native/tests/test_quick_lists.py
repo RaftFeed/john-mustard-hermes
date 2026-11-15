@@ -6,7 +6,7 @@ from unittest.mock import patch
 import test_plugin_tools as fixtures
 from john.quick_lists import quick_lists, quoted_list_context, requested_lists
 from john.quick_lists import card, WIB
-from datetime import datetime
+from datetime import datetime, timedelta
 from gateway.config import Platform
 from gateway.platforms.event import MessageEvent
 from gateway.session import SessionSource
@@ -55,6 +55,12 @@ class QuickListTests(unittest.TestCase):
         self.assertEqual(len(text.splitlines()[-1].removeprefix('└── ')), 90)
         self.assertIn('└── Tanpa deadline', card({'task': 'Kosong'}, 'tasks', 1, now))
         self.assertNotIn('├──', card({'task': 'Kosong'}, 'tasks', 1, now))
+        overdue = card({'task': 'Lewat', 'deadline': int((now - timedelta(minutes=1)).timestamp() * 1000), 'done': 0}, 'tasks', 1, now)
+        self.assertIn('TERLEWAT', overdue)
+        upcoming = card({'task': 'Belum lewat', 'deadline': int((now + timedelta(minutes=1)).timestamp() * 1000), 'done': 0}, 'tasks', 1, now)
+        self.assertNotIn('TERLEWAT', upcoming)
+        completed = card({'task': 'Selesai', 'deadline': int((now - timedelta(minutes=1)).timestamp() * 1000), 'done': 1}, 'tasks', 1, now)
+        self.assertNotIn('TERLEWAT', completed)
         self.assertIn('_[To-Do List]_', self.query('todo')['reply'])
         self.assertNotIn('Hari ini', text)
 
