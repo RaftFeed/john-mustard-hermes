@@ -85,7 +85,7 @@ class JobsTests(unittest.TestCase):
                          now=event_at - 3600000 + 1000)
         due = emit_agenda(str(self.path), row['id'], self.caller.aliases, revision(row), 'due',
                           now=event_at + 1000)
-        self.assertTrue(h1.startswith('⏰ H-1 Jam _Waktunya jadwal kegiatan!_'), h1)
+        self.assertTrue(h1.startswith('⏰ H-1 Jam kegiatan!'), h1)
         self.assertTrue(due.startswith('⏰ _Waktunya jadwal kegiatan!_'), due)
         self.assertNotIn('H-1', due)
 
@@ -96,7 +96,7 @@ class JobsTests(unittest.TestCase):
                                       task_type='acara', event_at=event_at)
         early = emit_agenda(str(self.path), row['id'], self.caller.aliases, revision(row), 'early',
                             now=event_at - 3600000 + 1000)
-        self.assertTrue(early.startswith('⏰ H-1 Jam _Waktunya jadwal kegiatan!_'), early)
+        self.assertTrue(early.startswith('⏰ H-1 Jam kegiatan!'), early)
         other = self.store.add_reminder(self.caller, 'Rapat lain', event_at - 7200000,
                                         task_type='acara', event_at=event_at)
         custom = emit_agenda(str(self.path), other['id'], self.caller.aliases, revision(other), 'early',
