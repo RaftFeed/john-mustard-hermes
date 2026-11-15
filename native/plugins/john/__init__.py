@@ -9,11 +9,13 @@ def register(ctx):
     from .tools import register_tools
     from .inbound import pre_gateway_dispatch
     from .speech import FishVoice
+    from .stt import JohnWhisper
     from .attachments import register as register_attachments
     register_tools(ctx)
     from .workflow_tool import register as register_workflow
     register_workflow(ctx)
     ctx.register_tts_provider(FishVoice())
+    ctx.register_transcription_provider(JohnWhisper())
     register_attachments(ctx)
     ctx.register_hook('pre_gateway_dispatch', pre_gateway_dispatch)
     from .quick_lists import quick_lists
