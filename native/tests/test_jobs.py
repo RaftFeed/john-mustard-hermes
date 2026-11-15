@@ -89,6 +89,21 @@ class JobsTests(unittest.TestCase):
         self.assertTrue(due.startswith('⏰ _Waktunya jadwal kegiatan!_'), due)
         self.assertNotIn('H-1', due)
 
+    def test_early_stage_at_exact_h1_hour_keeps_h1_header(self):
+        from john.agenda import emit_agenda, revision
+        event_at = self.now + 7200000
+        row = self.store.add_reminder(self.caller, 'Rapat fixture', event_at - 3600000,
+                                      task_type='acara', event_at=event_at)
+        early = emit_agenda(str(self.path), row['id'], self.caller.aliases, revision(row), 'early',
+                            now=event_at - 3600000 + 1000)
+        self.assertTrue(early.startswith('⏰ H-1 Jam _Waktunya jadwal kegiatan!_'), early)
+        other = self.store.add_reminder(self.caller, 'Rapat lain', event_at - 7200000,
+                                        task_type='acara', event_at=event_at)
+        custom = emit_agenda(str(self.path), other['id'], self.caller.aliases, revision(other), 'early',
+                             now=event_at - 7200000 + 1000)
+        self.assertTrue(custom.startswith('⏰ _Waktunya jadwal kegiatan!_'), custom)
+        self.assertNotIn('H-1', custom)
+
     def test_reminder_text_cannot_attach_local_files(self):
         from john.agenda import emit_agenda, revision
         from gateway.platforms.base import BasePlatformAdapter

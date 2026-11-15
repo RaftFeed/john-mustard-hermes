@@ -156,7 +156,9 @@ def emit_agenda(database, ident, aliases, expected_revision, stage, *, now=None)
     if (row['chat_id'] not in aliases or row['status'] != 'pending' or row['deleted_at'] is not None
             or revision(row) != expected_revision or stage not in {'early', 'h1', 'due'}):
         return ''
-    is_h1 = stage == 'h1'
+    is_h1 = stage == 'h1' or (
+        stage == 'early' and bool(row['event_at'])
+        and row['remind_at'] == row['event_at'] - 3600000)
     is_early = stage in {'early', 'h1'}
     if is_h1:
         when = row['event_at'] - 3600000 if row['event_at'] else row['remind_at']
