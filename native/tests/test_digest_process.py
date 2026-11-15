@@ -23,7 +23,7 @@ class DigestProcessTests(BriefingTestBase):
             'profile_routes': [{'platform': 'whatsapp', 'profile': 'owner', 'chat_id': chat}]}))
         (owner / 'config.yaml').write_text(json.dumps({
             'platforms': {'whatsapp': {'enabled': False}}}))
-        (owner / '.env').write_text('JOHN_OWNER_IDS=15551230001\n')
+        (owner / '.env').write_text(f'JOHN_OWNER_IDS=15551230001\nJOHN_DB_PATH={self.path}\n')
         generated = _install_digest_script(owner, str(self.path), (chat,))
         observations = self.root / 'observations.jsonl'
         wrapper = self.root / 'run-fixture.py'
