@@ -89,13 +89,13 @@ def card(row, kind, index, now):
             label += ' • ' + relative
     else:
         emoji, label = '🟠', 'Tanpa deadline'
-    lines = [f'{emoji} _{index}. {title}_']
+    overdue = kind == 'tasks' and when and not row.get('done') and when < int(now.timestamp() * 1000)
+    marker = ' 🔴 TERLEWAT' if overdue else ''
+    lines = [f'{emoji} _{index}.{marker} {title}_']
     if not details:
         details = plain(row.get('description'))
     if len(details) > 90:
         details = details[:89] + '…'
-    if kind == 'tasks' and when and not row.get('done') and when < int(now.timestamp() * 1000):
-        label += ' • 🔴 TERLEWAT'
     branches = [label]
     if details:
         branches.append(details)
