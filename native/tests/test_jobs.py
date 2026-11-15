@@ -76,6 +76,19 @@ class JobsTests(unittest.TestCase):
             job['state'] = 'exhausted'
         self.assertFalse(self.scheduler.sync_task(self.caller, task)['enabled'])
 
+    def test_h1_reminder_header_differs_from_day_of(self):
+        from john.agenda import emit_agenda, revision
+        event_at = self.now + 3600000 + 60000
+        row = self.store.add_reminder(self.caller, 'Rapat fixture', event_at - 3600000,
+                                      task_type='acara', event_at=event_at)
+        h1 = emit_agenda(str(self.path), row['id'], self.caller.aliases, revision(row), 'h1',
+                         now=event_at - 3600000 + 1000)
+        due = emit_agenda(str(self.path), row['id'], self.caller.aliases, revision(row), 'due',
+                          now=event_at + 1000)
+        self.assertTrue(h1.startswith('⏰ H-1 Jam _Waktunya jadwal kegiatan!_'), h1)
+        self.assertTrue(due.startswith('⏰ _Waktunya jadwal kegiatan!_'), due)
+        self.assertNotIn('H-1', due)
+
     def test_reminder_text_cannot_attach_local_files(self):
         from john.agenda import emit_agenda, revision
         from gateway.platforms.base import BasePlatformAdapter

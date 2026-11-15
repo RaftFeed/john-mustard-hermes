@@ -208,7 +208,8 @@ def emit_agenda(database, ident, aliases, expected_revision, stage, *, now=None)
         branches.append('Acara segera dimulai')
     branches.extend(links)
 
-    lines = ['⏰ _Waktunya jadwal kegiatan!_', f'🔔 *{clean_title}*']
+    header = '⏰ H-1 Jam _Waktunya jadwal kegiatan!_' if is_h1 else '⏰ _Waktunya jadwal kegiatan!_'
+    lines = [header, f'🔔 *{clean_title}*']
     for i, b in enumerate(branches):
         prefix = '└── ' if i == len(branches) - 1 else '├── '
         lines.append(prefix + b)
