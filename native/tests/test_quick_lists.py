@@ -212,6 +212,7 @@ class QuickListTests(unittest.TestCase):
         hooks = []
         ctx = SimpleNamespace(register_tool=lambda **kw: None,
                               register_tts_provider=lambda provider: None,
+                              register_transcription_provider=lambda provider: None,
                               register_hook=lambda name, callback: hooks.append((name, callback)))
         john.register(ctx)
         self.assertIn(('post_gateway_admission', quick_lists), hooks)
