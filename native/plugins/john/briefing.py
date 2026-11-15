@@ -312,6 +312,15 @@ def _action_configure(store, caller, time_str, read_config, dispatch_native):
         }
 
 
+def _resolve_digest_database(database):
+    """Use this cron job profile’s current DB, not a stale snapshot path."""
+    from agent.secret_scope import get_secret
+    configured = (get_secret("JOHN_DB_PATH", "") or "").strip()
+    if configured and Path(configured).is_file():
+        return configured
+    return database
+
+
 def _install_digest_script(home, database, owner_aliases):
     """Write the managed daily digest script into the profile scripts directory.
 
@@ -746,6 +755,8 @@ def _run_digest_delivery(database, original_owner_aliases_tuple):
     - Returns structured status; _digest_main exits nonzero for failures/blocks.
     - stdout is empty; cron deliver=local means no auto-delivery bubble.
     """
+    database = _resolve_digest_database(database)
+
     try:
         from john.store import Store
         from john.identity import owner_aliases as _owner_aliases, Caller
@@ -984,6 +995,8 @@ def _deliver_to_whitelisted_contacts(store, today, owner_aliases):
 
 
 def _run_digest_delivery_for_contact(database, phone):
+    database = _resolve_digest_database(database)
+
     try:
         from john.store import Store
         from john.locks import exclusive_lock

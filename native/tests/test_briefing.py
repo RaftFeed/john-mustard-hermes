@@ -27,7 +27,7 @@ from john.briefing import (
     _KEY_BRIEFING_CHAT, _KEY_BRIEFING_TIME, _KEY_BRIEFING_JOB,
     _KEY_BRIEFING_LAST,
     _parse_time, render_digest, _card_boundary_truncate,
-    _run_digest_delivery, _upsert_briefing_job,
+    _run_digest_delivery, _upsert_briefing_job, _resolve_digest_database,
     _WA_MAX_CHARS, _ERR_CRON_FAIL, _ERR_STORE_FAIL,
 )
 from john.identity import Caller
@@ -47,6 +47,10 @@ class BriefingTestBase(unittest.TestCase):
         cls.addClassCleanup(legacy.LegacyStoreTests.doClassCleanups)
 
     def setUp(self):
+        from unittest.mock import patch
+        resolver_patch = patch("john.briefing._resolve_digest_database", side_effect=lambda path: path)
+        resolver_patch.start()
+        self.addCleanup(resolver_patch.stop)
         self.home = tempfile.TemporaryDirectory(prefix='john-briefing-')
         self.addCleanup(self.home.cleanup)
         self.root = Path(self.home.name)
@@ -88,6 +92,21 @@ class BriefingTestBase(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # _parse_time
 # ---------------------------------------------------------------------------
+
+class ResolveDigestDatabaseTests(unittest.TestCase):
+    def test_prefers_existing_current_profile_database(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            current = Path(tmp) / "current.db"
+            current.touch()
+            with patch("agent.secret_scope.get_secret", return_value=str(current)):
+                self.assertEqual(_resolve_digest_database("/missing/snapshot.db"), str(current))
+
+    def test_falls_back_to_captured_database_when_current_unavailable(self):
+        from unittest.mock import patch
+        with patch("agent.secret_scope.get_secret", return_value="/missing/current.db"):
+            self.assertEqual(_resolve_digest_database("/captured/test.db"), "/captured/test.db")
+
 
 class ParseTimeTests(unittest.TestCase):
     def test_valid_times(self):
