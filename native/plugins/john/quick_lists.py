@@ -90,8 +90,9 @@ def card(row, kind, index, now):
     else:
         emoji, label = '🟠', 'Tanpa deadline'
     overdue = kind == 'tasks' and when and not row.get('done') and when < int(now.timestamp() * 1000)
-    marker = ' 🔴 TERLEWAT' if overdue else ''
-    lines = [f'{emoji} _{index}.{marker} {title}_']
+    badge = '[TERLEWAT] ' if overdue else ''
+    heading_emoji = '⚠️' if overdue else emoji
+    lines = [f'{heading_emoji} _{index}. {badge}{title}_']
     if not details:
         details = plain(row.get('description'))
     if len(details) > 90:
