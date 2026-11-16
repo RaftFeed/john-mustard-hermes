@@ -254,6 +254,10 @@ exact yang melewati LLM/skill. Header dan N. Judul miring, tanggal Indonesia
 teks maksimal 90 karakter (bukan jaminan satu baris layar). Tautan http(s) pada
 judul acara dipisah sebagai Link Meet/Link Zoom/Link; metadata kosong dihilangkan,
 cabang terakhir selalu └──. Edit skill saja tidak mengubah renderer deterministik.
+Deskripsi acara tidak boleh mengulang jam yang sudah tampil di baris waktu (misal
+`Komlong, 18.00–21.00 WIB`): simpan hanya lokasi dan catatan esensial, jam cukup
+sekali di baris jadwal. Saat owner mengoreksi panjang judul, pindahkan rincian ke
+kurung di akhir pesan agar renderer memisahkannya jadi cabang deskripsi.
 
 
 ## Spreadsheet logbook dan keuangan
