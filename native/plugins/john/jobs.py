@@ -38,7 +38,8 @@ def emit_record(database, entity, ident, stage, aliases, *, now=None, expected_d
                 timezone(timedelta(hours=7)))
             weekdays = ('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu')
             when = f'{weekdays[local.weekday()]}, {local.day:02d}-{local.month:02d}-{local.year} • {local:%H.%M} WIB'
-            lines = ['⏰ _Waktunya To-Do!_', '🔔 _To-Do_', f'*{title}*']
+            label = '[⚠️DEADLINE⚠️]' if stage == 'due' else '[H-1 DEADLINE]'
+            lines = [f'🔔 _{label}_', f'*{title}*']
             if stage == 'due':
                 lines.append('🔴 *TERLEWAT*')
             lines.append(('├── ' if description else '└── ') + when)
