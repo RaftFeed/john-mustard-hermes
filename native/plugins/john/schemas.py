@@ -17,7 +17,11 @@ TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {
 SCHEMAS = [
     schema('john_tasks', 'Persistent personal tasks with deadlines, distinct from the native session todo_list planner. '
            'Use actual record IDs returned by list/add. Caller scope is resolved by Hermes, never from arguments. '
-           'Successful list returns display: show it without reformatting; result retains original rows/IDs.',
+           'Successful list returns display: show it without reformatting; result retains original rows/IDs. '
+           'DESCRIPTION POLICY: description is one short phrase (ideally <=60 chars) with essential context only '
+           '(course, topic, location, link). Never repeat the task title, never prefix an assignee name '
+           '(assignee has its own field), never repeat the deadline text; leave description empty when there is '
+           'no essential context instead of writing a summary.',
            ['list', 'add', 'update', 'delete', 'restore', 'reconcile'],
            {'id': ID, **{key: value for key, value in TASK_FIELDS.items() if key != 'done'},
             'target_date': {'type': 'string', 'description': 'Exact WIB date YYYY-MM-DD; list only.'},
