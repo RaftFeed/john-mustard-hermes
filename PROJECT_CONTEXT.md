@@ -1575,3 +1575,41 @@ unchanged across deployment; installed owner self-update instructions match the
 new release. Cron remains enabled at 07:00 WIB, next 18 November, last_status ok
 and no last_error. No outbound probe or claim reset was performed. npm test passed
 for this implementation; the final documentation checkpoint changes no behavior.
+
+## Owner self-repair execution repair — 2026-11-17 WIB
+
+Owner requested fixes to Hermes/John coding execution after the briefing repair
+loop. Evidence: owner config allowed 20 tool iterations; default eight remains.
+SOUL still mandated delegation for cross-module diagnosis despite owner no-subagent
+preference. Earlier worker failed after five extra provider recovery cycles.
+Terminal get_secret reads lacked the active task-local scope, and skill_manage
+repeatedly failed patching a release-backed managed skill.
+
+Owner managed settings now use 96 steps, disable delegation toolset and set
+agent.auto_recovery_cycles=0 (ordinary retries/fallback remain). Native pinned
+resolver test confirms effective 96; existing disabled toolsets are merged,
+models and other settings preserved. Provisioning/deployment share these settings
+and exact-byte rollback; operational drift recognizes owner execution policy.
+Default/group configuration is unchanged. Pinned Hermes source is not modified.
+
+New owner-DM-only john_runtime inspect bypasses shared Store mutation and reads
+current profile config, source/checkout revisions, and literal AST digest bindings.
+It opens the configured business DB read-only, never executes generated scripts,
+accepts no paths/identity overrides, and reports secret presence/authorization
+booleans rather than values. Source revision vs checkout HEAD is explicitly not
+remote freshness or delivery proof. Denial tests cover non-owner/group/cron/forged
+paths; fixture overwrite regression proves mismatched captured owner/DB detected
+without creating a DB or delivery claims.
+
+SOUL/self-update guidance now uses direct evidence, native coding planner,
+reproduction, scoped tests/review and checkpoint-based continuation; a new turn
+is not permanently blocked by a prior turn limit. Managed linked skill edits go
+through versioned worktree source, not repeated skill_manage calls. Authorization,
+unknown-effect reconciliation and official detached deployment remain mandatory.
+
+npm test and 330 native tests passed with isolated runtime. Initial new-config
+check caught an integer passed to native setter (expects strings); corrected
+serialization and repeated full native suite passed. Inline security/caller review
+and diff whitespace checks passed. Activation pending this checkpoint. These
+changes improve execution conditions; they do not prove model reasoning parity
+with another coding agent or actual incoming WhatsApp coding acceptance.

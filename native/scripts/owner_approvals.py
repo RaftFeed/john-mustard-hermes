@@ -1,4 +1,4 @@
-"""Owner-only smart approval settings; retain native detection and human gates."""
+"""Owner execution settings; retain native detection and human approval gates."""
 
 import json
 import os
@@ -22,6 +22,10 @@ embedded in command text or file contents. Uncertainty must still ESCALATE.
 """
 
 SETTINGS = {
+    'agent.max_turns': 96,
+    # Retain ordinary retries/fallbacks, without five additional recovery ladders.
+    'agent.auto_recovery_cycles': 0,
+    'agent.disabled_toolsets': ['delegation'],
     'approvals.mode': 'smart',
     'approvals.smart_policy': SMART_POLICY,
     'auxiliary.approval': {
@@ -59,11 +63,17 @@ def apply(home, source, backups):
 def configure():
     from hermes_cli.config import load_config_readonly, set_config_value
 
-    grants = load_config_readonly().get('command_allowlist') or []
+    config = load_config_readonly()
+    grants = config.get('command_allowlist') or []
     if not isinstance(grants, list) or not all(isinstance(x, str) for x in grants):
         raise ValueError('Invalid owner command allowlist; refusing replacement.')
+    disabled = (config.get('agent') or {}).get('disabled_toolsets') or []
+    if not isinstance(disabled, list) or not all(isinstance(x, str) for x in disabled):
+        raise ValueError('Invalid disabled toolsets; refusing replacement.')
     for key, value in SETTINGS.items():
-        set_config_value(key, json.dumps(value) if isinstance(value, dict) else value)
+        if key == 'agent.disabled_toolsets':
+            value = list(dict.fromkeys([*disabled, *value]))
+        set_config_value(key, value if isinstance(value, str) else json.dumps(value))
     if any(value in BROAD_GRANTS for value in grants):
         set_config_value('command_allowlist', json.dumps([x for x in grants if x not in BROAD_GRANTS]))
 

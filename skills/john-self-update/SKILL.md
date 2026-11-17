@@ -17,11 +17,36 @@ Read the current implementation and callers before editing. Use native terminal,
 file, planning and skill tools; OpenCode is optional, never a prerequisite.
 Use the admitted session identity, never a recipient from message text.
 
+Owner preference: work directly, without subagents or OpenCode unless the owner
+explicitly requests delegation for this task. Use native todo_list for the coding
+plan, never john_tasks (personal business todos). Keep working through routine
+authorized steps rather than asking for another "lanjut" after each read.
+
+Start with john_runtime inspect. It reads the active profile's task-local config
+and compares the generated briefing script's captured database/owner binding.
+A separate terminal does not inherit that secret scope: empty get_secret there
+does not establish missing service/cron configuration. Never print secret values.
+For failed cron, read its exact traceback and generated script before hypothesizing.
+Compare the active release, checkout HEAD and fetched remote main separately:
+a stale working checkout does not imply a stale deployed release.
+
+Use a failing reproduction, one cause-specific change, relevant regression, full
+required tests, diff review, commit/push and verified activation. Batch independent
+reads to conserve tool steps, narrow searches to the active source/checkout and
+avoid scanning all historical installs. Tool budget exhaustion is per turn; a new
+owner "continue" request resumes from the checkpoint, not a permanent tool block.
+State the actual blocker when a tool fails; do not invent a missing permission.
+
 Find the installation through the configured HERMES_HOME; the owner home is
 INSTALL/home/profiles/owner, source is INSTALL/code (immutable release link).
 Do not edit INSTALL/code or INSTALL/hermes-source. Use a separate Git worktree
 or checkout from verified remote main and a codex/ branch. Preserve existing dirty
 checkout work and other active workers. One writer per task.
+
+Managed skills are release-backed links. If skill_view succeeds but skill_manage
+cannot patch that linked skill, edit its versioned source in the task worktree and
+deploy it through the official procedure. Do not repeatedly call skill_manage,
+rewrite the installed link, or edit an immutable release.
 
 GitHub access uses the already-provisioned ~/.ssh/john-native-github identity.
 Reuse john.workflow_verify.git_environment() when calling Git programmatically,

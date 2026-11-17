@@ -15,6 +15,12 @@ TIME = {'type': ['string', 'integer', 'null'], 'description': 'Prefer ISO 8601 w
 TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {'type': ['string', 'null']},
                'category': STRING, 'assignee': STRING, 'done': {'type': 'boolean'}}
 SCHEMAS = [
+    schema('john_runtime', 'Read-only diagnostics for authenticated owner DM self-repair. '
+           'Inspect before diagnosing John failures: current profile secret presence (no values), '
+           'active source revision versus business checkout, execution budget, and generated briefing '
+           'script database/owner binding. This is not delivery proof or permission to mutate. '
+           'Use native tools directly; do not infer missing profile secrets from a separate terminal.',
+           ['inspect'], {}),
     schema('john_tasks', 'Persistent personal tasks with deadlines, distinct from the native session todo_list planner. '
            'Use actual record IDs returned by list/add. Caller scope is resolved by Hermes, never from arguments. '
            'Successful list returns display: show it without reformatting; result retains original rows/IDs. '

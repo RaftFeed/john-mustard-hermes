@@ -1,5 +1,15 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Owner native self-repair execution — 2026-11-17
+
+Authenticated owner DM has a 96-step native turn budget, delegation toolset disabled
+and no post-fallback auto-recovery ladder. Existing ordinary API retry/fallback,
+models, approval gates and non-owner/default execution budget remain unchanged.
+Owner-only `john_runtime inspect` reads profile-scoped configuration presence,
+active source/checkout revisions and generated briefing script bindings without
+executing delivery or exposing secrets. Self-update instructions require direct
+evidence/reproduction, checkpoint/resume and versioned edits to managed skills.
+
 ## Native test isolation — 2026-11-17
 
 Official deployment and manual self-update tests share an isolated runner:

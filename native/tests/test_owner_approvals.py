@@ -17,6 +17,24 @@ from tools import approval, approval_context, approval_smart
 
 
 class OwnerApprovalTests(unittest.TestCase):
+    def test_execution_policy_preserves_other_disabled_tools_and_model(self):
+        from gateway.run import _profile_runtime_scope, _current_max_iterations
+        from hermes_cli.config import load_config_readonly
+        from owner_approvals import configure
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / 'config.yaml').write_text(yaml.safe_dump({
+                'model': {'default': 'fixture-selected-model'},
+                'agent': {'max_turns': 20, 'disabled_toolsets': ['fixture-disabled']}}))
+            with _profile_runtime_scope(home, prepared_secret_scope={}):
+                configure()
+                result = load_config_readonly()
+                self.assertEqual(result['agent']['max_turns'], 96)
+                self.assertEqual(_current_max_iterations(), 96)
+                self.assertEqual(result['agent']['auto_recovery_cycles'], 0)
+                self.assertEqual(result['agent']['disabled_toolsets'], ['fixture-disabled', 'delegation'])
+                self.assertEqual(result['model']['default'], 'fixture-selected-model')
+
     def test_native_setter_changes_only_owner_managed_settings_and_broad_grants(self):
         with tempfile.TemporaryDirectory() as directory:
             homes = [Path(directory) / 'home', Path(directory) / 'home/profiles/owner']
@@ -36,6 +54,8 @@ class OwnerApprovalTests(unittest.TestCase):
             expected = copy.deepcopy(fixture)
             expected['approvals']['smart_policy'] = SMART_POLICY
             expected['auxiliary']['approval'] = SETTINGS['auxiliary.approval']
+            expected['agent'] = {'max_turns': 96, 'auto_recovery_cycles': 0,
+                                 'disabled_toolsets': ['delegation']}
             expected['command_allowlist'] = ['keep-explicit-rule']
             self.assertEqual(actual, expected)
             self.assertEqual((homes[0] / 'config.yaml').read_bytes(), original)

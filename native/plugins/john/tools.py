@@ -33,8 +33,11 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
-        if name in {'john_contacts', 'john_vault'}:
+        if name in {'john_contacts', 'john_vault', 'john_runtime'}:
             caller.require_owner()
+        if name == 'john_runtime':
+            from .runtime import inspect_runtime
+            return json.dumps({'ok': True, 'result': inspect_runtime(caller, read_config)}, ensure_ascii=False)
         # john_briefing manages its own store; return early before the shared store block.
         if name == 'john_briefing':
             from .briefing import execute_briefing
