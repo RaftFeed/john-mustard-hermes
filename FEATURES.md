@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Agenda list descriptions — 2026-11-17
+
+Event cards always render a distinct description branch, using `no description`
+when empty. Newline-separated message details (for example, `Lokasi: TBA`) are
+rendered beneath the title without mutating stored event text; meeting links stay
+as separate branches. Regression coverage lives in `native/tests/test_quick_lists.py`.
+
+
 ## Natural scheduled messages — 2026-11-17
 
 Both John profiles use native `cron.wrap_response: false`. Scheduled messages show

@@ -53,6 +53,9 @@ def plain(value):
 def card(row, kind, index, now):
     when = row.get('deadline') if kind == 'tasks' else row.get('occurrence_at') or row.get('event_at') or row.get('remind_at')
     title = str(row.get('task') if kind == 'tasks' else row.get('message') or '')
+    message_detail = ''
+    if kind == 'events' and '\n' in title:
+        title, message_detail = title.split('\n', 1)
     links = []
     if kind == 'events':
         def extract(match):
@@ -66,7 +69,7 @@ def card(row, kind, index, now):
             return ''
         # Consume optional Markdown label/URL wrappers, never change stored text.
         title = re.sub(r'(?:\[[^\]\n]*\]\(|\(\s*(?:(?:Meet|Zoom|Link)\s*:\s*)?)?<?(https?://[^\s<>\)]+)>?\)?', extract, title, flags=re.I)
-    details = plain(row.get('description'))
+    details = plain(row.get('description') or message_detail)
     paren = re.search(r'\s*\(([^()]+)\)\s*$', title)
     if paren:
         clean = title[:paren.start()].strip(' -–|')
@@ -93,14 +96,16 @@ def card(row, kind, index, now):
     badge = '[TERLEWAT] ' if overdue else ''
     heading_emoji = '⚠️' if overdue else emoji
     lines = [f'{heading_emoji} _{index}. {badge}{title}_']
-    if not details:
-        details = plain(row.get('description'))
+    if not details and kind == 'events':
+        details = 'no description'
     if len(details) > 90:
         details = details[:89] + '…'
-    branches = [label]
-    if details:
-        branches.append(details)
-    branches.extend(links)
+    if kind == 'events':
+        # Event description is mandatory; it is a separate branch even when
+        # meeting links also exist. Put links after it so the tree stays valid.
+        branches = [label, details or 'no description', *links]
+    else:
+        branches = [label, *([details] if details else []), *links]
     lines.extend(('└── ' if i == len(branches) - 1 else '├── ') + value
                  for i, value in enumerate(branches))
     return '\n'.join(lines)

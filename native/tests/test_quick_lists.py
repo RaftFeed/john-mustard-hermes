@@ -87,6 +87,20 @@ class QuickListTests(unittest.TestCase):
         self.assertIn('└── Abiyyu Places', text)
         self.assertIn('├── ', text)
 
+    def test_event_description_always_has_its_own_branch(self):
+        now = datetime(2026, 11, 12, tzinfo=WIB)
+        row = {'message': 'Rapat Teknis STEM 2026 — Hari H\nLokasi: TBA', 'event_at': 1800010000000}
+        text = card(row, 'events', 1, now)
+        self.assertIn('_1. Rapat Teknis STEM 2026 — Hari H_', text)
+        self.assertIn('└── Lokasi: TBA', text)
+        self.assertNotIn('Hari H Lokasi', text)
+        self.assertEqual(row['message'], 'Rapat Teknis STEM 2026 — Hari H\nLokasi: TBA')
+        empty = card({'message': 'Rapat', 'event_at': 1800010000000}, 'events', 1, now)
+        self.assertIn('└── no description', empty)
+        link = card({'message': 'Rapat https://meet.google.com/abc', 'event_at': 1800010000}, 'events', 1, now)
+        self.assertIn('├── no description', link)
+        self.assertIn('└── Link Meet:', link)
+
     def test_normal_list_tools_share_exact_formatter(self):
         with patch('john.quick_lists.now_ms', return_value=1800000000000):
             tool = self.run_tool('john_tasks', {'action': 'list', 'include_done': False})
