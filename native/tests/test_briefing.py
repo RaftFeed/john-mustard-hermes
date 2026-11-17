@@ -54,6 +54,9 @@ class BriefingTestBase(unittest.TestCase):
         self.home = tempfile.TemporaryDirectory(prefix='john-briefing-')
         self.addCleanup(self.home.cleanup)
         self.root = Path(self.home.name)
+        home_patch = patch('hermes_constants.get_hermes_home', return_value=self.root)
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
         self.path = self.root / 'bot.db'
         with closing(sqlite3.connect(legacy.LegacyStoreTests.fixture)) as source, \
              closing(sqlite3.connect(self.path)) as target:

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 
@@ -148,7 +149,10 @@ def activate_release(repo, sha, root):
     command = ('import sys,runpy;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
                'import hermes_bootstrap;sys.argv=["unittest","discover","-s","native/tests","-v"];'
                'runpy.run_module("unittest",run_name="__main__")')
-    with (root / ('tests-' + sha + '.log')).open('w') as log:
+    # Tests generate scripts/jobs: never point their profile at the live scheduler.
+    with tempfile.TemporaryDirectory(prefix='john-deploy-tests-') as test_home, \
+            (root / ('tests-' + sha + '.log')).open('w') as log:
+        env['HERMES_HOME'] = test_home
         smoke = ('import sys;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
                  'import hermes_bootstrap;from agent.provider_media import GENERATED_SUBDIR,MEDIA_CACHE_MAX_AGE_HOURS;'
                  'from gateway.platforms.base import BasePlatformAdapter')

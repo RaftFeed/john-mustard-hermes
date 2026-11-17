@@ -1513,3 +1513,28 @@ Specification review and git diff whitespace check passed; required npm test pas
 Correction63bc4022de307204ad92b64a6e25f83d507ca5cb imported/reviewed and npm test passed again locally; pushed main SHA independently verified. Worker final evidence:214 pinned native tests,21 workflow subset,305 Node plus module/runner/11 bridge checks passed. Corrected greedy OpenCode argv, selected existing intended GitHub identity, structured progress tracking and independent test/Git/fresh deployment verification (worker receipt is not completion authority). Official deploy unit john-workflow-activation-20261111 exited0 and activated63bc402; active/healthy ledgers match. Independent root readback: release63bc402, both installed workflow supervisor hashes689a551b6664e2c1a221953a7f72f084da51aa4386419f89564eed574849563c, bridge connected queue0, service active NRestarts0. Managed fallback/delegation endpoint drift reconciled, aliases20 preserved each, Medium retained, default transport true/owner false. No business/history reset or outbound WhatsApp message.
 
 Activation evidence private/tasks/workflow-activation-20261111-result.json currently deployed_checks_pending; additional worker isolated smokes may still run in unit john-opencode-workflow-activate-20261111. Real incoming owner-DM responsiveness/serial technical job/notification receipt and ALL6 semantic acceptance still need user-driven messages. Do not claim fixture coverage proves actual WhatsApp receipt. Prior timeout handoff superseded for release/deployment state; preserve unknown unfinished jobs conservatively.
+
+## Daily briefing test contamination repair — 2026-11-17 WIB
+
+07:00 cron traceback captured a generated owner script containing the test caller
+and scratch fixture DB, despite the real owner target in business settings.
+Deployment ran native tests with HERMES_HOME pointing at the live primary home;
+BriefingTestBase did not isolate get_hermes_home, so configure tests overwrote
+managed briefing scripts (including the routed owner profile during native tests).
+This was not evidence that the owner lacked authorization or secrets were absent.
+
+Deployment now uses a disposable Hermes home for both test subprocesses; briefing
+fixtures also bind their script home to their own temporary directory. Deployment
+regressions reject any test home under the live profile (failed on old code).
+No authorization or unknown-send replay guard is relaxed. npm test passed;
+324 pinned native tests passed with the service dependency interpreter and Node PATH.
+Inline diff/caller review and git diff --check passed. Initial native attempts used
+an interpreter without ruamel and a system Node without SQLite; corrected tooling
+passed the full suite, without installing dependencies.
+
+John had regenerated the real owner script before the authorized 08:40 test;
+cron finished ok and business receipts confirm both todo_sent and event_sent with
+result sent. Phone receipt is not independently verified. Restored native cron and
+business time setting to 07:00 WIB; next scheduled run is 18 November. Permanent
+code activation is pending this checkpoint. Preserve private operational evidence
+outside Git and unrelated .codex-remote-attachments.

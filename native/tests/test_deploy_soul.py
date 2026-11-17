@@ -83,6 +83,10 @@ class DeploySoulTests(unittest.TestCase):
                     registry.write_text('{"entries": [{"session_id": "fixture"}]}')
                 if '-c' in args:
                     test_interpreters.append(args[0])
+                    test_home = Path(kwargs['env']['HERMES_HOME'])
+                    self.assertNotEqual(test_home, root / 'home')
+                    self.assertFalse(test_home.is_relative_to(root / 'home'))
+                    self.assertTrue(test_home.is_dir())
                     if smoke:
                         raise RuntimeError('fixture upstream import failed')
                 if recovered and not failed and args == ['systemctl', '--user', 'restart', 'john-native']:
