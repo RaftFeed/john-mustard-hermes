@@ -1645,3 +1645,10 @@ hit the existing migration test's randomly selected Fetch-forbidden port; full
 retry passed. Existing rollback tests initially failed on duplicate config backup
 ordering and pass after reverse restoration. Inline diff/caller review and
 whitespace checks passed. Activation pending this checkpoint; no WA test sent.
+
+Activation verified: c2a2a81 pushed and active through official external deployment;
+331 native tests passed again. Both active/healthy ledgers match and WhatsApp is
+connected with queue zero. Independent semantic comparison confirms both profiles
+changed only cron.wrap_response to false, preserving other cron and all unrelated
+settings. No test reminder, schedule mutation or receipt reset was performed.
+Actual next scheduled phone receipt remains unverified; native rendering is tested.
