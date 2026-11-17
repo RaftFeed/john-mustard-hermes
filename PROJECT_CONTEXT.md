@@ -1538,3 +1538,10 @@ result sent. Phone receipt is not independently verified. Restored native cron a
 business time setting to 07:00 WIB; next scheduled run is 18 November. Permanent
 code activation is pending this checkpoint. Preserve private operational evidence
 outside Git and unrelated .codex-remote-attachments.
+
+Activation completed: release fbd3682 is pushed and active through the official
+external deployer; its isolated 324-test gate passed again. Active/healthy ledgers
+match, John active with NRestarts=0, WhatsApp connected queue zero. Real owner
+digest script SHA-256 is identical before and after deployment, demonstrating the
+previous overwrite no longer occurs. Schedule restored to 07:00 and both receipts
+remain confirmed. No additional WhatsApp probe or replay was sent.
