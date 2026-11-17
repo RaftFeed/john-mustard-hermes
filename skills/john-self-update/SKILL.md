@@ -43,8 +43,13 @@ their own status/steer/reconciliation, not a competing implementation.
 Run npm test and affected native tests without weakening existing tests.
 INSTALL/bin supplies Node 22; use the existing test Python environment at
 INSTALL/private/tasks/workflow-test-env/bin on PATH for runner/Flask checks.
-For native tests use INSTALL/python with HERMES_HOME=INSTALL/home,
-HERMES_SOURCE=INSTALL/hermes-source, and import hermes_bootstrap before unittest.
+For native tests use the existing service dependency Python to run
+`native/scripts/test_runtime.py --source INSTALL/hermes-source` from the tested
+checkout (`--pattern test_briefing.py` can narrow a diagnosis). This runner creates
+a disposable Hermes home and removes inherited service secrets/business paths.
+Never run tests against INSTALL/home, owner home, real cron stores or real DBs.
+The bare INSTALL/python may lack installed runtime dependencies; use the service's
+existing dependency interpreter, also for the detached deployer below.
 Do not install dependencies to hide a missing interpreter or test failure.
 
 Review the diff for scope, privacy and failure handling. Stage explicit task-owned
@@ -61,7 +66,7 @@ WhatsApp turn is active. Never kill your current turn or bypass ensure_idle.
 For authorized activation, hand off the tested explicit SHA/repo/root to a unique
 systemd user unit outside john-native.service (systemd-run --user, bounded
 RuntimeMaxSec). The unit waits a bounded period for both active-session registries
-to become empty, then calls native/scripts/deploy_host.py using INSTALL/python.
+to become empty, then calls native/scripts/deploy_host.py using that interpreter.
 Use the deployer from the tested source, with its native test gates, lock,
 health checks and rollback. A busy/invalid registry must defer, never force.
 Do not replace it with direct restart, symlink changes or copying live plugins.

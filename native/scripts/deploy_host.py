@@ -4,7 +4,6 @@ import argparse
 import fcntl
 import io
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -14,6 +13,8 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+
+from test_runtime import test_command, test_environment
 
 
 def checked(args, **kwargs):
@@ -143,21 +144,16 @@ def activate_release(repo, sha, root):
         with tarfile.open(fileobj=io.BytesIO(archive)) as source:
             source.extractall(release, filter='data')
     validate_runtime_release(release)
-    env = os.environ.copy()
-    env.update(HERMES_HOME=str(root / 'home'), HERMES_SOURCE=str(root / 'hermes-source'),
-               PATH=str(root / 'bin') + ':' + str(Path.home() / '.local/bin') + ':' + env['PATH'])
-    command = ('import sys,runpy;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
-               'import hermes_bootstrap;sys.argv=["unittest","discover","-s","native/tests","-v"];'
-               'runpy.run_module("unittest",run_name="__main__")')
     # Tests generate scripts/jobs: never point their profile at the live scheduler.
     with tempfile.TemporaryDirectory(prefix='john-deploy-tests-') as test_home, \
             (root / ('tests-' + sha + '.log')).open('w') as log:
-        env['HERMES_HOME'] = test_home
+        env = test_environment(test_home, root / 'hermes-source')
+        env['PATH'] = str(root / 'bin') + ':' + str(Path.home() / '.local/bin') + ':' + env.get('PATH', '')
         smoke = ('import sys;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
                  'import hermes_bootstrap;from agent.provider_media import GENERATED_SUBDIR,MEDIA_CACHE_MAX_AGE_HOURS;'
                  'from gateway.platforms.base import BasePlatformAdapter')
         checked([sys.executable, '-I', '-c', smoke], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=30)
-        checked([sys.executable, '-I', '-c', command], cwd=release, env=env,
+        checked(test_command(root / 'hermes-source'), cwd=release, env=env,
                 stdout=log, stderr=subprocess.STDOUT, timeout=180)
     current = root / 'code'
     previous = current.resolve() if current.exists() else None

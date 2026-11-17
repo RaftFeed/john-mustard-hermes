@@ -17,18 +17,18 @@ see [WORKFLOW.md](WORKFLOW.md) for continuity and pending incoming acceptance.
 ## Run the probes
 
 Use a Hermes Python 3.14 environment with upstream dependencies installed and the
-source revision in `upstream.lock.json`. Set `HERMES_SOURCE` to that source tree.
+source revision in `upstream.lock.json`. Pass that source tree to the test runner.
 The tests check hashes of the relevant upstream modules before importing them;
 a mismatch fails the run instead of silently testing another revision.
 
 ```powershell
 $env:HERMES_SOURCE = (Resolve-Path .runtime/upstream/NousResearch-hermes-agent-4e724cc).Path
-.runtime/venv/Scripts/python.exe -m unittest discover -s native/tests -v
+.runtime/venv/Scripts/python.exe native/scripts/test_runtime.py --source $env:HERMES_SOURCE
 npm test
 ```
 
 ```sh
-HERMES_SOURCE=/opt/hermes python -m unittest discover -s native/tests -v
+python native/scripts/test_runtime.py --source /opt/hermes
 ```
 
 The probes run actual upstream routing and `GatewayRunner._handle_message`.

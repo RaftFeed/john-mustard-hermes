@@ -87,6 +87,8 @@ class DeploySoulTests(unittest.TestCase):
                     self.assertNotEqual(test_home, root / 'home')
                     self.assertFalse(test_home.is_relative_to(root / 'home'))
                     self.assertTrue(test_home.is_dir())
+                    for key in ('JOHN_DB_PATH', 'JOHN_OWNER_IDS', 'HERMES_PROFILE', 'OPENAI_API_KEY'):
+                        self.assertNotIn(key, kwargs['env'])
                     if smoke:
                         raise RuntimeError('fixture upstream import failed')
                 if recovered and not failed and args == ['systemctl', '--user', 'restart', 'john-native']:
@@ -105,7 +107,11 @@ class DeploySoulTests(unittest.TestCase):
                 if config_failure:
                     raise RuntimeError('fixture config failed')
 
-            with patch.object(Path, 'home', return_value=home), \
+            with patch.dict(os.environ, {'JOHN_DB_PATH': str(root / 'home/bot.db'),
+                                         'JOHN_OWNER_IDS': 'synthetic',
+                                         'HERMES_PROFILE': 'owner',
+                                         'OPENAI_API_KEY': 'synthetic'}), \
+                    patch.object(Path, 'home', return_value=home), \
                     patch.object(deploy_host.subprocess, 'check_output', return_value='https://github.com/RaftFeed/john-mustard-hermes.git'), \
                     patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as service_calls, \
                     patch.object(deploy_host, 'checked', side_effect=checked), \

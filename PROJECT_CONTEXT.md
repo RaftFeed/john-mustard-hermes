@@ -1545,3 +1545,25 @@ match, John active with NRestarts=0, WhatsApp connected queue zero. Real owner
 digest script SHA-256 is identical before and after deployment, demonstrating the
 previous overwrite no longer occurs. Schedule restored to 07:00 and both receipts
 remain confirmed. No additional WhatsApp probe or replay was sent.
+
+## Daily briefing prevention audit — 2026-11-17 WIB
+
+Follow-up audited test/deploy entrypoints, scheduled script writers and native
+self-update instructions. Found a remaining unsafe instruction explicitly running
+native tests with the live HERMES_HOME, plus inherited environment in deployment
+that could retain business DB paths, owner scope and provider credentials.
+
+New native/scripts/test_runtime.py runs tests in a disposable profile/temp root
+with OS-only inherited environment. Deployment uses the same environment/command
+builders; manual native test instructions and managed self-update skill use the
+runner and existing service dependency interpreter. This prevents ambient service
+state from redirecting ordinary tests; it is not an OS sandbox against arbitrary
+code that explicitly accesses absolute live paths. No scheduler, owner access,
+unknown-send replay policy or business data migration changed.
+
+Verification: npm test passed; 326 pinned native tests passed through the new runner.
+Fresh-process regression starts with fake live profile/DB/API settings, creates a
+same-name digest script, and verifies the fake production script and DB untouched.
+Deployment regressions inject service settings and reject their inheritance: six
+failures against prior deployer, ten tests pass after patch. Inline code/security
+review and git diff --check passed. Activation pending this checkpoint.

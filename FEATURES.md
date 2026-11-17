@@ -1,5 +1,12 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Native test isolation — 2026-11-17
+
+Official deployment and manual self-update tests share an isolated runner:
+disposable Hermes home/temp storage and OS-only inherited environment. Production
+business paths, profile selectors, credentials and transport settings are excluded.
+Use `native/scripts/test_runtime.py`; do not run tests against live profile homes.
+
 ## Multi-user daily briefing — 2026-11-14
 
 Whitelisted DM contacts receive their own scoped daily briefing of active todos
