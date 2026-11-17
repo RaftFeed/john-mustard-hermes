@@ -1567,3 +1567,11 @@ same-name digest script, and verifies the fake production script and DB untouche
 Deployment regressions inject service settings and reject their inheritance: six
 failures against prior deployer, ten tests pass after patch. Inline code/security
 review and git diff --check passed. Activation pending this checkpoint.
+
+Activation verified: df8dc1e pushed and active through official external deployment,
+whose clean-environment 326-test gate passed again. Both release ledgers match;
+John active/NRestarts=0, WhatsApp connected/queue0. Owner digest script checksum is
+unchanged across deployment; installed owner self-update instructions match the
+new release. Cron remains enabled at 07:00 WIB, next 18 November, last_status ok
+and no last_error. No outbound probe or claim reset was performed. npm test passed
+for this implementation; the final documentation checkpoint changes no behavior.
