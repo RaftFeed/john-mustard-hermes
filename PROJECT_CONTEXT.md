@@ -1626,3 +1626,22 @@ bindings true. No delivery executed. Installed SOUL/self-update skill hashes mat
 the tested release. This is an operator scope smoke, not actual incoming WhatsApp
 coding acceptance or proof of model reasoning parity. Final context-only checkpoint
 uses the already-passed implementation checks; unrelated attachments untouched.
+
+## Natural reminder presentation — 2026-11-17 WIB
+
+Owner screenshot shows native Cronjob Response/internal ID/English management
+footer around a valid scheduled reminder. Pinned Hermes already supports
+cron.wrap_response=false, so use that setting for both profiles rather than
+rewriting content or patching upstream. Official deployment applies it through
+the native setter with private config backups; provisioning sets the same default.
+Rollback now restores backups in reverse order so multiple edits to owner config
+restore its exact original bytes (existing deployment regressions caught this).
+No schedules, recipients, original reminder body or delivery claims are changed.
+
+Native rendering regression exercises _deliver_result with actual profile config,
+spies on redacted delivery content and prevents all sends; both profiles produce
+exactly the reminder body with no wrapper. 331 native tests passed. npm test first
+hit the existing migration test's randomly selected Fetch-forbidden port; full
+retry passed. Existing rollback tests initially failed on duplicate config backup
+ordering and pass after reverse restoration. Inline diff/caller review and
+whitespace checks passed. Activation pending this checkpoint; no WA test sent.

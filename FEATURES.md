@@ -1,5 +1,12 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Natural scheduled messages — 2026-11-17
+
+Both John profiles use native `cron.wrap_response: false`. Scheduled messages show
+their content without Cronjob Response headers, internal names/IDs or management
+footers. Existing schedules/receipts remain unchanged; deployment/provisioning
+persist the setting with exact-byte rollback if activation fails.
+
 ## Owner native self-repair execution — 2026-11-17
 
 Authenticated owner DM has a 96-step native turn budget, delegation toolset disabled

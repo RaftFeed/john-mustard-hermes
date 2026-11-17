@@ -90,6 +90,7 @@ def prepare(root, legacy, *, live=False):
     routes = owner_routes(phone)
     from operational_config import profile_settings
     base_settings = {'timezone': 'Asia/Jakarta', 'plugins.enabled': ['john'],
+        'cron.wrap_response': False,
         'context.engine': 'john_hour',
         **profile_settings('default'),
         'model.provider': 'custom',

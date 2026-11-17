@@ -193,6 +193,8 @@ def activate_release(repo, sha, root):
         from owner_approvals import apply as apply_owner_approvals
         apply_owner_approvals(root / 'home/profiles/owner', root / 'hermes-source', soul_backups)
         for label, home in [('default', root / 'home'), ('owner', root / 'home/profiles/owner')]:
+            from natural_reminders import apply as apply_natural_reminders
+            apply_natural_reminders(home, root / 'hermes-source', soul_backups)
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
             soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
@@ -234,7 +236,7 @@ def activate_release(repo, sha, root):
                 backup.rename(plugin)
             elif original[0] == 'link':
                 plugin.symlink_to(original[1], target_is_directory=True)
-        for soul, content in soul_backups:
+        for soul, content in reversed(soul_backups):
             if content is None:
                 soul.unlink(missing_ok=True)
             else:
