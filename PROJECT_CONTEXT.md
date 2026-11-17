@@ -1613,3 +1613,16 @@ serialization and repeated full native suite passed. Inline security/caller revi
 and diff whitespace checks passed. Activation pending this checkpoint. These
 changes improve execution conditions; they do not prove model reasoning parity
 with another coding agent or actual incoming WhatsApp coding acceptance.
+
+Activation completed: e9c765c pushed and active through official detached deploy;
+330-test gate passed again. Active/healthy ledgers match; John active/NRestarts=0,
+WhatsApp connected/queue0. Private pre/post config comparison: default profile
+byte-identical; owner semantic differences are only agent.max_turns,
+agent.auto_recovery_cycles and agent.disabled_toolsets. Main/delegation models,
+approval settings, aliases, transports and all other config preserved.
+Installed owner-scoped john_runtime probe returned source e9c765c, effective native
+96 budget, zero recovery ladder, delegation disabled and all real briefing script
+bindings true. No delivery executed. Installed SOUL/self-update skill hashes match
+the tested release. This is an operator scope smoke, not actual incoming WhatsApp
+coding acceptance or proof of model reasoning parity. Final context-only checkpoint
+uses the already-passed implementation checks; unrelated attachments untouched.
