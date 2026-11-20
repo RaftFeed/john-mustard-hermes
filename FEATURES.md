@@ -8,6 +8,8 @@ murni atau permintaan slogan di DM. John menjelaskan namanya sebagai plesetan
 John Marston dari Red Dead Redemption dan mengenali referensi meme dari
 riwayat persona lama. Default lama berlaku lagi. Catatan preferensi sebelumnya tetap
 tersimpan dan pengaturan baru di DM memakai `preferensi_komunikasi_john`.
+John memakai humor satiris singkat untuk obrolan santai dan tetap hangat
+di grup keluarga. Curhat serius, pengingat, dan konfirmasi tugas dijawab lugas.
 Stiker langsung dari cache resmi bridge masuk ke vision sebagai WebP. Kutipan
 stiker di grup mengikuti aturan tag/reply dan memerlukan media yang masih ada
 di cache chat. Lihat [.plans/john-persona-whatsapp-stickers-spec.md](.plans/john-persona-whatsapp-stickers-spec.md).
