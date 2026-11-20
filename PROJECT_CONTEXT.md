@@ -1,5 +1,14 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Contoh Context Project — 2026-11-20 WIB
+
+Owner memilih `john-mustard-hermes` sebagai catatan awal untuk repo private
+lintas proyek. [Spesifikasi Context Project](.plans/context-project-spec.md)
+menetapkan cara `using-skill` membaca handoff saat mulai bekerja dan cara
+menyimpannya atas permintaan. `PROJECT_CONTEXT.md` tetap menjadi konteks lokal
+John. Repo pusat, skill, dan uji sesi baru menunggu implementasi setelah
+review spesifikasi. `npm test` lulus untuk perubahan dokumentasi ini.
+
 ## Manual GitHub Actions release for John native — 2026-11-20 WIB
 
 `Deploy John Native` is a manual workflow on main. Its default check reads
