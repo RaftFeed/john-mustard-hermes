@@ -1,0 +1,59 @@
+name: Deploy John Native
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Check the VPS connection or deploy the selected main commit
+        type: choice
+        options:
+          - check
+          - deploy
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: john-native-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'deploy'
+    uses: ./.github/workflows/deploy.yml
+
+  native:
+    needs: test
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      (inputs.operation == 'check' || (inputs.operation == 'deploy' && needs.test.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Use the VPS forced-command receiver
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          DEPLOY_HOST: ${{ secrets.HERMES_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.HERMES_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.HERMES_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.HERMES_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$OPERATION" == check || "$OPERATION" == deploy ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ -z "$DEPLOY_HOST" || -z "$DEPLOY_USER" || -z "$DEPLOY_KEY" || -z "$DEPLOY_KNOWN_HOSTS" ]]; then
+            echo 'John VPS SSH secrets are incomplete.' >&2
+            exit 1
+          fi
+          umask 077
+          credentials=$(mktemp -d "$RUNNER_TEMP/john-native-ssh.XXXXXXXX")
+          trap 'rm -f -- "$credentials/key" "$credentials/known_hosts"; rmdir -- "$credentials"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$credentials/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$credentials/known_hosts"
+          ssh -T -n -F /dev/null -i "$credentials/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o "UserKnownHostsFile=$credentials/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -l "$DEPLOY_USER" -- "$DEPLOY_HOST" "john-native-$OPERATION $GITHUB_SHA"

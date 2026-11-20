@@ -348,10 +348,10 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 
 ## 11. Main branch CI/CD (Hermes)
-- Push to main runs npm test and shell validation before deployment. PRs run tests only.
-- A dedicated forced-command SSH key accepts only a commit-addressed Git bundle; VPS needs no GitHub credential.
-- Deploys bot plus changed Hermes bridge / opted-in coding sandbox under /home/ubuntu/john-mustard-hermes. Shared provider, runner, WhatsApp transport/sessions, .env, data and vault remain in place.
-- Dirty tracked files and non-fast-forward updates fail closed. All selected images build before containers switch; health or native smoke failure restores previous code and exact prior container images. SQLite migrations remain defensive; runtime state is never rolled back.
+
+- Main pushes and pull requests run CI. The **Deploy John Native** workflow is manually dispatched on `main`. Checking reports the active healthy VPS release. Deploying reruns CI on the selected SHA.
+- The VPS SSH key is scoped to native check/deploy commands. The receiver confirms the selected SHA is still main and invokes the official native deployer from a temporary checkout in an external systemd user unit. The deployer handles its native tests, idle check, health check and rollback.
+- See [manual native deployment](native/MANUAL_DEPLOY.md) for the one-time receiver setup.
 
 ## 12. Tool availability and turn recovery
 - Hermes receives tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.

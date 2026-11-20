@@ -234,7 +234,7 @@ Access the WAHA dashboard at `http://localhost:3000` to scan the WhatsApp QR cod
 
 - **Two-Way Synchronization**: Hermes Agent on VPS pulls with rebase (`git pull --rebase origin main`) before applying any modifications, and pushes verified commits back to `origin/main`.
 - **Conflict Resilience**: Automated `git rebase --abort` with WAHA WhatsApp alerting ensures the VPS working tree remains clean if merge conflicts arise.
-- **GitHub Actions Auto-Deploy**: Incoming pushes trigger automated SSH deployment via safe rebase sync.
+- **John native release**: Pushes to `main` run CI. Use **Deploy John Native** in GitHub Actions to check or activate a release. See [manual native deployment](native/MANUAL_DEPLOY.md).
 
 ### Local Development
 

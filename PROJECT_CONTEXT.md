@@ -1,5 +1,20 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Manual GitHub Actions release for John native — 2026-11-20 WIB
+
+`Deploy John Native` is a manual workflow on main. Its default check reads
+the active VPS SHA and health. Deploy mode reuses the regular CI job for the
+selected commit and then calls the native-only SSH receiver. The receiver
+checks GitHub main, makes an isolated checkout and runs `deploy_host.py` in
+an external systemd user unit. Success requires matching active/healthy
+release ledgers, code link and service/bridge health. The four existing
+Actions SSH secret names are present. The VPS receiver and matching
+forced-command key entry require one-time provisioning documented in
+[native/MANUAL_DEPLOY.md](native/MANUAL_DEPLOY.md).
+
+`npm test`, four focused receiver tests and actionlint passed locally.
+Live VPS connection and activation require a successful workflow check.
+
 ## Persona John lama dan stiker WhatsApp — 2026-11-20 WIB
 
 Owner memilih default gaya John lama serta stiker di DM dan kutipan grup yang
