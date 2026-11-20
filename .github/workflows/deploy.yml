@@ -1,8 +1,6 @@
 name: CI Hermes
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hermes-${{ github.ref }}
+  group: ci-hermes-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

@@ -1,9 +1,13 @@
-# Manual GitHub Actions release for John native
+# GitHub Actions release for John native
 
-Use **Deploy John Native → Run workflow** on `main`. The default `check` prints
-the GitHub main SHA and the active healthy WhatsApp release SHA without a restart.
-Select `deploy` to run the regular CI tests on the selected commit and then
-activate that same SHA on the VPS. A newer main commit requires a new run.
+Pushes to `main` trigger **Deploy John Native**. The workflow runs CI and
+deploys the tested SHA on the VPS if it is still GitHub main. Pull requests run
+CI. A superseding push triggers its own run. If the idle check defers a rollout,
+retry the run after the active conversation ends.
+
+**Run workflow** on `main` remains available. The default `check` shows the
+GitHub main SHA and the healthy WhatsApp release without a restart. Select
+`deploy` to test and deploy the current main SHA manually.
 
 ## One-time VPS connection
 

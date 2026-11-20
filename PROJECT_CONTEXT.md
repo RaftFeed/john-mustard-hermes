@@ -6,14 +6,16 @@ Owner memilih `john-mustard-hermes` sebagai catatan awal untuk repo private
 lintas proyek. [Spesifikasi Context Project](.plans/context-project-spec.md)
 menetapkan cara `using-skill` membaca handoff saat mulai bekerja dan cara
 menyimpannya atas permintaan. `PROJECT_CONTEXT.md` tetap menjadi konteks lokal
-John. Repo pusat, skill, dan uji sesi baru menunggu implementasi setelah
-review spesifikasi. `npm test` lulus untuk perubahan dokumentasi ini.
+John. [Rencana implementasi](.plans/context-project-implementation.md)
+merinci pembuatan repo, pemasangan skill, dan uji sesi Codex baru. Repo pusat
+dan skill menunggu eksekusi rencana. `npm test` lulus untuk dokumentasi ini.
 
-## Manual GitHub Actions release for John native — 2026-11-20 WIB
+## GitHub Actions release from main for John native — 2026-11-20 WIB
 
-`Deploy John Native` is a manual workflow on main. Its default check reads
-the active VPS SHA and health. Deploy mode reuses the regular CI job for the
-selected commit and then calls the native-only SSH receiver. The receiver
+`Deploy John Native` starts on pushes to main and calls the native-only SSH
+receiver after CI passes for that SHA. Pull requests run CI. Manual check still
+reads the active VPS SHA and health. A manual deploy is available for retry.
+The receiver
 checks GitHub main, makes an isolated checkout and runs `deploy_host.py` in
 an external systemd user unit. Success requires matching active/healthy
 release ledgers, code link and service/bridge health. The four existing
@@ -29,8 +31,9 @@ reported active release `3695a8c`, WhatsApp connected. An isolated VPS test
 run for `bcd3bbc` exposed missing packages under the base interpreter. All
 338 native tests then passed using the live service's Hermes dependency
 environment. The receiver now validates the selected dependency interpreter
-before check/deploy and uses it to call the official deployer. The workflow
-setup did not activate a release.
+before check/deploy and uses it to call the official deployer. The manual
+setup did not activate a release. Verify automatic releases through their
+Actions runs and the VPS release ledgers.
 
 ## Persona John lama dan stiker WhatsApp — 2026-11-20 WIB
 

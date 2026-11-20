@@ -1,6 +1,8 @@
 name: Deploy John Native
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       operation:
@@ -15,26 +17,26 @@ permissions:
   contents: read
 
 concurrency:
-  group: john-native-production
+  group: john-native-${{ github.ref }}-${{ inputs.operation == 'check' && 'check' || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
   test:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'deploy'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'deploy')
     uses: ./.github/workflows/deploy.yml
 
   native:
     needs: test
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' &&
-      (inputs.operation == 'check' || (inputs.operation == 'deploy' && needs.test.result == 'success')) }}
+      ((inputs.operation == 'check' && needs.test.result == 'skipped') || needs.test.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Use the VPS forced-command receiver
         shell: bash
         env:
-          OPERATION: ${{ inputs.operation }}
+          OPERATION: ${{ github.event_name == 'push' && 'deploy' || inputs.operation }}
           DEPLOY_HOST: ${{ secrets.HERMES_DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.HERMES_DEPLOY_USER }}
           DEPLOY_KEY: ${{ secrets.HERMES_DEPLOY_KEY }}

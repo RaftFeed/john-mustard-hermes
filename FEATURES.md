@@ -349,9 +349,9 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ## 11. Main branch CI/CD (Hermes)
 
-- Main pushes and pull requests run CI. The **Deploy John Native** workflow is manually dispatched on `main`. Checking reports the active healthy VPS release. Deploying reruns CI on the selected SHA.
+- Pushes to `main` run CI and automatically deploy the tested SHA if it is still main. Pull requests run CI. The **Deploy John Native** workflow also supports a manual status check and retry on `main`.
 - The VPS SSH key is scoped to native check/deploy commands. The receiver confirms the selected SHA is still main and invokes the official native deployer from a temporary checkout in an external systemd user unit. The deployer handles its native tests, idle check, health check and rollback.
-- See [manual native deployment](native/MANUAL_DEPLOY.md) for the one-time receiver setup.
+- See [native deployment](native/MANUAL_DEPLOY.md) for the one-time receiver setup.
 
 ## 12. Tool availability and turn recovery
 - Hermes receives tool declarations scoped to the caller; MCP also rejects calls outside the turn's declared tools. Execution guards remain authoritative.
