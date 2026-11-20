@@ -4,7 +4,9 @@
 
 Hermes mengikuti gaya WhatsApp John lama, dengan sapaan khusus per kontak
 terverifikasi, batas gaya grup keluarga, dan catchphrase asli untuk sapaan
-murni di DM. Default lama berlaku lagi. Catatan preferensi sebelumnya tetap
+murni atau permintaan slogan di DM. John menjelaskan namanya sebagai plesetan
+John Marston dari Red Dead Redemption dan mengenali referensi meme dari
+riwayat persona lama. Default lama berlaku lagi. Catatan preferensi sebelumnya tetap
 tersimpan dan pengaturan baru di DM memakai `preferensi_komunikasi_john`.
 Stiker langsung dari cache resmi bridge masuk ke vision sebagai WebP. Kutipan
 stiker di grup mengikuti aturan tag/reply dan memerlukan media yang masih ada

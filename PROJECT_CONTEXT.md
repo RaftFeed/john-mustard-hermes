@@ -45,6 +45,15 @@ mengembalikan sapaan dan gaya per kontak terverifikasi. Preferensi lama tetap
 tersimpan sebagai catatan. Preferensi baru di DM memakai
 `preferensi_komunikasi_john`.
 
+Audit ulang setelah laporan owner menemukan referensi nama di prompt historis
+RaftFeed/john-mustard commit `e47e260`. SOUL sekarang menyebut plesetan John
+Marston dari Red Dead Redemption sebagai jawaban utama, serta referensi
+TikTok dan Kendrick Lamar dari prompt historis jika ditanya lebih jauh.
+Permintaan slogan langsung di DM memakai catchphrase beremoji asli.
+`npm test` lulus. Uji model dengan pertanyaan sintetis lewat rute owner yang
+terkonfigurasi lulus untuk asal nama, pertanyaan lanjutan dan slogan persis.
+Uji itu tidak mengirim pesan WhatsApp.
+
 Bridge sudah mengunduh stiker WebP. Adapter native pada pin `4e724cc` menandai
 lampiran stiker langsung sebagai `unknown`. Hook John menyalurkan WebP yang
 valid di cache bridge ke vision dengan MIME yang tepat. Kutipan grup memakai
