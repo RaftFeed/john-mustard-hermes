@@ -1,5 +1,30 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Persona John lama dan stiker WhatsApp — 2026-11-20 WIB
+
+Owner memilih default gaya John lama serta stiker di DM dan kutipan grup yang
+men-tag John. Patokan lama adalah RaftFeed/john-mustard commit `5f27b20`.
+`native/host/SOUL.md` memulihkan catchphrase beremoji yang rusak karena encoding,
+gaya chat ringkas, serta aturan obrolan keluarga. `native/plugins/john/persona.py`
+mengembalikan sapaan dan gaya per kontak terverifikasi. Preferensi lama tetap
+tersimpan sebagai catatan. Preferensi baru di DM memakai
+`preferensi_komunikasi_john`.
+
+Bridge sudah mengunduh stiker WebP. Adapter native pada pin `4e724cc` menandai
+lampiran stiker langsung sebagai `unknown`. Hook John menyalurkan WebP yang
+valid di cache bridge ke vision dengan MIME yang tepat. Kutipan grup memakai
+media dari cache chat apabila tersedia. Uji native mencakup stiker DM,
+kutipan dengan dan tanpa tag, file hilang dan path di luar cache.
+Lihat [.plans/john-persona-whatsapp-stickers-spec.md](.plans/john-persona-whatsapp-stickers-spec.md).
+
+`npm test` lulus dengan 313 tes Node lulus, satu dilewati, runner lulus dan
+11 tes bridge lulus. Tes persona dan WhatsApp yang relevan lulus. Suite native
+Linux menjalankan 334 tes dan mengulang masalah lingkungan yang sama dengan
+baseline `3695a8c` pada 332 tes: dua kegagalan subprocess digest karena paket
+Hermes belum terinstal untuk proses anak dan lima error verifikasi workflow
+karena identitas SSH VPS tidak tersedia. Kandidat ini menunggu aktivasi VPS
+dan verifikasi percakapan WhatsApp langsung.
+
 ## Multi-user daily briefing — 2026-11-14 WIB
 
 Owner requests daily briefing available for all whitelisted contacts in DM.

@@ -1,5 +1,15 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Persona John lama dan stiker WhatsApp — 2026-11-20
+
+Hermes mengikuti gaya WhatsApp John lama, dengan sapaan khusus per kontak
+terverifikasi, batas gaya grup keluarga, dan catchphrase asli untuk sapaan
+murni di DM. Default lama berlaku lagi. Catatan preferensi sebelumnya tetap
+tersimpan dan pengaturan baru di DM memakai `preferensi_komunikasi_john`.
+Stiker langsung dari cache resmi bridge masuk ke vision sebagai WebP. Kutipan
+stiker di grup mengikuti aturan tag/reply dan memerlukan media yang masih ada
+di cache chat. Lihat [.plans/john-persona-whatsapp-stickers-spec.md](.plans/john-persona-whatsapp-stickers-spec.md).
+
 ## Agenda list descriptions — 2026-11-17
 
 Event cards always render a distinct description branch, using `no description`

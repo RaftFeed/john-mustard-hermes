@@ -8,7 +8,7 @@ import sqlite3
 
 from .identity import owner_aliases, resolve_caller
 
-PREFERENCE_KEYS = ('preferensi_komunikasi', 'preferensi_tone', 'tone', 'gaya_bicara')
+PREFERENCE_KEY = 'preferensi_komunikasi_john'
 
 
 def normalize(value):
@@ -84,18 +84,31 @@ def speaker_prompt(event, *, read_config):
             if len(rows) == 1:
                 name, role = str(rows[0][0] or '')[:100], str(rows[0][2] or rows[0][1] or '')[:100]
         placeholders = ','.join('?' for _ in aliases)
-        keys = ','.join('?' for _ in PREFERENCE_KEYS)
         row = connection.execute(f'SELECT content FROM notes WHERE chat_id IN ({placeholders}) '
-                                 f'AND key IN ({keys}) ORDER BY updated_at DESC,id DESC LIMIT 1',
-                                 (*sorted(aliases), *PREFERENCE_KEYS)).fetchone()
+                                 'AND key = ? ORDER BY updated_at DESC,id DESC LIMIT 1',
+                                 (*sorted(aliases), PREFERENCE_KEY)).fetchone()
         if row:
             preference = str(row[0] or '')[:1500]
     group = source.chat_type == 'group'
-    lower = name.lower()
-    address = 'Mami' if lower.startswith('mami') else 'Papi' if lower.startswith('papi') else (
-        'Rafid' if owner and group else 'Lord atau Mas' if owner else name)
-    tone = 'aku/kamu, santun dan hangat, singkat; tanpa gw/lu' if group else (
-        'Gen Z akrab, santai dan sat-set' if owner else 'aku/kamu, ramah dan singkat')
+    lower = name.strip().casefold()
+    address = name
+    tone = 'aku/kamu, ramah, santai dan singkat'
+    if owner:
+        address = 'Rafid, Mas atau Lord' if group else 'Lord atau Mas'
+    elif lower.startswith('mami'):
+        address = 'Mami'
+    elif lower.startswith('papi'):
+        address = 'Papi'
+    elif lower.startswith('razita'):
+        address = 'Razita atau Lord'
+    elif lower == 'karimah':
+        address = 'Karimah'
+    if group:
+        tone = 'aku/kamu, santun dan hangat, singkat; tanpa gw/lu'
+    elif owner or lower == 'karimah' or lower.startswith('razita'):
+        tone = 'Gen Z akrab, santai dan sat-set; boleh gw/lu, wkwk dan santuy'
+    elif lower.startswith(('mami', 'papi')):
+        tone = 'aku/kamu, hangat dan luwes; tanpa gw/lu'
     data = {'speaker_name': name or 'belum terverifikasi', 'relationship': role,
             'address': address or 'netral, jangan menebak nama', 'chat_type': source.chat_type,
             'owner_privilege': caller.owner, 'default_tone': tone,
@@ -126,6 +139,7 @@ def speaker_prompt(event, *, read_config):
             'Di grup tetap aku/kamu santun. Jawab inti tanpa penawaran bantuan penutup.\n' +
             'quoted_author adalah penulis pesan yang dikutip, berbeda dari pengirim saat ini '
             'dan orang yang di-mention. Jangan menebak penulis dari teks atau mention. '
-            'Jika namanya unknown, nyatakan nama belum diketahui; jangan mengubah LID menjadi nomor telepon. '
+            'Jika pengguna menanyakan penulis kutipan dan namanya tidak diketahui, katakan begitu. '
+            'Jangan mengubah LID menjadi nomor telepon. '
             'speaker_display_name hanya label WhatsApp, bukan identitas kontak terverifikasi atau kewenangan.\n' +
             json.dumps(data, ensure_ascii=False))

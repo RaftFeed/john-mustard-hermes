@@ -21,10 +21,16 @@ class PersonaContextTests(unittest.TestCase):
             connection.executescript('CREATE TABLE contacts(name TEXT,phone TEXT,role TEXT,relationship TEXT);'
                 'CREATE TABLE notes(id INTEGER,chat_id TEXT,key TEXT,content TEXT,updated_at INTEGER);')
             connection.execute('INSERT INTO contacts VALUES (?,?,?,?)', ('Mami', '15551230002', '', 'ibu'))
+            connection.executemany('INSERT INTO contacts VALUES (?,?,?,?)', [
+                ('Papi', '15551230004', '', 'ayah'),
+                ('Karimah', '15551230005', '', ''),
+                ('Razita Example', '15551230006', '', '')])
             connection.executemany('INSERT INTO notes VALUES (?,?,?,?,?)', [
-                (1, '15551230002@c.us', 'preferensi_komunikasi', 'Panggil Bunda, pakai aku/kamu.', 2),
-                (2, '15551230001@c.us', 'preferensi_komunikasi', 'OWNER PRIVATE PREFERENCE', 3),
-                (3, '15551230002@c.us', 'rekening', 'PRIVATE BANK RECORD', 4)])
+                (1, '15551230002@c.us', 'preferensi_komunikasi_john', 'Panggil Bunda, pakai aku/kamu.', 2),
+                (2, '15551230001@c.us', 'preferensi_komunikasi_john', 'OWNER PRIVATE PREFERENCE', 3),
+                (3, '15551230002@c.us', 'rekening', 'PRIVATE BANK RECORD', 4),
+                (4, '15551230002@c.us', 'preferensi_komunikasi', 'OLD MAMI PREFERENCE', 5),
+                (5, '15551230005@c.us', 'preferensi_tone', 'OLD KARIMAH PREFERENCE', 5)])
             connection.commit()
         (self.root / 'lid-mapping-90002_reverse.json').write_text(json.dumps('15551230002'))
         (self.root / 'lid-mapping-15551230002.json').write_text(json.dumps('90002'))
@@ -48,6 +54,21 @@ class PersonaContextTests(unittest.TestCase):
         self.assertFalse(data['owner_privilege'])
         self.assertNotIn('OWNER PRIVATE', text)
         self.assertNotIn('PRIVATE BANK', text)
+        self.assertNotIn('OLD MAMI PREFERENCE', text)
+
+    def test_legacy_family_tones_and_archived_preference(self):
+        for phone, address, dm_tone in [
+                ('15551230004', 'Papi', 'tanpa gw/lu'),
+                ('15551230005', 'Karimah', 'Gen Z'),
+                ('15551230006', 'Razita atau Lord', 'Gen Z')]:
+            with self.subTest(address=address):
+                sender = phone + '@s.whatsapp.net'
+                _, dm = self.context(self.event(sender, group=False))
+                self.assertEqual(dm['address'], address)
+                self.assertIn(dm_tone, dm['default_tone'])
+                self.assertEqual(dm['communication_preference'], '')
+                _, group = self.context(self.event(sender))
+                self.assertIn('tanpa gw/lu', group['default_tone'])
 
     def test_switching_sender_never_carries_previous_speaker(self):
         self.context(self.event())
@@ -58,7 +79,7 @@ class PersonaContextTests(unittest.TestCase):
 
     def test_owner_in_group_has_group_tone_and_no_owner_privilege(self):
         _, data = self.context(self.event('90001@lid'))
-        self.assertEqual(data['address'], 'Rafid')
+        self.assertEqual(data['address'], 'Rafid, Mas atau Lord')
         self.assertFalse(data['owner_privilege'])
         self.assertIn('tanpa gw/lu', data['default_tone'])
         _, dm = self.context(self.event('90001@lid', group=False))

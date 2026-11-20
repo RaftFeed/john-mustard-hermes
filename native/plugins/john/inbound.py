@@ -1,5 +1,6 @@
-"""Persist owner logbook photo evidence before native agent/media analysis."""
+"""Prepare WhatsApp events before native gateway dispatch."""
 
+from pathlib import Path
 import re
 import sqlite3
 
@@ -94,12 +95,38 @@ def check_plain_text_reset(event, *, read_config):
     return {'action': 'rewrite', 'text': '/reset'}
 
 
+def route_sticker_to_vision(event):
+    if (not event.source or getattr(event.source.platform, 'value', '') != 'whatsapp' or
+            getattr(event.message_type, 'value', '') != 'sticker'):
+        return
+    from plugins.platforms.whatsapp.adapter import _is_allowed_bridge_path
+
+    urls, types = [], []
+    for index, url in enumerate(event.media_urls):
+        mime = event.media_types[index]
+        # The pinned adapter labels direct stickers unknown. Quoted media
+        # already has a MIME and has passed the adapter's cache guard.
+        if mime == 'unknown':
+            path = Path(url)
+            try:
+                if (not path.is_absolute() or path.suffix.lower() != '.webp' or
+                        not _is_allowed_bridge_path(url) or not path.is_file()):
+                    continue
+            except OSError:
+                continue
+            mime = 'image/webp'
+        urls.append(url)
+        types.append(mime)
+    event.media_urls, event.media_types = urls, types
+
+
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
     from .attachments import record_video
     from .persona import addressed_group, speaker_prompt
     if not addressed_group(event):
         return {'action': 'skip'}
+    route_sticker_to_vision(event)
     from .message_evidence import capture_message
     capture_message(event)
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
