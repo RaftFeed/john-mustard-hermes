@@ -12,8 +12,16 @@ Actions SSH secret names are present. The VPS receiver and matching
 forced-command key entry require one-time provisioning documented in
 [native/MANUAL_DEPLOY.md](native/MANUAL_DEPLOY.md).
 
-`npm test`, four focused receiver tests and actionlint passed locally.
-Live VPS connection and activation require a successful workflow check.
+`npm test`, five focused receiver tests and actionlint passed locally. The
+initial Actions check reached the legacy forced command, which rejected the
+native request. The native receiver was installed and the restricted key was
+repointed with a private backup. The subsequent Actions check passed and
+reported active release `3695a8c`, WhatsApp connected. An isolated VPS test
+run for `bcd3bbc` exposed missing packages under the base interpreter. All
+338 native tests then passed using the live service's Hermes dependency
+environment. The receiver now validates the selected dependency interpreter
+before check/deploy and uses it to call the official deployer. The workflow
+setup did not activate a release.
 
 ## Persona John lama dan stiker WhatsApp — 2026-11-20 WIB
 

@@ -34,6 +34,24 @@ def main_commit(env):
     return commit
 
 
+def deploy_python(root):
+    selection = root / 'launchers/receive-deploy-python'
+    if not selection.is_file():
+        raise RuntimeError('Configure the VPS Hermes dependency interpreter in launchers/receive-deploy-python.')
+    python = Path(selection.read_text(encoding='utf-8').strip())
+    if not python.is_absolute() or not python.is_file() or not os.access(python, os.X_OK):
+        raise RuntimeError('The configured VPS Hermes dependency interpreter is unavailable.')
+    return python
+
+
+def check_deploy_python(root):
+    try:
+        subprocess.check_output([str(deploy_python(root)), '-I', '-c', 'import PIL, ruamel.yaml'],
+                                stderr=subprocess.STDOUT, timeout=15)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError('The configured interpreter lacks Hermes deployment test dependencies.') from exc
+
+
 def active_commit(root):
     active, healthy = (json.loads((root / file).read_text(encoding='utf-8'))
                        for file in ('active-release.json', 'last-healthy-release.json'))
@@ -52,6 +70,7 @@ def active_commit(root):
 
 
 def activate(root, operator_home, commit):
+    python = deploy_python(root)
     env = git_environment(operator_home)
     with TemporaryDirectory(prefix='john-native-release-') as temporary:
         repo = Path(temporary) / 'repo'
@@ -61,7 +80,7 @@ def activate(root, operator_home, commit):
                                        text=True, timeout=15).strip()
         if head != commit or main_commit(env) != commit:
             raise RuntimeError('Requested commit is no longer GitHub main. Start a fresh workflow run.')
-        subprocess.run([str(root / 'python'), '-Es', str(repo / 'native/scripts/deploy_host.py'),
+        subprocess.run([str(python), '-Es', str(repo / 'native/scripts/deploy_host.py'),
                         '--repo', str(repo), '--sha', commit, '--root', str(root)], check=True)
 
 
@@ -77,9 +96,10 @@ def run(argv, original, operator_home):
     operation, commit = requested.groups()
     if main_commit(git_environment(operator_home)) != commit:
         raise RuntimeError('Requested commit is no longer GitHub main. Start a fresh workflow run.')
+    check_deploy_python(root)
     if operation == 'deploy':
         subprocess.run(['systemd-run', '--user', '--wait', '--collect',
-                        '--property=RuntimeMaxSec=10min', str(root / 'python'), '-I',
+                        '--property=RuntimeMaxSec=10min', sys.executable, '-I',
                         str(Path(__file__).resolve()), '--activate', commit], check=True)
     active = active_commit(root)
     if operation == 'deploy' and active != commit:
