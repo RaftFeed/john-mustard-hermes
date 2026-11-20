@@ -14,6 +14,14 @@ Stiker langsung dari cache resmi bridge masuk ke vision sebagai WebP. Kutipan
 stiker di grup mengikuti aturan tag/reply dan memerlukan media yang masih ada
 di cache chat. Lihat [.plans/john-persona-whatsapp-stickers-spec.md](.plans/john-persona-whatsapp-stickers-spec.md).
 
+## Analisis video WhatsApp native — 2026-11-20
+
+`john_attached_video` terdaftar sebagai tool asinkron agar registry Hermes
+menunggu hasil analisis video terlampir. Untuk rute Gemini di 9Router, data
+lampiran memakai bentuk yang diterjemahkan ke Gemini dengan MIME video utuh.
+Akses tetap memakai pengirim, chat, ID pesan, dan cache resmi untuk giliran
+aktif.
+
 ## Agenda list descriptions — 2026-11-17
 
 Event cards always render a distinct description branch, using `no description`

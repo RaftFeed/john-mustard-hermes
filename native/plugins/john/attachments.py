@@ -54,6 +54,35 @@ def current_video(read_session, read_config, *, clock=time.monotonic):
     return permitted(record[1], (read_config('JOHN_MEDIA_CACHE_ROOTS', '') or '').split(','))
 
 
+async def analyze_video(path, question):
+    from tools import vision_tools as vision
+
+    model = vision._configured_aux_model(('video', 'vision'), ('AUXILIARY_VIDEO_MODEL', 'AUXILIARY_VISION_MODEL'))
+    route = vision._cfg_auxiliary('vision', default={}) or {}
+    base = str(route.get('base_url') or '').rstrip('/')
+    mime = vision._detect_video_mime_type(path)
+    if (route.get('provider') != 'custom' or not (model or '').startswith('ag/') or not mime
+            or base not in {'http://localhost:20128/v1', 'http://127.0.0.1:20128/v1', 'https://ai.raftfeed.dev/v1'}):
+        return await vision._handle_video_analyze({'video_url': str(path), 'question': question})
+
+    async def stage(prompt, _debug, _temporary_paths):
+        from agent.file_safety import raise_if_read_blocked
+
+        raise_if_read_blocked(str(path))
+        data_url = vision._video_to_base64_data_url(path, mime)
+        # 9Router carries this data URL into Gemini inlineData with its video MIME.
+        messages = vision._media_messages(prompt, 'image_url', data_url)
+        options = vision._aux_call_kwargs(messages, model, 180.0, min_timeout=180.0)
+        analysis = await vision._call_vision_llm(options, 'Empty video response, retrying once')
+        if not analysis:
+            raise ValueError('Model video tidak mengembalikan hasil analisis.')
+        return analysis, None
+
+    prompt = ('Jelaskan isi video yang benar-benar terlihat atau terdengar, termasuk gerak, suara, '
+              'dan teks bila relevan. Jawab pertanyaan pengguna berdasarkan video.\n\n' + question)
+    return await vision._run_analysis('video', str(path), prompt, model, stage)
+
+
 def register(ctx):
     async def analyze(args):
         from gateway.session_context import get_session_env
@@ -65,11 +94,10 @@ def register(ctx):
             if not isinstance(question, str) or not 1 <= len(question) <= 2000:
                 raise ValueError('Pertanyaan video tidak valid.')
             path = current_video(get_session_env, get_secret)
-            from tools.vision_tools import _handle_video_analyze
-            return await _handle_video_analyze({'video_url': str(path), 'question': question})
+            return await analyze_video(path, question)
         except Exception:
             return json.dumps({'success': False, 'error': 'Video turn ini belum berhasil dianalisis; jangan mengarang isinya.'})
-    ctx.register_tool(name='john_attached_video', toolset='john', handler=analyze,
+    ctx.register_tool(name='john_attached_video', toolset='john', handler=analyze, is_async=True,
         description='Analyze only the video attached to this authenticated WhatsApp turn. No file/URL argument.',
         schema={'name': 'john_attached_video', 'description': 'Analyze the current turn video only.',
                 'parameters': {'type': 'object', 'properties': {'question': {'type': 'string', 'maxLength': 2000}},

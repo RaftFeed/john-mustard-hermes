@@ -38,6 +38,18 @@ before check/deploy and uses it to call the official deployer. The manual
 setup did not activate a release. Verify automatic releases through their
 Actions runs and the VPS release ledgers.
 
+## Analisis video WhatsApp — 2026-11-20 WIB
+
+Laporan video grup pukul 22.15 WIB ditelusuri ke dua kegagalan. Bridge sudah
+menyimpan MP4. Registry Hermes menolak coroutine `john_attached_video` karena
+flag asinkron belum didaftarkan. Sesudah itu, 9Router membuang bagian
+`video_url` pada rute Gemini. John memakai bagian yang diterjemahkan
+9Router dengan MIME video tetap utuh pada rute tersebut. Akses lampiran tetap
+terikat ke chat, pengirim, ID pesan, dan cache yang terverifikasi.
+Tes registry mereproduksi error sebelum perbaikan. Lima tes video dan
+`npm test` lulus sesudah perbaikan. Klip sintetis melalui tool, 9Router, dan provider VPS
+terbaca sebagai merah tanpa mengirim ulang video pengguna.
+
 ## Persona John lama dan stiker WhatsApp — 2026-11-20 WIB
 
 Owner memilih default gaya John lama serta stiker di DM dan kutipan grup yang

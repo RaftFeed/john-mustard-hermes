@@ -1,11 +1,15 @@
+import asyncio
+import base64
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
-from john.attachments import current_video, record_video
+from john.attachments import analyze_video, current_video, record_video, register
 
 
 class ScopedVideoTests(unittest.TestCase):
@@ -42,3 +46,42 @@ class ScopedVideoTests(unittest.TestCase):
         self.config['JOHN_MEDIA_CACHE_ROOTS'] = str(self.root / 'other')
         with self.assertRaises(PermissionError):
             record_video(self.event, read_config=self.config.get, clock=lambda: 10)
+
+    def test_registered_tool_awaits_analysis_for_the_authenticated_group_turn(self):
+        from gateway.session_context import clear_session_vars, set_session_vars
+        from tools.registry import ToolRegistry
+
+        registry = ToolRegistry()
+        register(SimpleNamespace(register_tool=registry.register))
+        self.event.message_id = 'fixture-video-tool'
+        record_video(self.event, read_config=self.config.get)
+        tokens = set_session_vars(platform='whatsapp', chat_type='group', chat_id=self.source.chat_id,
+                                  user_id=self.source.user_id, message_id=self.event.message_id)
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        answer = {'success': True, 'analysis': 'A synthetic road scene.'}
+        try:
+            with patch('agent.secret_scope.get_secret', self.config.get), \
+                    patch('model_tools._get_tool_loop', return_value=loop), \
+                    patch('tools.vision_tools._handle_video_analyze',
+                          AsyncMock(return_value=json.dumps(answer))) as analyze:
+                result = registry.dispatch('john_attached_video', {'question': 'Apa yang terlihat?'})
+                self.assertEqual(json.loads(result), answer)
+                analyze.assert_awaited_once_with({'video_url': str(self.video), 'question': 'Apa yang terlihat?'})
+        finally:
+            clear_session_vars(tokens)
+
+    def test_gemini_router_preserves_video_mime_in_supported_content_part(self):
+        route = {'provider': 'custom', 'base_url': 'http://localhost:20128/v1'}
+        with patch('tools.vision_tools._configured_aux_model', return_value='ag/test-model'), \
+                patch('tools.vision_tools._cfg_auxiliary', return_value=route), \
+                patch('tools.vision_tools._call_vision_llm',
+                      AsyncMock(return_value='Layar merah.')) as gateway:
+            result = asyncio.run(analyze_video(self.video, 'Apa warnanya?'))
+        self.assertEqual(json.loads(result), {'success': True, 'analysis': 'Layar merah.'})
+        gateway.assert_awaited_once()
+        options = gateway.await_args.args[0]
+        self.assertEqual(options['model'], 'ag/test-model')
+        part = options['messages'][0]['content'][1]
+        self.assertEqual(part, {'type': 'image_url', 'image_url': {
+            'url': 'data:video/mp4;base64,' + base64.b64encode(self.video.read_bytes()).decode('ascii')}})
