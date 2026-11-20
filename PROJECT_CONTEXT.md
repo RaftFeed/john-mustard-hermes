@@ -2,13 +2,16 @@
 
 ## Contoh Context Project — 2026-11-20 WIB
 
-Owner memilih `john-mustard-hermes` sebagai catatan awal untuk repo private
-lintas proyek. [Spesifikasi Context Project](.plans/context-project-spec.md)
-menetapkan cara `using-skill` membaca handoff saat mulai bekerja dan cara
-menyimpannya atas permintaan. `PROJECT_CONTEXT.md` tetap menjadi konteks lokal
-John. [Rencana implementasi](.plans/context-project-implementation.md)
-merinci pembuatan repo, pemasangan skill, dan uji sesi Codex baru. Repo pusat
-dan skill menunggu eksekusi rencana. `npm test` lulus untuk dokumentasi ini.
+`john-mustard-hermes` adalah catatan awal di repo private
+[RaftFeed/context-project](https://github.com/RaftFeed/context-project).
+`using-skill` memuat Context Project pada pekerjaan pertama di proyek aktif.
+Permintaan `simpan konteks proyek` memperbarui handoff di repo private.
+`PROJECT_CONTEXT.md` tetap menjadi konteks lokal John.
+
+Sesi Codex CLI baru membaca handoff secara otomatis. Uji simpan mem-push
+`d05f34f` yang hanya mengubah catatan John, lalu sesi baru membaca versi itu.
+Uji identitas HTTPS/SSH, proyek tanpa catatan, cache offline, dan `npm test`
+lulus. [Rencana dan hasil uji](.plans/context-project-implementation.md).
 
 ## GitHub Actions release from main for John native — 2026-11-20 WIB
 
