@@ -1,0 +1,12 @@
+name: vault
+version: 1.0.0
+description: Scoped document storage and retrieval
+author: rafid
+tools:
+  - name: john_vault
+    type: native
+permissions:
+  - sqlite:read
+  - sqlite:write
+  - filesystem:read
+frozen: true

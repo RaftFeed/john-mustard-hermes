@@ -17,6 +17,8 @@ bot.db
 *.sqlite
 data/
 vault/
+# plugins/vault is a source manifest, not runtime document storage
+!plugins/vault/
 waha_sessions/
 qr.png
 
