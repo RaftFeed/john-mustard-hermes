@@ -179,6 +179,29 @@ test("Storage: listReminders and getTodos date filtering with WIB range", () => 
   assert.strictEqual(updatedDescTodo.description, "Prompt revisi: tambahkan fitur oauth google");
 });
 
+test("Formatter: unified renderer matches native (relative dates, colors, no tags)", () => {
+  const store = new Storage(":memory:");
+  const now = Date.now();
+  store.addTodo("user1", "Beli ayam", now + 2 * 86400000, "#belanja");
+  const text = formatTodoList(store.getTodos("user1"));
+  assert.ok(text.includes("🌄 _[To-Do List]_"));
+  assert.ok(text.includes("_1. Beli ayam_"));
+  assert.ok(text.includes("H-2 ("));
+  assert.ok(text.includes("🟢"));
+  assert.ok(!text.includes("Lusa"));
+  assert.ok(!text.includes("#belanja"));
+  assert.ok(text.includes("_Semangat!_ 💪"));
+
+  const overdueId = store.addTodo("user1", "Servis motor", now - 86400000);
+  const overdue = formatTodoList(store.getTodos("user1").filter((t) => t.id === overdueId));
+  assert.ok(overdue.includes("🔴 _1. [TERLEWAT] Servis motor_"));
+  assert.ok(overdue.includes("Terlewat ("));
+
+  const noDeadline = formatTodoList([{ task: "Cuci baju" }]);
+  assert.ok(noDeadline.includes("🟠 _1. Cuci baju_"));
+  assert.ok(noDeadline.includes("└── Tanpa deadline"));
+});
+
 test("Storage: LID mappings and group chat isOwner guard", async () => {
   const { isOwner } = await import("../src/db.js");
   const store = new Storage(":memory:");
@@ -682,7 +705,7 @@ test("Storage: separate Acara and Pengingat lists and formats", () => {
 
   // Test formatPengingatList
   const formattedPengingat = formatPengingatList(pengingat);
-  assert.ok(formattedPengingat.includes("[Daftar Pengingat]"));
+  assert.ok(formattedPengingat.includes("[Pengingat]"));
   assert.ok(formattedPengingat.includes("Minum vitamin C"));
   assert.ok(!formattedPengingat.includes("Rekap harian"));
   assert.ok(!formattedPengingat.includes("[Sistem]"));

@@ -492,7 +492,7 @@ test("Commands: #acara and #pengingat separate lists, targeted delete, and #dail
 
   // executeFastCommand #pengingat: MUST have Beli galon, MUST NOT have Rekap harian or Webinar
   const resPengingat = await executeFastCommand(parseFastCommand("#pengingat"), ctx);
-  assert.ok(resPengingat.includes("[Daftar Pengingat]"));
+  assert.ok(resPengingat.includes("[Pengingat]"));
   assert.ok(resPengingat.includes("Beli galon air"));
   assert.ok(!resPengingat.includes("Rekap harian"));
   assert.ok(!resPengingat.includes("[Sistem]"));

@@ -448,15 +448,14 @@ test("LLM Tools: addTodo/updateTodo return a formatted confirmation card", async
 
   const resAdd = await executeTool("addTodo", {
     task: "Cek broksum Stockbit",
-    deadlineIso: "2026-09-30T16:30:00+07:00",
+    deadlineIso: "2030-09-30T16:30:00+07:00",
     tag: "saham"
   }, { store, chatId });
 
   assert.strictEqual(resAdd.toolResult.success, true);
-  assert.ok(resAdd.formattedList.includes("*Cek broksum Stockbit*"));
-  assert.ok(resAdd.formattedList.includes("├── "));
-  assert.ok(resAdd.formattedList.includes("#saham"));
-  assert.ok(resAdd.formattedList.includes("└── `"));
+  assert.ok(resAdd.formattedList.includes("_1. Cek broksum Stockbit_"));
+  assert.ok(resAdd.formattedList.includes("└── "));
+  assert.ok(!resAdd.formattedList.includes("#saham"), "Tags must never be rendered");
   assert.ok(!/\bid:\s*\d+/i.test(resAdd.formattedList));
 
   const resUpd = await executeTool("updateTodo", {
@@ -465,10 +464,9 @@ test("LLM Tools: addTodo/updateTodo return a formatted confirmation card", async
   }, { store, chatId });
 
   assert.strictEqual(resUpd.toolResult.success, true);
-  assert.ok(resUpd.formattedList.includes("*Cek broksum Stockbit (revisi)*"));
-  assert.ok(resUpd.formattedList.includes("├── "));
-  assert.ok(resUpd.formattedList.includes("#saham"));
-  assert.ok(resUpd.formattedList.includes("└── `"));
+  assert.ok(resUpd.formattedList.includes("_1. Cek broksum Stockbit (revisi)_"));
+  assert.ok(resUpd.formattedList.includes("└── "));
+  assert.ok(!resUpd.formattedList.includes("#saham"), "Tags must never be rendered");
 });
 
 test("LLM Tools: addReminder and updateReminder return a formatted single reminder card", async () => {
@@ -483,9 +481,9 @@ test("LLM Tools: addReminder and updateReminder return a formatted single remind
   }, { store, chatId });
 
   assert.strictEqual(resAdd.toolResult.success, true);
-  assert.ok(resAdd.formattedList.includes("*TM Valorant Senin*"));
-  assert.ok(resAdd.formattedList.includes("├── "));
-  assert.ok(resAdd.formattedList.includes("`Sekali #acara`"));
+  assert.ok(resAdd.formattedList.includes("_1. TM Valorant Senin_"));
+  assert.ok(resAdd.formattedList.includes("└── "));
+  assert.ok(!resAdd.formattedList.includes("`Sekali #acara`"), "Tags must never be rendered");
 
   const resUpd = await executeTool("updateReminder", {
     reminderId: resAdd.toolResult.id,
@@ -493,9 +491,9 @@ test("LLM Tools: addReminder and updateReminder return a formatted single remind
   }, { store, chatId });
 
   assert.strictEqual(resUpd.toolResult.success, true);
-  assert.ok(resUpd.formattedList.includes("*TM Valorant Senin (Final)*"));
-  assert.ok(resUpd.formattedList.includes("├── "));
-  assert.ok(resUpd.formattedList.includes("`Sekali #acara`"));
+  assert.ok(resUpd.formattedList.includes("_1. TM Valorant Senin (Final)_"));
+  assert.ok(resUpd.formattedList.includes("└── "));
+  assert.ok(!resUpd.formattedList.includes("`Sekali #acara`"), "Tags must never be rendered");
   assert.ok(!resUpd.formattedList.includes("[Daftar Acara & Agenda]"), "Must be a single card, not full list");
 });
 
@@ -520,7 +518,7 @@ test("LLM Tools: listReminders supports category 'acara' and 'pengingat'", async
   // category: "pengingat"
   const resPengingat = await executeTool("listReminders", { category: "pengingat" }, { store, chatId });
   assert.strictEqual(resPengingat.toolResult.success, true);
-  assert.ok(resPengingat.formattedList.includes("[Daftar Pengingat]"));
+  assert.ok(resPengingat.formattedList.includes("[Pengingat]"));
   assert.ok(resPengingat.formattedList.includes("Beli galon air"));
   assert.ok(!resPengingat.formattedList.includes("Rekap harian"));
   assert.ok(!resPengingat.formattedList.includes("[Sistem]"));
@@ -551,7 +549,7 @@ test("LLM Engine: Hermes addTodo confirms one mutation with a card", async () =>
             parts: [{
               functionCall: {
                 name: "addTodo",
-                args: { task: "Cek broksum Stockbit", deadlineIso: "2026-09-30T16:30:00+07:00", tag: "saham" }
+                args: { task: "Cek broksum Stockbit", deadlineIso: "2030-09-30T16:30:00+07:00", tag: "saham" }
               }
             }]
           }
@@ -572,10 +570,9 @@ test("LLM Engine: Hermes addTodo confirms one mutation with a card", async () =>
     assert.strictEqual(fetchCallCount, 2, "Hermes proposes one tool action then provides a final response");
     assert.strictEqual(store.getTodos("6285236467838").length, 1, "Finalization must not repeat addTodo");
     assert.ok(reply.includes("Udah dicatet ya"));
-    assert.ok(reply.includes("*Cek broksum Stockbit*"));
-    assert.ok(reply.includes("├── "));
-    assert.ok(reply.includes("#saham"));
-    assert.ok(reply.includes("└── `"));
+    assert.ok(reply.includes("_1. Cek broksum Stockbit_"));
+    assert.ok(reply.includes("└── "));
+    assert.ok(!reply.includes("#saham"), "Tags must never be rendered");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -620,9 +617,9 @@ test("LLM Engine: Hermes addReminder confirms one mutation with a card", async (
     assert.strictEqual(fetchCallCount, 2, "Hermes proposes one tool action then provides a final response");
     assert.strictEqual(store.getReminderIndexSnapshot("6285236467838").length, 1, "Finalization must not repeat addReminder");
     assert.ok(reply.includes("Udah dicatet ya"), "Salute header should be present");
-    assert.ok(reply.includes("*Rapat Pleno*"), "Card title should be present");
-    assert.ok(reply.includes("├── "), "Branch line should be present");
-    assert.ok(reply.includes("`Sekali #acara`"), "Tag line should be present");
+    assert.ok(reply.includes("_1. Rapat Pleno_"), "Card title should be present");
+    assert.ok(reply.includes("└── "), "Branch line should be present");
+    assert.ok(!reply.includes("`Sekali #acara`"), "Tags must never be rendered");
     assert.ok(!reply.includes("[Daftar Acara & Agenda]"), "Must not dump full event list");
   } finally {
     globalThis.fetch = originalFetch;

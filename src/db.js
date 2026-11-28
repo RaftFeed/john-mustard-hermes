@@ -950,10 +950,22 @@ export class Storage {
 
   resolveTodoIdFromQuotedText(num, quotedText, chatId) {
     if (isNaN(num) || !quotedText || typeof quotedText !== "string") return null;
-    const regex = new RegExp(`(?:\\[|\\*+\\[)${num}(?:\\]|\\]\\*+)\\s+(?:⚠️\\s+)?(?:\\[(?:SELESAI|TERLEWAT)\\]\\s+)?\\*?([^\\r\\n*]+)\\*?`, "i");
-    const match = quotedText.match(regex);
-    if (!match || !match[1]) return null;
-    const taskTitle = match[1].trim();
+    // Accept both the unified renderer (`_1. Title_`) and legacy (`[1] Title`) lists.
+    const marker = new RegExp(`(?:\\[|\\*+\\[)${num}(?:\\]|\\]\\*+)\\s+|_${num}\\.\\s+`, "i");
+    let rest = null;
+    for (const line of quotedText.split(/\r?\n/)) {
+      const match = line.match(marker);
+      if (match) {
+        rest = line.slice(match.index + match[0].length);
+        break;
+      }
+    }
+    if (rest === null) return null;
+    const taskTitle = rest
+      .replace(/^[\s*]+/, "")
+      .replace(/[*_\s]+$/, "")
+      .replace(/^(?:⚠️\s*)?(?:\[(?:SELESAI|TERLEWAT)\]\s*)+/i, "")
+      .trim();
     if (!taskTitle) return null;
 
     const found = this.findTodo ? this.findTodo(chatId, taskTitle) : null;
@@ -2247,132 +2259,135 @@ export function formatWibDateTime(dateInput) {
   return `${dayName}, ${dateNum} ${monthName} ${year} ${hours}.${minutes} WIB`;
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+const MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const DAYS_FULL_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const LIST_HEADERS = {
+  tasks: "🌄 _[To-Do List]_",
+  events: "🗓️ _[Daftar Acara & Agenda]_",
+  reminders: "⏰ _[Pengingat]_",
+};
+const LIST_CLOSINGS = {
+  tasks: "_Semangat!_ 💪",
+  events: "_Jangan sampai lupa!_ ⏰",
+  reminders: "_Jangan sampai lupa!_ ⏰",
+};
+const RECURRENCE_ID = { daily: "harian", weekly: "mingguan", monthly: "bulanan", yearly: "tahunan" };
+
+function wibDate(timestamp) {
+  return new Date(new Date(timestamp).getTime() + WIB_OFFSET_MS);
+}
+
+function wibMidnight(timestamp) {
+  const d = wibDate(timestamp);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+function wibDayDiff(timestamp, now) {
+  return Math.round((wibMidnight(timestamp) - wibMidnight(now.getTime())) / 86400000);
+}
+
+function wibStamp(timestamp) {
+  const d = wibDate(timestamp);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${d.getUTCDate()} ${MONTHS_ID[d.getUTCMonth()]} ${d.getUTCFullYear()} ${hh}:${mm}`;
+}
+
+export function relativeDateLabel(timestamp, now = new Date()) {
+  if (!timestamp) return { label: "Tanpa deadline", days: null };
+  const days = wibDayDiff(timestamp, now);
+  if (timestamp < now.getTime()) return { label: `Terlewat (${wibStamp(timestamp)})`, days };
+  if (days === 0) return { label: `Hari ini (${wibStamp(timestamp)})`, days };
+  if (days === 1) return { label: `Besok (${wibStamp(timestamp)})`, days };
+  return { label: `H-${days} (${wibStamp(timestamp)})`, days };
+}
+
+export function colorForDays(days) {
+  if (days === null || days === undefined) return "🟠";
+  if (days <= 0) return "🔴";
+  return days === 1 ? "🟡" : "🟢";
+}
+
+export function greetingFor(now = new Date()) {
+  const hour = wibDate(now.getTime()).getUTCHours();
+  if (hour >= 5 && hour < 11) return "_Selamat pagi!_";
+  if (hour >= 11 && hour < 15) return "_Selamat siang!_";
+  if (hour >= 15 && hour < 18) return "_Selamat sore!_";
+  return "_Selamat malam!_";
+}
+
+function trimDetail(text, max = 90) {
+  const value = String(text || "").replace(/\s+/g, " ").trim();
+  return value.length > max ? value.slice(0, max - 1) + "…" : value;
+}
+
+function splitMessage(message) {
+  const text = String(message || "");
+  const cut = text.indexOf("\n");
+  return cut === -1 ? [text, ""] : [text.slice(0, cut), text.slice(cut + 1)];
+}
+
+export function renderItemCard({ index, title, emoji, label, description = "", recurring = "", statusPrefix = "" }) {
+  const branches = [label];
+  if (description) branches.push(trimDetail(description));
+  if (recurring) branches.push(`Berulang ${RECURRENCE_ID[recurring] || recurring}`);
+  const lines = [`${emoji} _${index}. ${statusPrefix}${title}_`];
+  branches.forEach((branch, i) => {
+    lines.push(`${i === branches.length - 1 ? "└──" : "├──"} ${branch}`);
+  });
+  return lines.join("\n");
+}
+
+function listHeader(kind, dayRange) {
+  if (!dayRange) return LIST_HEADERS[kind];
+  const dObj = new Date(dayRange.startOfDay + WIB_OFFSET_MS);
+  const dayName = DAYS_FULL_ID[dObj.getUTCDay()];
+  const when = `${dayName}, ${dayRange.d} ${MONTHS_ID[dayRange.m - 1]} ${dayRange.y}`;
+  if (kind === "tasks") return `🌄 _[To-Do List - ${when}]_`;
+  if (kind === "events") return `🗓️ _[Jadwal Hari ${when}]_`;
+  return `⏰ _[Pengingat Hari ${when}]_`;
+}
+
+function emptyListText(kind, dayRange) {
+  const header = LIST_HEADERS[kind];
+  if (!dayRange) {
+    if (kind === "tasks") return `${header}\nTidak ada tugas pending. To-do list aman semua.`;
+    if (kind === "events") return `${header}\nBelum ada jadwal acara aktif.`;
+    return `${header}\nBelum ada pengingat aktif.`;
+  }
+  const dObj = new Date(dayRange.startOfDay + WIB_OFFSET_MS);
+  const dayName = DAYS_FULL_ID[dObj.getUTCDay()];
+  const when = `${dayName}, ${dayRange.d} ${MONTHS_ID[dayRange.m - 1]} ${dayRange.y}`;
+  if (kind === "tasks") return `${header}\nTidak ada tugas atau deadline untuk hari ${when}. Santai dulu!`;
+  if (kind === "events") return `${header}\nTidak ada jadwal acara atau agenda untuk hari ${when}. Santai dulu!`;
+  return `${header}\nTidak ada pengingat untuk hari ${when}. Santai dulu!`;
+}
+
+function renderAgendaCards(rows, now) {
+  return rows.map((r, idx) => {
+    const target = r.event_at || r.remind_at;
+    const isOverdue = Boolean(target && target < now.getTime());
+    const { label, days } = relativeDateLabel(target, now);
+    const [title, detail] = splitMessage(r.message);
+    return renderItemCard({
+      index: idx + 1,
+      title,
+      emoji: colorForDays(days),
+      label,
+      description: r.description || detail,
+      recurring: r.recurrence,
+      statusPrefix: isOverdue ? "[TERLEWAT] " : "",
+    });
+  });
+}
+
 export function formatRemindersList(reminders = [], options = {}) {
   const dayRange = options?.targetDate ? parseWibDayRange(options.targetDate) : null;
-  const fullDaysId = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-  const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-
   const filtered = (reminders || []).filter((r) => r.task_type !== "scheduled_action");
-
-  if (!filtered || filtered.length === 0) {
-    if (dayRange) {
-      const dObj = new Date(dayRange.startOfDay + 7 * 3600 * 1000);
-      const dayName = fullDaysId[dObj.getUTCDay()];
-      return `*[Daftar Acara & Agenda]*\nTidak ada jadwal acara atau agenda untuk hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}. Santai dulu!`;
-    }
-    return "*[Daftar Acara & Agenda]*\nBelum ada jadwal acara atau agenda aktif.";
-  }
-
   const now = new Date();
-  const daysId = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-
-  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-  function getWibMidnight(date) {
-    const d = new Date(date.getTime() + WIB_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  }
-
-  const nowWib = new Date(now.getTime() + WIB_OFFSET_MS);
-  const hour = nowWib.getUTCHours();
-  let salam = "Selamat pagi";
-  if (hour >= 11 && hour < 15) salam = "Selamat siang";
-  else if (hour >= 15 && hour < 18) salam = "Selamat sore";
-  else if (hour >= 18 || hour < 4) salam = "Selamat malam";
-
-  let header = `🗓️ [Daftar Acara & Agenda]\n_${salam}!_\n`;
-  if (dayRange) {
-    const dObj = new Date(dayRange.startOfDay + WIB_OFFSET_MS);
-    const dayName = fullDaysId[dObj.getUTCDay()];
-    header = `🗓️ [Jadwal Hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}]\n_${salam}!_\n`;
-  }
-
-  const lines = [header];
-
-  filtered.forEach((r, idx) => {
-    let badge = "⚪";
-    let scheduleStr = "Tanpa jadwal";
-    const targetTimestamp = r.event_at || r.remind_at;
-    const isOverdue = targetTimestamp && targetTimestamp < now.getTime();
-
-    if (isOverdue) {
-      badge = "🔴";
-    } else if (targetTimestamp) {
-      const targetDate = new Date(targetTimestamp);
-      const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-
-      if (diffDays <= 0) badge = "🔴";
-      else if (diffDays === 1) badge = "🟠";
-      else if (diffDays <= 3) badge = "🟡";
-      else badge = "🟢";
-
-      const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[targetWib.getUTCDay()];
-      const dateNum = targetWib.getUTCDate();
-      const monthName = monthsId[targetWib.getUTCMonth()];
-      const year = targetWib.getUTCFullYear();
-      const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 1) {
-        scheduleStr = `Besok (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays === 0) {
-        scheduleStr = `Hari ini (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays < 0) {
-        scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        scheduleStr = `H-${diffDays} (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    if (isOverdue) {
-      const targetDate = new Date(targetTimestamp);
-      const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-      const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[targetWib.getUTCDay()];
-      const dateNum = targetWib.getUTCDate();
-      const monthName = monthsId[targetWib.getUTCMonth()];
-      const year = targetWib.getUTCFullYear();
-      const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 0) {
-        scheduleStr = `Terlewat (Hari ini, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    const pillTokens = [];
-    if (r.recurrence === "daily") {
-      pillTokens.push("Harian");
-    } else if (r.recurrence === "weekly") {
-      pillTokens.push("Mingguan");
-    } else if (r.recurrence) {
-      pillTokens.push(r.recurrence);
-    } else {
-      pillTokens.push("Sekali");
-    }
-
-    if (isOverdue) {
-      pillTokens.push("[Terlewat]");
-    }
-
-    if (r.task_type && r.task_type !== "reminder") {
-      pillTokens.push(`#${r.task_type.replace(/^#/, "")}`);
-    }
-
-    const tagLine = `\`${pillTokens.join(" ")}\``;
-    const titleText = isOverdue ? `*[${idx + 1}] ⚠️ [TERLEWAT] ${r.message}*` : `*[${idx + 1}] ${r.message}*`;
-
-    lines.push(`${badge} ${titleText}`);
-    lines.push(`├── ${scheduleStr}`);
-    lines.push(`└── ${tagLine}\n`);
-  });
-
-  lines.push("_Semangat!_ 💪");
-  return lines.join("\n").trim();
+  if (filtered.length === 0) return emptyListText("events", dayRange);
+  return [listHeader("events", dayRange), greetingFor(now), ...renderAgendaCards(filtered, now), LIST_CLOSINGS.events].join("\n\n").trim();
 }
 
 export function formatAcaraList(events = [], options = {}) {
@@ -2380,127 +2395,10 @@ export function formatAcaraList(events = [], options = {}) {
     if (r.task_type === "scheduled_action") return false;
     return Boolean(r.event_at || r.task_type === "event" || EVENT_REGEX.test(r.message || ""));
   });
-
   const dayRange = options?.targetDate ? parseWibDayRange(options.targetDate) : null;
-  const fullDaysId = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-  const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-
-  if (!filtered || filtered.length === 0) {
-    if (dayRange) {
-      const dObj = new Date(dayRange.startOfDay + 7 * 3600 * 1000);
-      const dayName = fullDaysId[dObj.getUTCDay()];
-      return `*[Daftar Acara & Agenda]*\nTidak ada jadwal acara atau agenda untuk hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}. Santai dulu!`;
-    }
-    return "*[Daftar Acara & Agenda]*\nBelum ada jadwal acara aktif.";
-  }
-
   const now = new Date();
-  const daysId = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-  function getWibMidnight(date) {
-    const d = new Date(date.getTime() + WIB_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  }
-
-  const nowWib = new Date(now.getTime() + WIB_OFFSET_MS);
-  const hour = nowWib.getUTCHours();
-  let salam = "Selamat pagi";
-  if (hour >= 11 && hour < 15) salam = "Selamat siang";
-  else if (hour >= 15 && hour < 18) salam = "Selamat sore";
-  else if (hour >= 18 || hour < 4) salam = "Selamat malam";
-
-  let header = `🗓️ [Daftar Acara & Agenda]\n_${salam}!_\n`;
-  if (dayRange) {
-    const dObj = new Date(dayRange.startOfDay + WIB_OFFSET_MS);
-    const dayName = fullDaysId[dObj.getUTCDay()];
-    header = `🗓️ [Jadwal Hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}]\n_${salam}!_\n`;
-  }
-
-  const lines = [header];
-
-  filtered.forEach((r, idx) => {
-    let badge = "⚪";
-    let scheduleStr = "Tanpa jadwal";
-    const targetTimestamp = r.event_at || r.remind_at;
-    const isOverdue = targetTimestamp && targetTimestamp < now.getTime();
-
-    if (isOverdue) {
-      badge = "🔴";
-    } else if (targetTimestamp) {
-      const targetDate = new Date(targetTimestamp);
-      const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-
-      if (diffDays <= 0) badge = "🔴";
-      else if (diffDays === 1) badge = "🟠";
-      else if (diffDays <= 3) badge = "🟡";
-      else badge = "🟢";
-
-      const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[targetWib.getUTCDay()];
-      const dateNum = targetWib.getUTCDate();
-      const monthName = monthsId[targetWib.getUTCMonth()];
-      const year = targetWib.getUTCFullYear();
-      const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 1) {
-        scheduleStr = `Besok (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays === 0) {
-        scheduleStr = `Hari ini (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays < 0) {
-        scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        scheduleStr = `H-${diffDays} (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    if (isOverdue) {
-      const targetDate = new Date(targetTimestamp);
-      const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-      const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[targetWib.getUTCDay()];
-      const dateNum = targetWib.getUTCDate();
-      const monthName = monthsId[targetWib.getUTCMonth()];
-      const year = targetWib.getUTCFullYear();
-      const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 0) {
-        scheduleStr = `Terlewat (Hari ini, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    const pillTokens = [];
-    if (r.recurrence === "daily") {
-      pillTokens.push("Harian");
-    } else if (r.recurrence === "weekly") {
-      pillTokens.push("Mingguan");
-    } else if (r.recurrence) {
-      pillTokens.push(r.recurrence);
-    } else {
-      pillTokens.push("Sekali");
-    }
-
-    if (isOverdue) {
-      pillTokens.push("[Terlewat]");
-    }
-
-    pillTokens.push("#acara");
-
-    const tagLine = `\`${pillTokens.join(" ")}\``;
-    const titleText = isOverdue ? `*[${idx + 1}] ⚠️ [TERLEWAT] ${r.message}*` : `*[${idx + 1}] ${r.message}*`;
-
-    lines.push(`${badge} ${titleText}`);
-    lines.push(`├── ${scheduleStr}`);
-    lines.push(`└── ${tagLine}\n`);
-  });
-
-  lines.push("_Semangat!_ 💪");
-  return lines.join("\n").trim();
+  if (filtered.length === 0) return emptyListText("events", dayRange);
+  return [listHeader("events", dayRange), greetingFor(now), ...renderAgendaCards(filtered, now), LIST_CLOSINGS.events].join("\n\n").trim();
 }
 
 export function formatPengingatList(reminders = [], options = {}) {
@@ -2509,127 +2407,10 @@ export function formatPengingatList(reminders = [], options = {}) {
     const isEvent = Boolean(r.event_at || r.task_type === "event" || EVENT_REGEX.test(r.message || ""));
     return !isEvent;
   });
-
   const dayRange = options?.targetDate ? parseWibDayRange(options.targetDate) : null;
-  const fullDaysId = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-  const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-
-  if (!filtered || filtered.length === 0) {
-    if (dayRange) {
-      const dObj = new Date(dayRange.startOfDay + 7 * 3600 * 1000);
-      const dayName = fullDaysId[dObj.getUTCDay()];
-      return `*[Daftar Pengingat]*\nTidak ada pengingat untuk hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}. Santai dulu!`;
-    }
-    return "*[Daftar Pengingat]*\nBelum ada pengingat aktif.\n_Pengingat otomatis aktif H-1 jam untuk deadline to-do & jadwal acara, serta rekap harian 07:00 WIB._";
-  }
-
   const now = new Date();
-  const daysId = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-  function getWibMidnight(date) {
-    const d = new Date(date.getTime() + WIB_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  }
-
-  const nowWib = new Date(now.getTime() + WIB_OFFSET_MS);
-  const hour = nowWib.getUTCHours();
-  let salam = "Selamat pagi";
-  if (hour >= 11 && hour < 15) salam = "Selamat siang";
-  else if (hour >= 15 && hour < 18) salam = "Selamat sore";
-  else if (hour >= 18 || hour < 4) salam = "Selamat malam";
-
-  let header = `⏰ [Daftar Pengingat]\n_${salam}!_\n`;
-  if (dayRange) {
-    const dObj = new Date(dayRange.startOfDay + WIB_OFFSET_MS);
-    const dayName = fullDaysId[dObj.getUTCDay()];
-    header = `⏰ [Pengingat Hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}]\n_${salam}!_\n`;
-  }
-
-  const lines = [header];
-
-  filtered.forEach((r, idx) => {
-    let badge = "⚪";
-    let scheduleStr = "Tanpa jadwal";
-    const targetTimestamp = r.event_at || r.remind_at;
-    const isOverdue = targetTimestamp && targetTimestamp < now.getTime();
-
-    if (isOverdue) {
-      badge = "🔴";
-    } else if (targetTimestamp) {
-      const targetDate = new Date(targetTimestamp);
-      const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-
-      if (diffDays <= 0) badge = "🔴";
-      else if (diffDays === 1) badge = "🟠";
-      else if (diffDays <= 3) badge = "🟡";
-      else badge = "🟢";
-
-      const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[targetWib.getUTCDay()];
-      const dateNum = targetWib.getUTCDate();
-      const monthName = monthsId[targetWib.getUTCMonth()];
-      const year = targetWib.getUTCFullYear();
-      const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 1) {
-        scheduleStr = `Besok (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays === 0) {
-        scheduleStr = `Hari ini (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays < 0) {
-        scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        scheduleStr = `H-${diffDays} (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    if (isOverdue) {
-      const targetDate = new Date(targetTimestamp);
-      const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-      const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[targetWib.getUTCDay()];
-      const dateNum = targetWib.getUTCDate();
-      const monthName = monthsId[targetWib.getUTCMonth()];
-      const year = targetWib.getUTCFullYear();
-      const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 0) {
-        scheduleStr = `Terlewat (Hari ini, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    const pillTokens = [];
-    if (r.recurrence === "daily") {
-      pillTokens.push("Harian");
-    } else if (r.recurrence === "weekly") {
-      pillTokens.push("Mingguan");
-    } else if (r.recurrence) {
-      pillTokens.push(r.recurrence);
-    } else {
-      pillTokens.push("Sekali");
-    }
-
-    if (isOverdue) {
-      pillTokens.push("[Terlewat]");
-    }
-
-    pillTokens.push("#pengingat");
-
-    const tagLine = `\`${pillTokens.join(" ")}\``;
-    const titleText = isOverdue ? `*[${idx + 1}] ⚠️ [TERLEWAT] ${r.message}*` : `*[${idx + 1}] ${r.message}*`;
-
-    lines.push(`${badge} ${titleText}`);
-    lines.push(`├── ${scheduleStr}`);
-    lines.push(`└── ${tagLine}\n`);
-  });
-
-  lines.push("_Jangan sampai lupa!_ ⏰");
-  return lines.join("\n").trim();
+  if (filtered.length === 0) return emptyListText("reminders", dayRange);
+  return [listHeader("reminders", dayRange), greetingFor(now), ...renderAgendaCards(filtered, now), LIST_CLOSINGS.reminders].join("\n\n").trim();
 }
 
 export function formatNotesList(notes = []) {
@@ -2719,152 +2500,30 @@ export function formatVaultList(files = []) {
 
 export function formatTodoList(todos, isGroup = false, options = {}) {
   const dayRange = options?.targetDate ? parseWibDayRange(options.targetDate) : null;
-  const fullDaysId = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-  const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-
-  if (!todos || todos.length === 0) {
-    if (dayRange) {
-      const dObj = new Date(dayRange.startOfDay + 7 * 3600 * 1000);
-      const dayName = fullDaysId[dObj.getUTCDay()];
-      return `*[To-Do List]*\nTidak ada tugas atau deadline untuk hari ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}. Santai dulu!`;
-    }
-    return "*Tidak ada tugas pending.* To-do list aman semua.";
-  }
-
   const now = new Date();
-  const daysId = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-
-  // WIB (UTC+7) midnight helper for exact calendar-day countdown
-  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-  function getWibMidnight(date) {
-    const d = new Date(date.getTime() + WIB_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  }
-
-  const nowWib = new Date(now.getTime() + WIB_OFFSET_MS);
-  const hour = nowWib.getUTCHours();
-  let salam = "Selamat pagi";
-  if (hour >= 11 && hour < 15) salam = "Selamat siang";
-  else if (hour >= 15 && hour < 18) salam = "Selamat sore";
-  else if (hour >= 18 || hour < 4) salam = "Selamat malam";
-
-  let header = `🌄 [To-Do List]\n_${salam}!_\n`;
-  if (dayRange) {
-    const dObj = new Date(dayRange.startOfDay + WIB_OFFSET_MS);
-    const dayName = fullDaysId[dObj.getUTCDay()];
-    header = `🌄 [To-Do List - ${dayName}, ${dayRange.d} ${monthsId[dayRange.m - 1]} ${dayRange.y}]\n_${salam}!_\n`;
-  }
-
-  const lines = [header];
-
-  todos.forEach((item, index) => {
-    let badge = "⚪";
-    let deadlineStr = "Tanpa deadline";
-    const isDone = Boolean(item.done);
-    const isOverdue = !isDone && item.deadline && item.deadline < now.getTime();
-
-    if (isDone) {
-      badge = "✅";
-    } else if (isOverdue) {
-      badge = "🔴";
-    } else if (item.deadline) {
-      const dl = new Date(item.deadline);
-      const diffDays = Math.round((getWibMidnight(dl) - getWibMidnight(now)) / (24 * 3600 * 1000));
-
-      if (diffDays <= 0) badge = "🔴";
-      else if (diffDays === 1) badge = "🟠";
-      else if (diffDays <= 3) badge = "🟡";
-      else badge = "🟢";
-
-      const dlWib = new Date(dl.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[dlWib.getUTCDay()];
-      const dateNum = dlWib.getUTCDate();
-      const monthName = monthsId[dlWib.getUTCMonth()];
-      const year = dlWib.getUTCFullYear();
-      const hours = String(dlWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(dlWib.getUTCMinutes()).padStart(2, "0");
-
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 1) {
-        deadlineStr = `Besok (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays === 0) {
-        deadlineStr = `Hari ini (${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else if (diffDays < 0) {
-        deadlineStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        deadlineStr = `H-${diffDays} (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
+  if (!todos || todos.length === 0) return emptyListText("tasks", dayRange);
+  const cards = todos.map((item, index) => {
+    if (item.done) {
+      return renderItemCard({
+        index: index + 1,
+        title: item.task,
+        emoji: "✅",
+        label: item.deadline ? `${wibStamp(item.deadline)} (Selesai)` : "Selesai",
+        statusPrefix: "[SELESAI] ",
+      });
     }
-
-    if (isOverdue) {
-      const dl = new Date(item.deadline);
-      const diffDays = Math.round((getWibMidnight(dl) - getWibMidnight(now)) / (24 * 3600 * 1000));
-      const dlWib = new Date(dl.getTime() + WIB_OFFSET_MS);
-      const dayName = daysId[dlWib.getUTCDay()];
-      const dateNum = dlWib.getUTCDate();
-      const monthName = monthsId[dlWib.getUTCMonth()];
-      const year = dlWib.getUTCFullYear();
-      const hours = String(dlWib.getUTCHours()).padStart(2, "0");
-      const minutes = String(dlWib.getUTCMinutes()).padStart(2, "0");
-      const jamStr = `${hours}:${minutes}`;
-
-      if (diffDays === 0) {
-        deadlineStr = `Terlewat (Hari ini, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      } else {
-        deadlineStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-      }
-    }
-
-    if (isDone) {
-      if (item.deadline) {
-        const dl = new Date(item.deadline);
-        const dlWib = new Date(dl.getTime() + WIB_OFFSET_MS);
-        const dayName = daysId[dlWib.getUTCDay()];
-        const dateNum = dlWib.getUTCDate();
-        const monthName = monthsId[dlWib.getUTCMonth()];
-        const year = dlWib.getUTCFullYear();
-        const hours = String(dlWib.getUTCHours()).padStart(2, "0");
-        const minutes = String(dlWib.getUTCMinutes()).padStart(2, "0");
-        deadlineStr = `${dayName}, ${dateNum} ${monthName} ${year} ${hours}:${minutes} (Selesai)`;
-      } else {
-        deadlineStr = "Selesai";
-      }
-    }
-
-    const tagBase = item.tag ? item.tag.trim() : "#tugas";
-    const tagTokens = tagBase.split(/\s+/).filter(Boolean).map((t) => {
-      const clean = t.replace(/^`+|`+$/g, "");
-      return clean.startsWith("#") || clean.startsWith("[") ? clean : `#${clean}`;
+    const isOverdue = Boolean(item.deadline && item.deadline < now.getTime());
+    const { label, days } = relativeDateLabel(item.deadline, now);
+    return renderItemCard({
+      index: index + 1,
+      title: item.task,
+      emoji: colorForDays(days),
+      label,
+      recurring: item.recurrence,
+      statusPrefix: isOverdue ? "[TERLEWAT] " : "",
     });
-
-    if (item.category === "routine") {
-      tagTokens.push("[Rutin]");
-    }
-    if (isDone) {
-      tagTokens.push("[Selesai]");
-    } else if (isOverdue) {
-      tagTokens.push("[Terlewat]");
-    }
-    if (isGroup && item.assignee) {
-      tagTokens.push(`[👤 ${item.assignee}]`);
-    }
-
-    const tagLine = tagTokens.length > 0 ? `\`${tagTokens.join(" ")}\`` : "`#tugas`";
-    let titleText = `*[${index + 1}] ${item.task}*`;
-    if (isDone) {
-      titleText = `*[${index + 1}] [SELESAI] ${item.task}*`;
-    } else if (isOverdue) {
-      titleText = `*[${index + 1}] ⚠️ [TERLEWAT] ${item.task}*`;
-    }
-
-    lines.push(`${badge} ${titleText}`);
-    lines.push(`├── ${deadlineStr}`);
-    lines.push(`└── ${tagLine}\n`);
   });
-
-  lines.push("_Semangat!_ 💪");
-  return lines.join("\n").trim();
+  return [listHeader("tasks", dayRange), greetingFor(now), ...cards, LIST_CLOSINGS.tasks].join("\n\n").trim();
 }
 
 export function formatTodoDetail(todo) {
@@ -2920,184 +2579,42 @@ export function formatTodoDeadlineRelative(deadline) {
 export function formatTodoCard(todo, isGroup = false) {
   if (!todo) return "";
   const now = new Date();
-  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-  const daysId = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-  const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-  function getWibMidnight(date) {
-    const d = new Date(date.getTime() + WIB_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  if (todo.done) {
+    return renderItemCard({
+      index: 1,
+      title: todo.task,
+      emoji: "✅",
+      label: todo.deadline ? `${wibStamp(todo.deadline)} (Selesai)` : "Selesai",
+      statusPrefix: "[SELESAI] ",
+    });
   }
-
-  let badge = "⚪";
-  let deadlineStr = "Tanpa deadline";
-  const isDone = Boolean(todo.done);
-  const isOverdue = !isDone && todo.deadline && todo.deadline < now.getTime();
-
-  if (isDone) {
-    badge = "✅";
-  } else if (isOverdue) {
-    badge = "🔴";
-  } else if (todo.deadline) {
-    const dl = new Date(todo.deadline);
-    const diffDays = Math.round((getWibMidnight(dl) - getWibMidnight(now)) / (24 * 3600 * 1000));
-
-    if (diffDays <= 0) badge = "🔴";
-    else if (diffDays === 1) badge = "🟠";
-    else if (diffDays <= 3) badge = "🟡";
-    else badge = "🟢";
-
-    const dlWib = new Date(dl.getTime() + WIB_OFFSET_MS);
-    const dayName = daysId[dlWib.getUTCDay()];
-    const dateNum = dlWib.getUTCDate();
-    const monthName = monthsId[dlWib.getUTCMonth()];
-    const year = dlWib.getUTCFullYear();
-    const hours = String(dlWib.getUTCHours()).padStart(2, "0");
-    const minutes = String(dlWib.getUTCMinutes()).padStart(2, "0");
-    const jamStr = `${hours}:${minutes}`;
-
-    if (diffDays === 1) {
-      deadlineStr = `Besok (${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else if (diffDays === 0) {
-      deadlineStr = `Hari ini (${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else if (diffDays < 0) {
-      deadlineStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else {
-      deadlineStr = `H-${diffDays} (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    }
-  }
-
-  if (isOverdue) {
-    const dl = new Date(todo.deadline);
-    const diffDays = Math.round((getWibMidnight(dl) - getWibMidnight(now)) / (24 * 3600 * 1000));
-    const dlWib = new Date(dl.getTime() + WIB_OFFSET_MS);
-    const dayName = daysId[dlWib.getUTCDay()];
-    const dateNum = dlWib.getUTCDate();
-    const monthName = monthsId[dlWib.getUTCMonth()];
-    const year = dlWib.getUTCFullYear();
-    const hours = String(dlWib.getUTCHours()).padStart(2, "0");
-    const minutes = String(dlWib.getUTCMinutes()).padStart(2, "0");
-    const jamStr = `${hours}:${minutes}`;
-
-    if (diffDays === 0) {
-      deadlineStr = `Terlewat (Hari ini, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else {
-      deadlineStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    }
-  }
-
-  const tagBase = todo.tag && String(todo.tag).trim() ? String(todo.tag).trim() : "#tugas";
-  const tagTokens = tagBase.split(/\s+/).filter(Boolean).map((t) => {
-    const clean = t.replace(/^`+|`+$/g, "");
-    return clean.startsWith("#") || clean.startsWith("[") ? clean : `#${clean}`;
+  const isOverdue = Boolean(todo.deadline && todo.deadline < now.getTime());
+  const { label, days } = relativeDateLabel(todo.deadline, now);
+  return renderItemCard({
+    index: 1,
+    title: todo.task,
+    emoji: colorForDays(days),
+    label,
+    statusPrefix: isOverdue ? "[TERLEWAT] " : "",
   });
-
-  if (todo.category === "routine" && !tagTokens.includes("[Rutin]")) {
-    tagTokens.push("[Rutin]");
-  }
-  if (isDone && !tagTokens.includes("[Selesai]")) {
-    tagTokens.push("[Selesai]");
-  } else if (isOverdue && !tagTokens.includes("[Terlewat]")) {
-    tagTokens.push("[Terlewat]");
-  }
-  if (isGroup && todo.assignee) {
-    tagTokens.push(`[👤 ${todo.assignee}]`);
-  } else if (todo.assignee && !tagTokens.some((t) => t.includes(todo.assignee))) {
-    tagTokens.push(`[👤 ${todo.assignee}]`);
-  }
-
-  const tagLine = tagTokens.length > 0 ? `\`${tagTokens.join(" ")}\`` : "`#tugas`";
-  return `${badge} *${todo.task}*\n├── ${deadlineStr}\n└── ${tagLine}`;
 }
 
 export function formatReminderCard(reminder) {
   if (!reminder) return "";
   const now = new Date();
-  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-  const daysId = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-  const monthsId = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-  function getWibMidnight(date) {
-    const d = new Date(date.getTime() + WIB_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  }
-
-  let badge = "⚪";
-  let scheduleStr = "Tanpa jadwal";
-  const targetTimestamp = reminder.event_at || reminder.remind_at;
-  const isOverdue = targetTimestamp && targetTimestamp < now.getTime();
-
-  if (isOverdue) {
-    badge = "🔴";
-  } else if (targetTimestamp) {
-    const targetDate = new Date(targetTimestamp);
-    const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-
-    if (diffDays <= 0) badge = "🔴";
-    else if (diffDays === 1) badge = "🟠";
-    else if (diffDays <= 3) badge = "🟡";
-    else badge = "🟢";
-
-    const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-    const dayName = daysId[targetWib.getUTCDay()];
-    const dateNum = targetWib.getUTCDate();
-    const monthName = monthsId[targetWib.getUTCMonth()];
-    const year = targetWib.getUTCFullYear();
-    const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-    const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-    const jamStr = `${hours}:${minutes}`;
-
-    if (diffDays === 1) {
-      scheduleStr = `Besok (${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else if (diffDays === 0) {
-      scheduleStr = `Hari ini (${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else if (diffDays < 0) {
-      scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else {
-      scheduleStr = `H-${diffDays} (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    }
-  }
-
-  if (isOverdue) {
-    const targetDate = new Date(targetTimestamp);
-    const diffDays = Math.round((getWibMidnight(targetDate) - getWibMidnight(now)) / (24 * 3600 * 1000));
-    const targetWib = new Date(targetDate.getTime() + WIB_OFFSET_MS);
-    const dayName = daysId[targetWib.getUTCDay()];
-    const dateNum = targetWib.getUTCDate();
-    const monthName = monthsId[targetWib.getUTCMonth()];
-    const year = targetWib.getUTCFullYear();
-    const hours = String(targetWib.getUTCHours()).padStart(2, "0");
-    const minutes = String(targetWib.getUTCMinutes()).padStart(2, "0");
-    const jamStr = `${hours}:${minutes}`;
-
-    if (diffDays === 0) {
-      scheduleStr = `Terlewat (Hari ini, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    } else {
-      scheduleStr = `Terlewat (${dayName}, ${dateNum} ${monthName} ${year} ${jamStr})`;
-    }
-  }
-
-  const pillTokens = [];
-  if (reminder.recurrence === "daily") {
-    pillTokens.push("Harian");
-  } else if (reminder.recurrence === "weekly") {
-    pillTokens.push("Mingguan");
-  } else if (reminder.recurrence) {
-    pillTokens.push(reminder.recurrence);
-  } else {
-    pillTokens.push("Sekali");
-  }
-
-  if (isOverdue) {
-    pillTokens.push("[Terlewat]");
-  }
-
-  if (reminder.task_type && reminder.task_type !== "reminder") {
-    pillTokens.push(`#${reminder.task_type.replace(/^#/, "")}`);
-  } else {
-    pillTokens.push("#acara");
-  }
-
-  const tagLine = `\`${pillTokens.join(" ")}\``;
-  return `${badge} *${reminder.message}*\n├── ${scheduleStr}\n└── ${tagLine}`;
+  const target = reminder.event_at || reminder.remind_at;
+  const isOverdue = Boolean(target && target < now.getTime());
+  const { label, days } = relativeDateLabel(target, now);
+  const [title, detail] = splitMessage(reminder.message);
+  return renderItemCard({
+    index: 1,
+    title,
+    emoji: colorForDays(days),
+    label,
+    description: reminder.description || detail,
+    recurring: reminder.recurrence,
+    statusPrefix: isOverdue ? "[TERLEWAT] " : "",
+  });
 }
 
 export function logInteraction(db, { prompt, tools = [], status = "success", error = null }) {
@@ -3131,11 +2648,11 @@ if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/db.js")) {
   const todos = store.getTodos("user1");
   assert.strictEqual(todos.length, 1);
   const formatted = formatTodoList(todos);
-  assert.ok(formatted.includes("[1] LKP 6 Analisis Algoritme"));
-  assert.ok(formatted.includes("`#analgor [P2]`"));
-  assert.ok(formatted.includes("├── "));
+  assert.ok(formatted.includes("_1. LKP 6 Analisis Algoritme_"));
+  assert.ok(!formatted.includes("#analgor"), "Tags must never be rendered");
   assert.ok(formatted.includes("└── "));
-  assert.ok(formatted.includes("🌄 [To-Do List]"));
+  assert.strictEqual(formatted.split("\n").filter((line) => line.startsWith("└── ")).length, 1);
+  assert.ok(formatted.includes("🌄 _[To-Do List]_"));
   assert.ok(formatted.includes("_Semangat!_ 💪"));
 
   const found = store.findTodo("user1", "LKP 6");
@@ -3343,9 +2860,9 @@ if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/db.js")) {
   assert.ok(formattedRems.includes("Jemput adik di stasiun"));
   assert.ok(formattedRems.includes("Bayar listrik"));
   assert.ok(!formattedRems.includes("[ID:"));
-  assert.ok(formattedRems.includes("🗓️ [Daftar Acara & Agenda]"));
-  assert.ok(formattedRems.includes("├── "));
+  assert.ok(formattedRems.includes("🗓️ _[Daftar Acara & Agenda]_"));
   assert.ok(formattedRems.includes("└── "));
+  assert.ok(!formattedRems.includes("├── "), "Cards without description or recurrence keep one branch");
 
   // Test scheduled_action exclusion from public lists
   store.setDailyDigest("rem_user", true);
@@ -3403,9 +2920,9 @@ if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/db.js")) {
   assert.strictEqual(todosBunga[0].id, taskForBunga);
   assert.strictEqual(todosBunga[0].assignee, "Bunga");
   const formattedAssignedDm = formatTodoList(todosBunga, false);
-  assert.ok(!formattedAssignedDm.includes("👤 Bunga"), "In DM formatTodoList must NOT show assignee tag");
+  assert.ok(!formattedAssignedDm.includes("👤 Bunga"), "Assignee must never be shown");
   const formattedAssignedGroup = formatTodoList(todosBunga, true);
-  assert.ok(formattedAssignedGroup.includes("👤 Bunga"), "In group formatTodoList MUST show assignee tag");
+  assert.ok(!formattedAssignedGroup.includes("👤 Bunga"), "Assignee must never be shown, even in groups");
 
   assert.strictEqual(store.deletePerson("Bunga"), 1);
   assert.strictEqual(store.getPerson("Bunga"), null);
@@ -3422,8 +2939,8 @@ if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/db.js")) {
   assert.strictEqual(seqTodos.length, 1);
   assert.strictEqual(seqTodos[0].id, t4);
   const seqFormatted = formatTodoList(seqTodos);
-  assert.ok(seqFormatted.includes("[1] Nyapu ngepel"), "Single remaining task must display [1], not DB id [4]");
-  assert.ok(!seqFormatted.includes(`[${t4}] Nyapu ngepel`));
+  assert.ok(seqFormatted.includes("_1. Nyapu ngepel_"), "Single remaining task must display 1, not DB id 4");
+  assert.ok(!seqFormatted.includes(`${t4}. Nyapu ngepel`));
   assert.strictEqual(store.completeTodo(1, "user_seq"), 1);
   assert.strictEqual(store.getTodos("user_seq").length, 0);
 
