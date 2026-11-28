@@ -14,8 +14,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
 
+from .knowledge import default_knowledge_root
+
 WIB = timezone(timedelta(hours=7))
-DEFAULT_ROOT = Path(__file__).resolve().parents[3] / 'knowledge'
+DEFAULT_ROOT = default_knowledge_root(__file__)
 
 AUTO_WRITE_CATEGORIES = frozenset({'preferences', 'world', 'learned'})
 EXPLICIT_ONLY_CATEGORIES = frozenset({'people', 'facts'})
@@ -78,7 +80,8 @@ def record_world(topic, note, *, knowledge_root=None, now=None):
                        knowledge_root=knowledge_root, now=now)
 
 
-def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=None):
+def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=None,
+               sender=None, allow_preferences=True):
     """Deterministically learn from one turn. Returns paths written."""
     if not enabled:
         return []
@@ -87,12 +90,12 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
         return []
     lowered = text.casefold()
     source = getattr(event, 'source', None)
-    sender = getattr(source, 'user_id', '') or getattr(source, 'user_name', '') or 'umum'
+    sender = sender or getattr(source, 'user_id', '') or getattr(source, 'user_name', '') or 'umum'
     written = []
     try:
         if any(marker in lowered for marker in CORRECTION_MARKERS):
             written.append(record_correction(sender, text, knowledge_root=knowledge_root, now=now))
-        if any(marker in lowered for marker in PREFERENCE_MARKERS):
+        if allow_preferences and any(marker in lowered for marker in PREFERENCE_MARKERS):
             written.append(record_preference(sender, text, knowledge_root=knowledge_root, now=now))
         for url in URL_RE.findall(text):
             host = url.split('//', 1)[-1].split('/', 1)[0] or 'tautan'

@@ -80,6 +80,7 @@ def prepare(root, legacy, *, live=False):
                   'JOHN_MEDIA_CACHE_ROOTS': ','.join(str(profile / cache)
                       for profile in [home, home / 'profiles/owner']
                       for cache in ['cache', 'image_cache', 'audio_cache', 'video_cache', 'document_cache']),
+                  'JOHN_KNOWLEDGE_ROOT': str(root / 'knowledge'),
                   'JOHN_LEGACY_VAULT_ROOTS': '/app/vault', 'WHATSAPP_MODE': 'bot'}
     common_env['JOHN_WHATSAPP_SESSION'] = str(home / 'platforms/whatsapp/session')
     allowed = original.get('WHITELIST_PHONE') or original.get('ALLOWED_PHONE') or phone

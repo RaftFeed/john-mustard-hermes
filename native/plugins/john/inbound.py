@@ -192,7 +192,7 @@ def remember_instruction(event, store):
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
     from .attachments import record_video
-    from .persona import addressed_group, speaker_prompt
+    from .persona import addressed_group, speaker_prompt, verified_sender_name
     if not addressed_group(event):
         return {'action': 'skip'}
     route_sticker_to_vision(event)
@@ -201,14 +201,17 @@ def pre_gateway_dispatch(event, **kwargs):
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
     if reset_rewrite is not None:
         return reset_rewrite
+    pending_rewrite = None
     try:
         store = Store(get_secret('JOHN_DB_PATH', ''))
         try:
             if event.source and getattr(event.source.platform, 'value', '') == 'whatsapp':
                 pending_rewrite = resolve_pending_action(event, store)
                 if pending_rewrite:
-                    return {'action': 'rewrite', 'text': pending_rewrite}
-                remember_instruction(event, store)
+                    # Compose with speaker/knowledge/photo context instead of returning early.
+                    event.text = pending_rewrite
+                else:
+                    remember_instruction(event, store)
         finally:
             store.close()
     except (OSError, ValueError, PermissionError, sqlite3.Error):
@@ -229,10 +232,20 @@ def pre_gateway_dispatch(event, **kwargs):
     except (OSError, ValueError, PermissionError):
         pass  # A failed capture must never grant a replacement filesystem path.
     try:
-        from .learning import apply_hook
-        apply_hook(event,
-                   enabled=(get_secret('JOHN_LEARNING_ENABLED', '') or '') == '1',
-                   knowledge_root=get_secret('JOHN_KNOWLEDGE_ROOT', '') or None)
+        learning_enabled = (get_secret('JOHN_LEARNING_ENABLED', '') or '') == '1'
+        if learning_enabled:
+            from .learning import apply_hook
+            chat_type = getattr(getattr(event, 'source', None), 'chat_type', '')
+            apply_hook(event,
+                       enabled=True,
+                       knowledge_root=get_secret('JOHN_KNOWLEDGE_ROOT', '') or None,
+                       sender=verified_sender_name(event, read_config=get_secret) or None,
+                       allow_preferences=(chat_type == 'dm'))
     except (OSError, ValueError, TypeError):
         pass  # Learning is best-effort and never blocks the turn.
-    return capture_photo(event, read_config=get_secret)
+    photo_result = capture_photo(event, read_config=get_secret)
+    if photo_result is not None:
+        return photo_result
+    if pending_rewrite is not None:
+        return {'action': 'rewrite', 'text': pending_rewrite}
+    return None

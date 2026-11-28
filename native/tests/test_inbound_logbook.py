@@ -102,3 +102,17 @@ class InboundLogbookTests(unittest.TestCase):
         result = capture_photo(self.event(), read_config=config)
         self.assertNotIn('Draft ID', result['text'])
         self.assertIn('belum tersimpan', result['text'])
+
+    def test_pending_action_rewrite_preserves_speaker_context(self):
+        dm_source = SessionSource(platform=Platform.WHATSAPP, chat_type='dm',
+                                  chat_id='90001@lid', user_id='90001@lid')
+        first = MessageEvent(text='tambahin ke todo', message_type=MessageType.TEXT,
+                             source=dm_source, message_id='pending-1')
+        second = MessageEvent(text='beli ayam', message_type=MessageType.TEXT,
+                              source=dm_source, message_id='pending-2')
+        with patch('agent.secret_scope.get_secret', side_effect=self.config):
+            self.assertIsNone(pre_gateway_dispatch(first))
+            result = pre_gateway_dispatch(second)
+        self.assertEqual(result, {'action': 'rewrite', 'text': 'tambahin ke todo: beli ayam'})
+        self.assertIn('KONTEKS JOHN UNTUK PENGIRIM', second.channel_prompt)
+        self.assertIn('Lord atau Mas', second.channel_prompt)

@@ -1,5 +1,22 @@
 # John Mustard Hermes — konteks proyek
 
+## Pemulihan persona John & perbaikan Layer 3 — 2026-11-28 WIB
+
+- `native/host/PERSONALITY.md`, `SECRETARY_RULES.md`, dan `SOUL.md` diringkas dan
+  ditulis ulang memakai suara John Mustard asli (panggilan `Lord`/`Mas`/`simas`,
+  konteks Karimah & Razita, contoh nada, tanpa jargon DevOps/tree-syntax/internal
+  middleware). `platforms.whatsapp.enabled` & claim briefing dipindah ke `OPERATIONAL.md`.
+- `persona.py`: memangkas disclaimer kaku per turn, menjaga `facts/` & `inventory.md`
+  hanya untuk DM owner (mencegah kebocoran catatan ke grup/non-owner).
+- `knowledge/tools/inventory.md`: menghapus daftar fast command `#` yang sudah
+  pensiun di runtime native.
+- `inbound.py` & `learning.py`: menghapus early return `pending_rewrite` yang
+  sempat melewatkan `speaker_prompt`/knowledge/foto, menyelaraskan nama pengirim
+  pembelajaran dengan `knowledge.py`, menonaktifkan auto-write preferensi di grup.
+- `knowledge.py`, `learning.py`, `provision_host.py`, `deploy_host.py`, dan
+  `scripts/migrate_knowledge.py`: mendukung `JOHN_KNOWLEDGE_ROOT` persisten dan
+  filter `--owner-ids` untuk ekspor `facts/`.
+
 ## Pembersihan root repository — 2026-11-28 WIB
 
 Dokumentasi root dipindahkan ke `docs/` (`AGENTIC.md`, `AI_RULES.md`, `CICD.md`,

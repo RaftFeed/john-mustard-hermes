@@ -74,6 +74,24 @@ class KnowledgeLoadingTests(unittest.TestCase):
         self.assertNotIn('tolong', hints)
         self.assertLessEqual(len(hints), 5)
 
+    def test_private_facts_and_inventory_can_be_disabled_for_groups(self):
+        (self.knowledge / 'facts' / 'rekening.md').write_text('BCA 123', encoding='utf-8')
+        (self.knowledge / 'tools' / 'inventory.md').write_text('john_workflow', encoding='utf-8')
+        (self.knowledge / 'world' / 'news.md').write_text('artikel', encoding='utf-8')
+        from john.knowledge import load_context
+        ctx = load_context('mami', topic_hints=['rekening', 'news'],
+                           knowledge_root=self.knowledge,
+                           include_facts=False, include_inventory=False, include_world=False)
+        self.assertNotIn('BCA', ctx)
+        self.assertNotIn('john_workflow', ctx)
+        self.assertNotIn('artikel', ctx)
+
+    def test_release_layout_resolves_persistent_knowledge_root(self):
+        from john.knowledge import default_knowledge_root
+        base = Path(self.tmpdir).resolve() / 'native-root'
+        fake = base / 'releases' / ('a' * 40) / 'native/plugins/john/knowledge.py'
+        self.assertEqual(default_knowledge_root(fake), base / 'knowledge')
+
 
 if __name__ == '__main__':
     unittest.main()

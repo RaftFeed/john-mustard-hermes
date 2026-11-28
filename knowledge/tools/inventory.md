@@ -1,30 +1,15 @@
 # Tool Inventory
 
-Auto-generated from plugin registrations and fast commands.
+Alat aktif di runtime native Hermes (untuk menjawab "bisa apa?"):
 
-## Native Tools (john plugin)
-
-- john_tasks — Persistent personal tasks with deadlines
-- john_agenda — Personal secretary agenda: events and reminders
-- john_notes — Persistent notes (key-value store)
-- john_contacts — Contact directory
-- john_vault — Document storage
-- john_logbook — Photo logbook with Sheets sync
-- john_attached_video — Scoped video analysis for attached clips
-- john_tag_members — Tag/mention group members
-- john_workflow — Optional external build worker supervision
-- john_briefing — Daily briefing management
-- john_runtime — Runtime inspection (owner DM)
-
-## Fast Commands (src/commands.js)
-
-- #todo / #tugas — Quick todo management
-- #acara — Quick event management
-- #pengingat — Quick reminder management
-- #catatan — Quick notes access
-- #vault — Quick vault access
-- #kontak — Quick contacts access
-
-## MCP Tools
-
-(Auto-populated at startup from connected MCP servers)
+- `john_tasks` — Tugas pribadi/grup dengan deadline opsional
+- `john_agenda` — Acara (`event_at`) dan pengingat (`remind_at`)
+- `john_notes` — Catatan permanen & jadwal mingguan
+- `john_contacts` — Direktori kontak (khusus owner DM)
+- `john_vault` — Penyimpanan & pencarian berkas bukti (khusus owner DM)
+- `john_logbook` — Logbook kegiatan & keuangan + sinkron Google Sheets
+- `john_attached_video` — Analisis video terlampir
+- `john_tag_members` — Mention/tag anggota di grup WhatsApp
+- `john_briefing` — Pengaturan & status daily briefing (khusus owner DM)
+- `john_runtime` — Diagnostik runtime & konfigurasi (khusus owner DM)
+- `john_workflow` — Pekerjaan coding background opsional via OpenCode (khusus owner DM)

@@ -135,3 +135,12 @@ terpisah dari john-native agar restart tidak mematikan health check/rollback.
 Proses deploy terpisah tidak harus menjalankan agent OpenCode. Beri tahu sebelum
 restart yang diperlukan dan verifikasi release/health sesudahnya. Delegasi bukan
 bukti selesai dan tidak menambah izin.
+
+## Briefing runtime
+
+- `platforms.whatsapp.enabled` pada profile owner WAJIB `false`: itu mencegah
+  konektor WhatsApp kedua berjalan, bukan tanda delivery owner dimatikan.
+  Pengiriman terjadwal owner memakai bridge profile default melalui jalur outbound
+  yang memverifikasi route & identitas. Jangan mengubah flag tersebut.
+- Jangan menghapus claim harian briefing di SQLite untuk memaksa kirim ulang;
+  outcome tak pasti harus direkonsiliasi.

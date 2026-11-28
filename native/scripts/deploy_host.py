@@ -205,6 +205,13 @@ def activate_release(repo, sha, root):
                     continue  # rolling back to a release before the optional engine
                 plugin = home / 'plugins' / name
                 install_managed_link(plugin, target, root, label + '-' + name, plugin_backups)
+        if (release / 'knowledge').is_dir():
+            kroot = root / 'knowledge'
+            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned'):
+                (kroot / sub).mkdir(parents=True, mode=0o700, exist_ok=True)
+            inv = release / 'knowledge/tools/inventory.md'
+            if inv.is_file():
+                shutil.copyfile(inv, kroot / 'tools/inventory.md')
         owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
         skill_source = current / 'skills/john-delegate-opencode'
         install_managed_link(owner_skill, skill_source, root, 'owner-deploy-skill', plugin_backups)

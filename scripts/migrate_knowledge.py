@@ -64,8 +64,8 @@ def migrate_contacts(cursor, knowledge_dir, dry_run=False):
     return count
 
 
-def migrate_notes(cursor, knowledge_dir, dry_run=False):
-    """Mirror the notes table into knowledge/facts/*.md."""
+def migrate_notes(cursor, knowledge_dir, dry_run=False, owner_aliases=()):
+    """Mirror scoped owner notes into knowledge/facts/*.md (avoiding cross-user mixing)."""
     tables = {row[0] for row in cursor.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     if 'notes' not in tables:
@@ -75,10 +75,19 @@ def migrate_notes(cursor, knowledge_dir, dry_run=False):
     if not {'key', 'content'} <= columns:
         print('  (notes table lacks key/content; skipped)')
         return 0
-    rows = cursor.execute(
-        'SELECT key, content, MAX(updated_at) FROM notes '
-        'WHERE key IS NOT NULL GROUP BY key ORDER BY key'
-    ).fetchall()
+    if owner_aliases and 'chat_id' in columns:
+        placeholders = ','.join('?' for _ in owner_aliases)
+        rows = cursor.execute(
+            f'SELECT key, content, MAX(updated_at) FROM notes '
+            f'WHERE key IS NOT NULL AND chat_id IN ({placeholders}) '
+            f'GROUP BY key ORDER BY key',
+            tuple(owner_aliases),
+        ).fetchall()
+    else:
+        rows = cursor.execute(
+            'SELECT key, content, MAX(updated_at) FROM notes '
+            'WHERE key IS NOT NULL GROUP BY key ORDER BY key'
+        ).fetchall()
     facts_dir = knowledge_dir / 'facts'
     count = 0
     for key, content, _updated in rows:
@@ -99,6 +108,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Mirror John SQLite data into knowledge/')
     parser.add_argument('--db-path', default=os.environ.get('JOHN_DB_PATH', ''),
                         help='Path to the John SQLite database')
+    parser.add_argument('--knowledge-dir', default=os.environ.get('JOHN_KNOWLEDGE_ROOT', ''),
+                        help='Target knowledge directory (defaults to repo knowledge/)')
+    parser.add_argument('--owner-ids', default=os.environ.get('JOHN_OWNER_IDS', ''),
+                        help='Comma-separated owner chat IDs/aliases to scope exported notes')
     parser.add_argument('--dry-run', action='store_true',
                         help='Print what would be created without writing')
     args = parser.parse_args(argv)
@@ -111,18 +124,19 @@ def main(argv=None):
         print(f'Error: database not found: {database}', file=sys.stderr)
         return 1
 
-    knowledge_dir = Path(__file__).resolve().parents[1] / 'knowledge'
+    knowledge_dir = Path(args.knowledge_dir) if args.knowledge_dir else Path(__file__).resolve().parents[1] / 'knowledge'
     if not args.dry_run:
         for sub in KNOWLEDGE_SUBDIRS:
             (knowledge_dir / sub).mkdir(parents=True, exist_ok=True)
 
+    owner_aliases = tuple(item.strip() for item in args.owner_ids.split(',') if item.strip())
     connection = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
     try:
         cursor = connection.cursor()
         print('Migrating contacts -> knowledge/people/')
         contacts = migrate_contacts(cursor, knowledge_dir, args.dry_run)
         print('Migrating notes -> knowledge/facts/')
-        notes = migrate_notes(cursor, knowledge_dir, args.dry_run)
+        notes = migrate_notes(cursor, knowledge_dir, args.dry_run, owner_aliases)
     finally:
         connection.close()
 

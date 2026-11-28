@@ -65,6 +65,14 @@ class LearningTests(unittest.TestCase):
         written = apply_hook(event, enabled=True, knowledge_root=self.root)
         self.assertFalse(any(path.parent.name in ('people', 'facts') for path in written))
 
+    def test_hook_supports_resolved_sender_and_disables_prefs_in_groups(self):
+        from john.learning import apply_hook
+        event = SimpleNamespace(text='panggil aku Mas, bukan gitu', source=SimpleNamespace(user_id='90001@lid'))
+        written = apply_hook(event, enabled=True, knowledge_root=self.root,
+                             sender='Rafid', allow_preferences=False)
+        self.assertEqual([path.parent.name for path in written], ['learned'])
+        self.assertEqual(written[0].name, 'rafid_corrections.md')
+
 
 if __name__ == '__main__':
     unittest.main()

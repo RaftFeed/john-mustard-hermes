@@ -8,7 +8,15 @@ exist. Loading is selective — never the whole tree.
 from pathlib import Path
 import re
 
-DEFAULT_ROOT = Path(__file__).resolve().parents[3] / 'knowledge'
+def default_knowledge_root(module_file=__file__):
+    """Use persistent native root/knowledge on release checkouts; repo/knowledge otherwise."""
+    resolved = Path(module_file).resolve()
+    if len(resolved.parents) > 5 and resolved.parents[4].name == 'releases':
+        return resolved.parents[5] / 'knowledge'
+    return resolved.parents[3] / 'knowledge'
+
+
+DEFAULT_ROOT = default_knowledge_root()
 MAX_CONTEXT_CHARS = 12000  # ~4000 tokens budget for knowledge
 MAX_FILE_CHARS = 3000
 
@@ -32,42 +40,64 @@ def _keyword_match(filename, hints):
     return any(str(hint).casefold() in name for hint in hints if hint)
 
 
-def load_context(sender_name, topic_hints=None, *, knowledge_root=None):
+def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
+                 include_facts=True, include_inventory=True, include_world=True,
+                 extra_sender_keys=None):
     """Return a markdown context string of relevant knowledge files.
 
-    Always loaded: ``people/{sender}.md``, ``preferences/{sender}_comm.md`` and
-    ``tools/inventory.md``. Loaded on demand: ``facts/``, ``world/`` and
-    ``learned/`` entries whose filename matches a topic hint.
+    Always loaded when enabled: ``people/{sender}.md``,
+    ``preferences/{sender}_comm.md``, and ``tools/inventory.md``.
+    Loaded on demand: ``facts/``, ``world/``, and ``learned/`` matching hints.
     """
     root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
     if not root.is_dir():
         return ''
 
     parts = []
+    seen = set()
     total = 0
 
-    def _add(label, content):
+    def _add(label, content, path=None):
         nonlocal total
+        if path is not None:
+            resolved = str(path)
+            if resolved in seen:
+                return
+            seen.add(resolved)
         if content and total + len(content) < MAX_CONTEXT_CHARS:
             parts.append(f'[{label}]\n{content}')
             total += len(content)
 
-    sender_key = _safe_stem(sender_name)
-    if sender_key:
-        _add('PENGIRIM', _read_safe(root / 'people' / f'{sender_key}.md'))
-        _add('PREFERENSI', _read_safe(root / 'preferences' / f'{sender_key}_comm.md'))
+    keys = []
+    for raw in [sender_name, *(extra_sender_keys or [])]:
+        stem = _safe_stem(raw)
+        if stem and stem not in keys:
+            keys.append(stem)
 
-    _add('TOOL INVENTORY', _read_safe(root / 'tools' / 'inventory.md'))
+    for sender_key in keys:
+        people_path = root / 'people' / f'{sender_key}.md'
+        pref_path = root / 'preferences' / f'{sender_key}_comm.md'
+        _add('PENGIRIM', _read_safe(people_path), people_path)
+        _add('PREFERENSI', _read_safe(pref_path), pref_path)
+
+    if include_inventory:
+        inv_path = root / 'tools' / 'inventory.md'
+        _add('TOOL INVENTORY', _read_safe(inv_path), inv_path)
 
     hints = [str(hint) for hint in (topic_hints or []) if hint]
     if hints:
-        for folder, label in (('facts', 'FAKTA'), ('world', 'WORLD'), ('learned', 'PELAJARAN')):
+        folders = []
+        if include_facts:
+            folders.append(('facts', 'FAKTA'))
+        if include_world:
+            folders.extend((('world', 'WORLD'), ('learned', 'PELAJARAN')))
+        for folder, label in folders:
             directory = root / folder
             if not directory.is_dir():
                 continue
             for path in sorted(directory.iterdir()):
                 if path.suffix == '.md' and _keyword_match(path.name, hints):
-                    _add(f'{label}: {path.stem}', _read_safe(path))
+                    _add(f'{label}: {path.stem}', _read_safe(path), path)
 
     return '\n\n'.join(parts)
 
