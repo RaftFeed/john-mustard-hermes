@@ -24,6 +24,7 @@ qr.png
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
 
 # OS & Editor
 .DS_Store
@@ -34,9 +35,8 @@ oauth_session_vps.json
 9router-data/
 *.bak-*
 .env.broken-*
-
-# Local design review captures
-.impeccable/review/
+.codex-remote-attachments/
+.commandcode/
 
 # Native Hermes WhatsApp credentials
 hermes_whatsapp_session/

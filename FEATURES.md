@@ -38,7 +38,7 @@ John memakai humor satiris singkat untuk obrolan santai dan tetap hangat
 di grup keluarga. Curhat serius, pengingat, dan konfirmasi tugas dijawab lugas.
 Stiker langsung dari cache resmi bridge masuk ke vision sebagai WebP. Kutipan
 stiker di grup mengikuti aturan tag/reply dan memerlukan media yang masih ada
-di cache chat. Lihat [.plans/john-persona-whatsapp-stickers-spec.md](.plans/john-persona-whatsapp-stickers-spec.md).
+di cache chat. Lihat [docs/plans/john-persona-whatsapp-stickers-spec.md](docs/plans/john-persona-whatsapp-stickers-spec.md).
 
 ## Analisis video WhatsApp native — 2026-11-20
 
@@ -105,7 +105,7 @@ Actual scripts are assessed rather than blanket-allowed. Known broad owner
 script/config/service grants are removed; unrelated grants and group/non-owner
 permissions remain. Destructive/uncertain/out-of-scope consequential actions
 still escalate. Official deployment backs up and restores owner config on failure.
-See .plans/owner-coding-approvals-spec.md for scope and limitations.
+See `docs/plans/owner-coding-approvals-spec.md` for scope and limitations.
 Release b00261b is active; npm test and 304 native tests passed, including the
 official deployment gate. Installed reviewer approved conflict inspection and
 escalated destructive reset. Actual WhatsApp coding acceptance remains untested.

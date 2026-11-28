@@ -7,10 +7,13 @@ Dokumentasi root dipindahkan ke `docs/` (`AGENTIC.md`, `AI_RULES.md`, `CICD.md`,
 `SECURITY_BOUNDARIES.md`, `VOICE_CALLS.md`, `VPS_VALIDATION.md`), file Docker
 Compose dipindahkan ke `deploy/` (`docker-compose.yml` dan `compose.*.yml`),
 dan 14 file `.log` terlacak dihapus (10 di root, 4 di `skills/threadsift/bench/`).
-`.gitignore` membuka pelacakan `docs/` dan mengabaikan `*.log`. Skrip CI/deploy,
+`.gitignore` membuka pelacakan `docs/` dan mengabaikan `*.log`, `.pytest_cache/`,
+`.codex-remote-attachments/`, serta `.commandcode/`. Skrip CI/deploy,
 `tests/cicd.test.js`, `AGENTS.md`, `README.md`, `FEATURES.md`, `.env.example`,
 prompt self-update, serta dokumen operasional diperbarui memakai `--project-directory .`
-dan path `docs/` / `deploy/` baru.
+dan path `docs/` / `deploy/` baru. `.plans/` dipindahkan ke `docs/plans/`, sementara
+`.codex-remote-attachments/`, `.commandcode/`, `.impeccable/`, `.pytest_cache/`,
+`docs/operations/`, dan `%SystemDrive%` dibersihkan dari repository dan workfolder.
 
 ## Redesign 5 layer John — 2026-11-28 WIB
 
@@ -65,7 +68,7 @@ Permintaan `simpan konteks proyek` memperbarui handoff di repo private.
 Sesi Codex CLI baru membaca handoff secara otomatis. Uji simpan mem-push
 `d05f34f` yang hanya mengubah catatan John, lalu sesi baru membaca versi itu.
 Uji identitas HTTPS/SSH, proyek tanpa catatan, cache offline, dan `npm test`
-lulus. [Rencana dan hasil uji](.plans/context-project-implementation.md).
+lulus. [Rencana dan hasil uji](docs/plans/context-project-implementation.md).
 
 ## GitHub Actions release from main for John native — 2026-11-20 WIB
 
@@ -134,7 +137,7 @@ lampiran stiker langsung sebagai `unknown`. Hook John menyalurkan WebP yang
 valid di cache bridge ke vision dengan MIME yang tepat. Kutipan grup memakai
 media dari cache chat apabila tersedia. Uji native mencakup stiker DM,
 kutipan dengan dan tanpa tag, file hilang dan path di luar cache.
-Lihat [.plans/john-persona-whatsapp-stickers-spec.md](.plans/john-persona-whatsapp-stickers-spec.md).
+Lihat [docs/plans/john-persona-whatsapp-stickers-spec.md](docs/plans/john-persona-whatsapp-stickers-spec.md).
 
 `npm test` lulus dengan 313 tes Node lulus, satu dilewati, runner lulus dan
 11 tes bridge lulus. Tes persona dan WhatsApp yang relevan lulus. Suite native
@@ -233,7 +236,7 @@ acceptance remains untested; reviewer uncertainty/outage can still prompt.
 
 Owner selected routine coding without repeated confirmation in private owner DM;
 destructive actions and consequential changes outside the task still require
-confirmation. See [.plans/owner-coding-approvals-spec.md](.plans/owner-coding-approvals-spec.md).
+confirmation. See [docs/plans/owner-coding-approvals-spec.md](docs/plans/owner-coding-approvals-spec.md).
 Screenshot flags a Python heredoc and shows a five-minute approval timeout;
 provisioning sets smart mode. Deployed config/classifier were not inspected.
 This checkpoint records requirements only; no approval/runtime behavior changed.
@@ -414,7 +417,7 @@ Managed `agent.max_turns=8` bounds previously unlimited foreground loops, while
 technical work originally used the workflow (now optional above). SOUL starts missing-briefing diagnosis
 with status, forbids enabling owner WA and repeated restart approval prompts
 for already-authorized repairs. Model remains Flash High. See
-`.plans/reminder-delivery-spec.md` for agreed scope and acceptance boundaries.
+`docs/plans/reminder-delivery-spec.md` for agreed scope and acceptance boundaries.
 
 Verification this session: npm test passed, 286 pinned native tests passed on
 the VPS with synthetic transport. Regression reproduces disabled-owner error
@@ -681,8 +684,8 @@ remain configurable, not measured SLAs. Final checks recorded above.
 
 ## Workflow implementation checkpoint â€” 2026-11-11 UTC
 
-Owner authorized all six workflow improvements in `.plans/john-workflow-spec.md`.
-Implementation plan: `.plans/john-workflow-implementation.md`; operational and
+Owner authorized all six workflow improvements in `docs/plans/john-workflow-spec.md`.
+Implementation plan: `docs/plans/john-workflow-implementation.md`; operational and
 acceptance contract: `native/WORKFLOW.md`. Isolated clone from verified main
 `8780fb1` preserves active release and shared checkout.
 
@@ -1648,7 +1651,7 @@ Official deployer activated pushed release 9cd8c91eac2c39fb8989ffb66e29ffeafcf94
 
 ## Workflow interview - 2026-11-11 WIB
 
-Agreed behavior is recorded in .plans/john-workflow-spec.md: responsive secretary alongside one persistent technical worker, serial queue, relevant message steering, automatic bounded approach/model changes, milestone/blocker/completion updates and queryable status. Interrupted work after restart must report and wait for owner resume, never auto-resume. Main concern is silent stalls. Interview authorizes specification only; no runtime changes implemented. Timing thresholds remain to be measured.
+Agreed behavior is recorded in docs/plans/john-workflow-spec.md: responsive secretary alongside one persistent technical worker, serial queue, relevant message steering, automatic bounded approach/model changes, milestone/blocker/completion updates and queryable status. Interrupted work after restart must report and wait for owner resume, never auto-resume. Main concern is silent stalls. Interview authorizes specification only; no runtime changes implemented. Timing thresholds remain to be measured.
 
 Specification review and git diff whitespace check passed; required npm test passed (exit 0). No runtime/configuration changes performed.
 
