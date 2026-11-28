@@ -5,7 +5,6 @@ import hashlib
 import json
 import re
 import sqlite3
-from urllib.parse import urlsplit
 
 from .agenda import agenda_rows
 from .identity import resolve_caller
@@ -50,6 +49,35 @@ def plain(value):
                   else m.group().replace('/', '∕').replace('\\', '∖'), value, flags=re.I)
 
 
+MONTHS_SHORT = ('Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep',
+                'Okt', 'Nov', 'Des')
+RECURRENCE_LABELS = {'daily': 'harian', 'weekly': 'mingguan', 'monthly': 'bulanan',
+                     'yearly': 'tahunan'}
+MAX_DETAIL_CHARS = 90
+
+
+def relative_date(when, now):
+    """Return (label, days) for a millisecond timestamp in WIB."""
+    date = datetime.fromtimestamp(when / 1000, WIB)
+    stamp = f'{date.day} {MONTHS_SHORT[date.month - 1]} {date.year} {date:%H:%M}'
+    days = (date.date() - now.date()).days
+    if when < int(now.timestamp() * 1000):
+        return f'Terlewat ({stamp})', days
+    if days == 0:
+        return f'Hari ini ({stamp})', days
+    if days == 1:
+        return f'Besok ({stamp})', days
+    return f'H-{days} ({stamp})', days
+
+
+def color_for(days):
+    if days is None:
+        return '🟠'
+    if days <= 0:
+        return '🔴'
+    return '🟡' if days == 1 else '🟢'
+
+
 def card(row, kind, index, now):
     when = row.get('deadline') if kind == 'tasks' else row.get('occurrence_at') or row.get('event_at') or row.get('remind_at')
     title = str(row.get('task') if kind == 'tasks' else row.get('message') or '')
@@ -59,16 +87,13 @@ def card(row, kind, index, now):
     links = []
     if kind == 'events':
         def extract(match):
-            url = match.group(1).rstrip('.,;!?')
-            try:
-                host = urlsplit(url).hostname or ''
-            except ValueError:
-                host = ''  # Display only: malformed host must not fail the list.
-            label = 'Link Meet' if host == 'meet.google.com' else 'Link Zoom' if host == 'zoom.us' or host.endswith('.zoom.us') else 'Link'
-            links.append(label + ': ' + plain(url))
+            # Display only: merge links into the description branch, never
+            # change the stored event text.
+            links.append(plain(match.group(1).rstrip('.,;!?')))
             return ''
-        # Consume optional Markdown label/URL wrappers, never change stored text.
         title = re.sub(r'(?:\[[^\]\n]*\]\(|\(\s*(?:(?:Meet|Zoom|Link)\s*:\s*)?)?<?(https?://[^\s<>\)]+)>?\)?', extract, title, flags=re.I)
+        # Drop wrappers that only held the extracted link.
+        title = re.sub(r'[\(\[]\s*(?:Meet|Zoom|Link)?\s*:?\s*[\)\]]', '', title, flags=re.I)
     details = plain(row.get('description') or message_detail)
     paren = re.search(r'\s*\(([^()]+)\)\s*$', title)
     if paren:
@@ -78,44 +103,51 @@ def card(row, kind, index, now):
             if not details:
                 details = plain(paren.group(1).strip())
     title = plain(title).strip(' -–|') or 'Tanpa judul'
+    days = None
     if when:
-        date = datetime.fromtimestamp(when / 1000, WIB)
-        days = (date.date() - now.date()).days
-        emoji = '🔴' if days <= 0 else '🟡' if days == 1 else '🟢'
-        relative = ''
-        recurrence = row.get('recurrence')
-        if recurrence:
-            relative = 'Berulang ' + {'daily': 'harian', 'weekly': 'mingguan',
-                                      'monthly': 'bulanan', 'yearly': 'tahunan'}.get(recurrence, plain(recurrence))
-        label = f'{DAYS[date.weekday()]}, {date.day} {MONTHS[date.month - 1]} {date.year} • {date:%H.%M} WIB'
-        if relative:
-            label += ' • ' + relative
+        label, days = relative_date(when, now)
     else:
-        emoji, label = '🟠', 'Tanpa deadline'
-    overdue = kind == 'tasks' and when and not row.get('done') and when < int(now.timestamp() * 1000)
+        label = 'Tanpa deadline'
+    emoji = color_for(days)
+    overdue = bool(kind == 'tasks' and when and not row.get('done') and when < int(now.timestamp() * 1000))
     badge = '[TERLEWAT] ' if overdue else ''
-    heading_emoji = '⚠️' if overdue else emoji
-    lines = [f'{heading_emoji} _{index}. {badge}{title}_']
-    if not details and kind == 'events':
-        details = 'no description'
-    if len(details) > 90:
-        details = details[:89] + '…'
-    if kind == 'events':
-        # Event description is mandatory; it is a separate branch even when
-        # meeting links also exist. Put links after it so the tree stays valid.
-        branches = [label, details or 'no description', *links]
-    else:
-        branches = [label, *([details] if details else []), *links]
+    parts = [details] if details else []
+    if len(details) > MAX_DETAIL_CHARS:
+        details = details[:MAX_DETAIL_CHARS - 1] + '…'
+        parts = [details]
+    parts += [link for link in links if link]
+    details = ' • '.join(part for part in parts if part)
+    branches = [label] + ([details] if details else [])
+    recurrence = row.get('recurrence')
+    if recurrence:
+        branches.append('Berulang ' + RECURRENCE_LABELS.get(recurrence, plain(recurrence)))
+    lines = [f'{emoji} _{index}. {badge}{title}_']
     lines.extend(('└── ' if i == len(branches) - 1 else '├── ') + value
                  for i, value in enumerate(branches))
     return '\n'.join(lines)
 
 
+def greeting(now):
+    hour = now.hour
+    if 5 <= hour < 11:
+        return '_Selamat pagi!_'
+    if 11 <= hour < 15:
+        return '_Selamat siang!_'
+    if 15 <= hour < 18:
+        return '_Selamat sore!_'
+    return '_Selamat malam!_'
+
+
+CLOSINGS = {'tasks': '_Semangat!_ 💪',
+            'events': '_Jangan sampai lupa!_ ⏰',
+            'reminders': '_Jangan sampai lupa!_ ⏰'}
+
+
 def section(rows, kind, now):
     header = {'tasks': '🌄 _[To-Do List]_', 'events': '🗓️ _[Daftar Acara & Agenda]_',
               'reminders': '⏰ _[Pengingat]_'}[kind]
-    return header + '\n\n' + ('\n\n'.join(card(r, kind, i, now)
-        for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.')
+    body = '\n\n'.join(card(r, kind, i, now) for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.'
+    return '\n\n'.join([header, greeting(now), body, CLOSINGS[kind]])
 
 
 def list_display(rows, tool, category=None, *, current=None):

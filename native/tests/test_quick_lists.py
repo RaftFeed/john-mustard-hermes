@@ -50,44 +50,68 @@ class QuickListTests(unittest.TestCase):
                'assignee': 'Private contact', 'description': 'panjang\n' * 30}
         text = card(row, 'tasks', 2, now)
         self.assertIn('_2. Judul_', text)
-        self.assertIn('Kamis, 12 November 2026 • 08.00 WIB', text)
+        self.assertIn('Hari ini (12 Nov 2026 08:00)', text)
         self.assertNotIn('Private contact', text)
         self.assertEqual(len(text.splitlines()[-1].removeprefix('└── ')), 90)
         self.assertIn('└── Tanpa deadline', card({'task': 'Kosong'}, 'tasks', 1, now))
         self.assertNotIn('├──', card({'task': 'Kosong'}, 'tasks', 1, now))
         overdue = card({'task': 'Lewat', 'deadline': int((now - timedelta(minutes=1)).timestamp() * 1000), 'done': 0}, 'tasks', 1, now)
-        self.assertIn('⚠️ _1. [TERLEWAT] Lewat_', overdue)
+        self.assertIn('🔴 _1. [TERLEWAT] Lewat_', overdue)
+        self.assertIn('Terlewat (12 Nov 2026 07:59)', overdue)
         self.assertNotIn('[TERLEWAT]', overdue.splitlines()[1])
-        self.assertNotIn('🔴', overdue.splitlines()[0])
         upcoming = card({'task': 'Belum lewat', 'deadline': int((now + timedelta(minutes=1)).timestamp() * 1000), 'done': 0}, 'tasks', 1, now)
         self.assertNotIn('TERLEWAT', upcoming)
         completed = card({'task': 'Selesai', 'deadline': int((now - timedelta(minutes=1)).timestamp() * 1000), 'done': 1}, 'tasks', 1, now)
         self.assertNotIn('TERLEWAT', completed)
         self.assertIn('_[To-Do List]_', self.query('todo')['reply'])
-        self.assertNotIn('Hari ini', text)
+        self.assertIn('Hari ini', text)
+
+    def test_relative_dates_colors_and_no_lusa(self):
+        now = datetime(2026, 11, 12, 8, tzinfo=WIB)
+        cases = [
+            (0, 'Hari ini', '🔴'),
+            (1, 'Besok', '🟡'),
+            (2, 'H-2', '🟢'),
+            (7, 'H-7', '🟢'),
+        ]
+        for offset, prefix, emoji in cases:
+            when = int((now + timedelta(days=offset)).timestamp() * 1000)
+            text = card({'task': 'Uji', 'deadline': when}, 'tasks', 1, now)
+            self.assertIn(f'{prefix} (', text)
+            self.assertIn(emoji, text)
+        self.assertNotIn('Lusa', card({'task': 'Uji', 'deadline': int((now + timedelta(days=2)).timestamp() * 1000)}, 'tasks', 1, now))
+        self.assertIn('🟠', card({'task': 'Uji'}, 'tasks', 1, now))
+
+    def test_recurring_is_last_branch_after_description(self):
+        now = datetime(2026, 11, 12, 8, tzinfo=WIB)
+        text = card({'message': 'Kuliah', 'event_at': int((now + timedelta(days=2)).timestamp() * 1000),
+                     'description': 'Ruang K-301', 'recurrence': 'weekly'}, 'events', 1, now)
+        self.assertEqual(text.splitlines()[-1], '└── Berulang mingguan')
+        self.assertIn('├── Ruang K-301', text)
 
     def test_event_links_extracted_without_changing_storage(self):
         now = datetime(2026, 11, 12, tzinfo=WIB)
-        for url, label in [('https://meet.google.com/abc-defg-hij', 'Link Meet'),
-                           ('https://us02.zoom.us/j/123?pwd=abc', 'Link Zoom'),
-                           ('https://example.org/meeting', 'Link')]:
+        for url in ('https://meet.google.com/abc-defg-hij',
+                    'https://us02.zoom.us/j/123?pwd=abc',
+                    'https://example.org/meeting'):
             row = {'message': f'Rapat [gabung]({url})', 'description': 'MEDIA:/etc/passwd ![x](file:///tmp/a)'}
             text = card(row, 'events', 1, now)
             self.assertIn('_1. Rapat_', text)
-            self.assertIn(f'└── {label}: {url}', text)
+            self.assertIn(url, text)
             self.assertEqual(row['message'], f'Rapat [gabung]({url})')
             for unsafe in ('MEDIA:', '![', 'file://', '/etc/'):
                 self.assertNotIn(unsafe, text)
             row['message'] = f'Rapat (Meet: {url})'
             self.assertIn('_1. Rapat_', card(row, 'events', 1, now))
-        self.assertIn('Link:', card({'message': 'Malformed https://[broken'}, 'events', 1, now))
+            self.assertIn(url, card(row, 'events', 1, now))
+        self.assertIn('Malformed', card({'message': 'Malformed https://[broken'}, 'events', 1, now))
         row = {'message': 'Education Teams Twentieth~ Meet (Abiyyu Places)', 'event_at': 1794735000000}
         text = card(row, 'events', 1, now)
         self.assertIn('_1. Education Teams Twentieth~ Meet_', text)
         self.assertIn('└── Abiyyu Places', text)
         self.assertIn('├── ', text)
 
-    def test_event_description_always_has_its_own_branch(self):
+    def test_event_description_is_omitted_when_empty(self):
         now = datetime(2026, 11, 12, tzinfo=WIB)
         row = {'message': 'Rapat Teknis STEM 2026 — Hari H\nLokasi: TBA', 'event_at': 1800010000000}
         text = card(row, 'events', 1, now)
@@ -96,10 +120,11 @@ class QuickListTests(unittest.TestCase):
         self.assertNotIn('Hari H Lokasi', text)
         self.assertEqual(row['message'], 'Rapat Teknis STEM 2026 — Hari H\nLokasi: TBA')
         empty = card({'message': 'Rapat', 'event_at': 1800010000000}, 'events', 1, now)
-        self.assertIn('└── no description', empty)
+        self.assertNotIn('no description', empty)
+        self.assertNotIn('├──', empty)
         link = card({'message': 'Rapat https://meet.google.com/abc', 'event_at': 1800010000}, 'events', 1, now)
-        self.assertIn('├── no description', link)
-        self.assertIn('└── Link Meet:', link)
+        self.assertNotIn('no description', link)
+        self.assertIn('└── https://meet.google.com/abc', link)
 
     def test_normal_list_tools_share_exact_formatter(self):
         with patch('john.quick_lists.now_ms', return_value=1800000000000):
@@ -120,8 +145,8 @@ class QuickListTests(unittest.TestCase):
         self.assertTrue(added['ok'])
         result = self.run_tool('john_agenda', {'action': 'list', 'category': 'event',
                                              'target_date': '2026-11-19'})
-        self.assertIn('Kamis, 19 November 2026 • 09.00 WIB', result['display'])
-        self.assertNotIn('12 November', result['display'])
+        self.assertIn('19 Nov 2026 09:00', result['display'])
+        self.assertNotIn('12 Nov 2026 09:00', result['display'])
         self.assertEqual(result['result'][0]['event_at'], original)
 
     def source(self, chat='90001@lid', kind='dm'):
@@ -158,7 +183,7 @@ class QuickListTests(unittest.TestCase):
         self.assertTrue(past['ok'] and future['ok'])
         reply = self.query('acara')['reply']
         self.assertIn('Future event', reply)
-        self.assertIn('WIB', reply)
+        self.assertIn('Jan 2027', reply)
         self.assertNotIn('Past event', reply)
         task = self.run_tool('john_tasks', {'action': 'add', 'task': 'Finished'})['result']
         self.run_tool('john_tasks', {'action': 'update', 'id': task['id'], 'changes': {'done': True}})
