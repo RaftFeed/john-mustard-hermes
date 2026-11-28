@@ -37,11 +37,13 @@ if docker compose version >/dev/null 2>&1; then DC="docker compose"; else DC="do
 log() { printf '%s | %s\n' "$(date -Is)" "$*" >> "$LOG"; }
 notify() { bash "$REPO_DIR/scripts/self-update.sh" notify "$1" >/dev/null 2>&1 || true; }
 
+COMPOSE_BASE=(--project-directory "$REPO_DIR" -f "$REPO_DIR/deploy/docker-compose.yml")
+
 if [ "$DELAY" -gt 0 ] 2>/dev/null; then sleep "$DELAY"; fi
 
 log "rebuild + restart bot (commit ${NEW})"
 up_ok=1
-$DC up -d --build --no-deps --force-recreate bot >>"$LOG" 2>&1 || up_ok=0
+$DC "${COMPOSE_BASE[@]}" up -d --build --no-deps --force-recreate bot >>"$LOG" 2>&1 || up_ok=0
 
 ok=0
 if [ "$up_ok" = "1" ]; then
@@ -65,7 +67,7 @@ fi
 
 log "DEPLOY GAGAL -> rollback ke ${PREV:0:7}"
 git reset --hard "$PREV" >>"$LOG" 2>&1
-$DC up -d --build --no-deps --force-recreate bot >>"$LOG" 2>&1 || true
+$DC "${COMPOSE_BASE[@]}" up -d --build --no-deps --force-recreate bot >>"$LOG" 2>&1 || true
 printf 'rolled-back %s prev=%s\n' "$(date -Is)" "${PREV:0:7}" > "$STATUS_FILE"
 notify "Self-update GAGAL - sudah di-rollback ke ${PREV:0:7}. Cek data/self-update.log."
 exit 1

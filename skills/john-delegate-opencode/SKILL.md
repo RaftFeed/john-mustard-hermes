@@ -146,7 +146,7 @@ berlaku bila owner memang meminta perubahan.
    Remote wajib repo GitHub yang dimaksud owner dan tanpa token dalam URL.
    Verifikasi fetch dan akses push yang sudah diprovisikan; bila tidak tersedia,
    hentikan sebelum edit dan laporkan. Jangan membuat repo atau credential baru.
-2. Baca AGENTS.md, AI_RULES.md dan FEATURES.md bila ada, serta kode terkait.
+2. Baca AGENTS.md, docs/AI_RULES.md dan FEATURES.md bila ada, serta kode terkait.
    Pertahankan pekerjaan lain, termasuk untracked files. Gunakan worktree/clone
    terisolasi dari base remote terverifikasi dan branch `codex/` khusus task;
    jangan mengedit checkout produksi aktif atau melakukan pull/rebase pada tree

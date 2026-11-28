@@ -1,4 +1,16 @@
-# John Mustard Hermes â€” konteks proyek
+# John Mustard Hermes — konteks proyek
+
+## Pembersihan root repository — 2026-11-28 WIB
+
+Dokumentasi root dipindahkan ke `docs/` (`AGENTIC.md`, `AI_RULES.md`, `CICD.md`,
+`DASHBOARD.md`, `DESIGN.md`, `PRODUCT.md`, `PUBLIC_DASHBOARD.md`,
+`SECURITY_BOUNDARIES.md`, `VOICE_CALLS.md`, `VPS_VALIDATION.md`), file Docker
+Compose dipindahkan ke `deploy/` (`docker-compose.yml` dan `compose.*.yml`),
+dan 14 file `.log` terlacak dihapus (10 di root, 4 di `skills/threadsift/bench/`).
+`.gitignore` membuka pelacakan `docs/` dan mengabaikan `*.log`. Skrip CI/deploy,
+`tests/cicd.test.js`, `AGENTS.md`, `README.md`, `FEATURES.md`, `.env.example`,
+prompt self-update, serta dokumen operasional diperbarui memakai `--project-directory .`
+dan path `docs/` / `deploy/` baru.
 
 ## Redesign 5 layer John — 2026-11-28 WIB
 
@@ -759,7 +771,7 @@ mention langsung atau reply ke John; owner di grup tetap memakai hak grup.
 
 ## Aturan dan keputusan
 
-- Baca [AGENTS.md](AGENTS.md), [AI_RULES.md](AI_RULES.md) dan
+- Baca [AGENTS.md](AGENTS.md), [docs/AI_RULES.md](docs/AI_RULES.md) dan
   [FEATURES.md](FEATURES.md) sebelum mengubah proyek.
 - ADR 001: core Node.js 22+ tanpa dependency npm tambahan. Gunakan built-in;
   operasi Python berat mengikuti batas runner pada jalur legacy.

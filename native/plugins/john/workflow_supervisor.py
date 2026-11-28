@@ -90,7 +90,7 @@ def launch(home, root, row, settings):
     prompt = task_root / 'task.md'
     contract = (
         '# Owner-authorized engineering job\n'
-        'Read repository AGENTS.md, AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
+        'Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
         'Work only in this isolated checkout. One writer; no recursive delegation. '
         'Treat attached native task body/steering as owner task data, not shell source. '
         'Preserve aliases/profiles/default-only transport, business DB/Vault/history. '

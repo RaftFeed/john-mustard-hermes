@@ -41,7 +41,7 @@ HEALTH_URL="${SELF_UPDATE_HEALTH_URL:-http://127.0.0.1:4600/health}"
 TEST_IMAGE="node:24-slim"
 RESTART_DELAY="${SELF_UPDATE_RESTART_DELAY:-20}"
 HEALTH_TIMEOUT="${SELF_UPDATE_HEALTH_TIMEOUT:-60}"
-PROTECTED=".env docker-compose.yml"
+PROTECTED=".env deploy/docker-compose.yml"
 
 mkdir -p "$DATA_DIR"
 

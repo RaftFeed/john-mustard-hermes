@@ -36,8 +36,8 @@ Run from the Hermes checkout on the server:
 
 ```sh
 bash scripts/setup-agent-workspace.sh
-docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml \
-  -f compose.vps-shared.yml -f compose.vps-runtime.yml -f compose.agentic.yml \
+docker compose --project-directory . -f deploy/docker-compose.yml -f deploy/compose.hermes-whatsapp.yml \
+  -f deploy/compose.vps-shared.yml -f compose.vps-runtime.yml -f deploy/compose.agentic.yml \
   --profile agentic up -d --no-deps --build agent-workspace hermes-chat
 ```
 

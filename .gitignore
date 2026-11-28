@@ -2,9 +2,7 @@
 node_modules/
 .runtime/
 npm-debug.log*
-
-# AI Plans
-docs/
+*.log
 
 # Environment & Keys
 .env

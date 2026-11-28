@@ -38,7 +38,7 @@ export function buildSelfUpdatePrompt(instruction) {
     "   Jika terjadi conflict saat rebase, WAJIB langsung jalankan `git rebase --abort` untuk menjaga repo tetap bersih, JANGAN dipaksa (no force push), dan laporkan conflict tersebut.",
     "1. Baca dulu kode terkait sebelum mengubah apa pun.",
     "2. Edit HANYA file di dalam: src/, tests/, scripts/, skills/, atau config/.",
-    "3. DILARANG menyentuh: .env, docker-compose.yml, key-oracle/, 9router-data/, oauth_session_vps.json, dan semua file *.bak-*.",
+    "3. DILARANG menyentuh: .env, deploy/docker-compose.yml, key-oracle/, 9router-data/, oauth_session_vps.json, dan semua file *.bak-*.",
     "4. Setelah selesai, WAJIB jalankan test gate ini dan tempel hasilnya:",
     "   cd " + SELF_UPDATE_REPO + " && docker run --rm -v $PWD:/app -w /app node:24-slim sh -c 'node --test tests/*.test.js'",
     "5. JIKA MEMBUAT COMMIT: Pastikan test gate lulus, lalu push ke remote: `git push origin " + branch + "`.",

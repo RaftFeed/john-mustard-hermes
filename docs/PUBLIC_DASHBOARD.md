@@ -44,7 +44,7 @@ saved Compose model, stop/remove that connector (preserving the credential), the
 
 ```sh
 cd /home/ubuntu/john-mustard-hermes
-docker compose -f compose.dashboard-public.yml up -d
+docker compose --project-directory . -f deploy/compose.dashboard-public.yml up -d
 ```
 
 Do not alter Google's client secret or rotate the tunnel token unless replacing

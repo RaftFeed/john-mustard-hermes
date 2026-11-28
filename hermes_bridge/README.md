@@ -19,7 +19,7 @@ turn, 2000 question characters and 12000 output characters.
 Basic owner-native mode enables isolated SSH terminal, files, planning and skills.
 Advanced owner mode runs the pinned agent inside the unprivileged workspace with
 browser, persistent sessions/project memory and bounded delegation. Groups and
-non-owner DMs do not receive these capabilities. See ../AGENTIC.md for setup.
+non-owner DMs do not receive these capabilities. See ../docs/AGENTIC.md for setup.
 
 The administration endpoint `HERMES_API_URL` is a separate owner-only tool backend,
 not a chat engine selection. It does not grant the native workspace host access.

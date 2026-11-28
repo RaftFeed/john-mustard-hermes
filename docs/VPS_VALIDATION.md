@@ -36,8 +36,8 @@ provider services.
 
 ```sh
 cd /home/ubuntu/john-mustard-hermes
-docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml \
-  -f compose.vps-shared.yml -f compose.vps-runtime.yml --profile hermes \
+docker compose --project-directory . -f deploy/docker-compose.yml -f deploy/compose.hermes-whatsapp.yml \
+  -f deploy/compose.vps-shared.yml -f compose.vps-runtime.yml --profile hermes \
   up -d --no-deps --no-build runner hermes-chat whatsapp bot scheduler
 ```
 
@@ -60,8 +60,8 @@ Stop the new consumers and scheduler before starting the old deployment:
 
 ```sh
 cd /home/ubuntu/john-mustard-hermes
-docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml \
-  -f compose.vps-shared.yml -f compose.vps-runtime.yml --profile hermes \
+docker compose --project-directory . -f deploy/docker-compose.yml -f deploy/compose.hermes-whatsapp.yml \
+  -f deploy/compose.vps-shared.yml -f compose.vps-runtime.yml --profile hermes \
   stop scheduler bot whatsapp hermes-chat runner
 docker start john-mustard-waha john-mustard-bot john-mustard-scheduler
 ```

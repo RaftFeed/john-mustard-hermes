@@ -1,7 +1,7 @@
 # John Mustard Hermes
 
 Hermes is the single conversation runtime for text, voice notes, images and documents.
-John provides scoped tools, storage, scheduling and WhatsApp transport. The [owner dashboard](DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read the
+John provides scoped tools, storage, scheduling and WhatsApp transport. The [owner dashboard](docs/DASHBOARD.md) manages prompts, knowledge, skills, MCP, tasks, agenda, contacts, and activity at `/dashboard`. Read the
 [Hermes runtime guide](hermes_bridge/README.md) before running this checkout;
 deployment details below describe the inherited John architecture.
 
@@ -109,8 +109,9 @@ john-mustard/
 │   ├── commands.js                 # Deterministic offline command parser and executor
 │   ├── minecraft.js                # Server status query utility
 │   └── waha.js                     # WhatsApp API client, media decoder, and message dispatcher
+├── deploy/
+│   └── docker-compose.yml          # Multi-container orchestration specification
 ├── Dockerfile                      # Production Node.js 22 container definition
-├── docker-compose.yml              # Multi-container orchestration specification
 └── package.json                    # Project metadata and test scripts
 ```
 
@@ -219,13 +220,13 @@ GEMINI_KEYS=AIzaSy...1,AIzaSy...2,AIzaSy...3
 Start all services using Docker Compose:
 
 ```bash
-docker compose up -d --build
+docker compose --project-directory . -f deploy/docker-compose.yml up -d --build
 ```
 
 Verify service status:
 
 ```bash
-docker compose ps
+docker compose --project-directory . -f deploy/docker-compose.yml ps
 ```
 
 Access the WAHA dashboard at `http://localhost:3000` to scan the WhatsApp QR code and start the session.

@@ -403,7 +403,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 - Explicit opt-in native Hermes tools are available only for authenticated owner DM turns. Terminal/file tools use a separate unprivileged SSH sandbox with persistent workspace and skills, no production data or Docker socket mounts.
 - Native terminal/process, file read/write/patch/search, planning and skill management are allowlisted. Advanced opt-in adds owner sandbox browser, delegation, session search and project memory. Groups and other users keep their previous scope and budgets.
 - Owner-native turns allow up to 20 provider calls / 10 minutes. Advanced sessions and memory persist in isolated agent-state storage; existing John notes remain authoritative personal memory. Process handles remain bounded to workers.
-- Skill-factory and agentic-coding are seeded once; new native skills and assets persist. External publication requires the user's requested scope. See AGENTIC.md for setup and operational limits.
+- Skill-factory and agentic-coding are seeded once; new native skills and assets persist. External publication requires the user's requested scope. See `docs/AGENTIC.md` for setup and operational limits.
 - Owner host-administration requests use manageRemoteServer by intent, without requiring the words Hermes or VPS. Owner authorization and remote operator configuration remain required; ordinary coding stays in the native workspace.
 
 ## 14. Durable owner agent jobs

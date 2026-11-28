@@ -15,7 +15,7 @@ for (const [paths, native, force, expected] of [
   ['hermes_bridge/worker.py\n', false, false, ['hermes-chat', 'bot']],
   ['agent_workspace/Dockerfile\n', false, false, ['bot']],
   ['agent_workspace/Dockerfile\n', true, false, ['agent-workspace', 'bot']],
-  ['compose.agentic.yml\n', true, false, ['agent-workspace', 'hermes-chat', 'bot']],
+  ['deploy/compose.agentic.yml\n', true, false, ['agent-workspace', 'hermes-chat', 'bot']],
   ['scripts/ci-deploy.sh\n', true, false, ['agent-workspace', 'hermes-chat', 'bot']],
   ['scripts/test-agentic-runtime.py\n', true, false, ['hermes-chat', 'bot']],
   ['', true, true, ['agent-workspace', 'hermes-chat', 'bot']],
@@ -34,10 +34,10 @@ function deployment(t, failure = '') {
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep + 'john-ci-test-'));
     fs.rmSync(root, { recursive: true, force: true });
   });
-  for (const dir of ['bin', 'scripts', 'data/ci-staging', 'data/agent-ssh']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  for (const dir of ['bin', 'deploy', 'scripts', 'data/ci-staging', 'data/agent-ssh']) fs.mkdirSync(path.join(root, dir), { recursive: true });
   for (const name of ['client', 'client.pub', 'host', 'known_hosts']) fs.writeFileSync(path.join(root, 'data/agent-ssh', name), 'fixture');
   fs.writeFileSync(path.join(root, 'data/agentic.enabled'), '');
-  fs.writeFileSync(path.join(root, 'compose.agentic.yml'), '');
+  fs.writeFileSync(path.join(root, 'deploy/compose.agentic.yml'), '');
   fs.writeFileSync(path.join(root, 'scripts/test-agentic-runtime.py'), '# fixture');
   fs.copyFileSync(selector, path.join(root, 'scripts/ci-services.sh'));
   const source = fs.readFileSync('scripts/ci-deploy.sh', 'utf8').replace('repo=/home/ubuntu/john-mustard-hermes', 'repo=' + quote(unix(root)));

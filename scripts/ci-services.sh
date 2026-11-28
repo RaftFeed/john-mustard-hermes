@@ -9,7 +9,7 @@ workspace=false
 if [ "$force" = true ]; then bridge=true; workspace=true; fi
 while IFS= read -r path || [ -n "$path" ]; do
   case "$path" in
-    docker-compose.yml|compose.*.yml|.github/workflows/deploy.yml|scripts/ci-*.sh)
+    deploy/docker-compose.yml|deploy/compose.*.yml|.github/workflows/deploy.yml|scripts/ci-*.sh)
       bridge=true; workspace=true ;;
     hermes_bridge/*|.dockerignore) bridge=true; workspace=true ;;
     scripts/test-agentic-runtime.py) bridge=true ;;

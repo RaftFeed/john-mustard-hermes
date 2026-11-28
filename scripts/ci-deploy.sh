@@ -40,8 +40,8 @@ for service in "${services[@]}"; do
 done
 
 compose() {
-  local files=(-f docker-compose.yml -f compose.hermes-whatsapp.yml -f compose.vps-shared.yml -f compose.vps-runtime.yml)
-  if [ "$native" = true ] && [ -f compose.agentic.yml ]; then files+=(-f compose.agentic.yml --profile agentic); fi
+  local files=(--project-directory . -f deploy/docker-compose.yml -f deploy/compose.hermes-whatsapp.yml -f deploy/compose.vps-shared.yml -f compose.vps-runtime.yml)
+  if [ "$native" = true ] && [ -f deploy/compose.agentic.yml ]; then files+=(-f deploy/compose.agentic.yml --profile agentic); fi
   if [ -n "${rollback_file:-}" ]; then files+=(-f "$rollback_file"); fi
   docker compose "${files[@]}" "$@"
 }

@@ -1,5 +1,5 @@
-# Include after docker-compose.yml to run without WAHA:
-# docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml --profile hermes up -d
+# Include after deploy/docker-compose.yml to run without WAHA:
+# docker compose --project-directory . -f deploy/docker-compose.yml -f deploy/compose.hermes-whatsapp.yml --profile hermes up -d
 services:
   waha:
     profiles: ["legacy-whatsapp"]

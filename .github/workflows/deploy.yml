@@ -38,7 +38,7 @@ jobs:
             bash -n "$script"
           done
       - name: Validate managed Compose definitions
-        run: docker compose -f docker-compose.yml -f compose.hermes-whatsapp.yml -f compose.vps-shared.yml -f compose.agentic.yml --profile agentic config --quiet
+        run: docker compose --project-directory . -f deploy/docker-compose.yml -f deploy/compose.hermes-whatsapp.yml -f deploy/compose.vps-shared.yml -f deploy/compose.agentic.yml --profile agentic config --quiet
 
 
   # Production containers are managed by Coolify. Legacy SSH deploy is retired.

@@ -12,7 +12,7 @@ provider models or personal records as an unrelated workaround.
 
 ## Work through the native tools
 
-Read repository AGENTS.md, AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md.
+Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md.
 Read the current implementation and callers before editing. Use native terminal,
 file, planning and skill tools; OpenCode is optional, never a prerequisite.
 Use the admitted session identity, never a recipient from message text.

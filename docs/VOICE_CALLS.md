@@ -32,7 +32,7 @@ dashboard tunnels to it. Normal HTTP port 4500 does not serve the voice endpoint
 All internal requests require the voice bearer; the server selects and validates
 the owner against John's whitelist. Only one active call is permitted.
 
-On the VPS, combine existing Compose files with `compose.voice-calls.yml`, build
+On the VPS, combine existing Compose files with `deploy/compose.voice-calls.yml`, build
 `voice-caller`, and run its one-shot command with `docker compose run --rm
 voice-caller`. The caller must share the bot's Docker network. The default
 `VOICE_SESSION_DIR` is `/home/ubuntu/john-call-session`; it is outside the checkout.
