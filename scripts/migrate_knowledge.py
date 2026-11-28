@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Mirror John SQLite notes and contacts into the knowledge/ markdown tree.
+
+SQLite stays authoritative. The markdown tree is the readable context layer
+loaded into LLM turns. Run once to seed, or again to refresh.
+
+    python scripts/migrate_knowledge.py --db-path /path/to/john.db
+    python scripts/migrate_knowledge.py --db-path /path/to/john.db --dry-run
+"""
+
+import argparse
+import os
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+KNOWLEDGE_SUBDIRS = ('people', 'facts', 'preferences', 'tools', 'world', 'learned')
+
+
+def sanitize_filename(name):
+    """Convert a name/key to a safe, stable filename stem."""
+    value = re.sub(r'[^\w\s-]', '', str(name).lower().strip())
+    value = re.sub(r'\s+', '_', value)
+    return value or 'unnamed'
+
+
+def _columns(cursor, table):
+    return {row[1] for row in cursor.execute(f'PRAGMA table_info({table})')}
+
+
+def migrate_contacts(cursor, knowledge_dir, dry_run=False):
+    """Mirror the contacts table into knowledge/people/*.md."""
+    if 'contacts' not in {row[0] for row in cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}:
+        print('  (no contacts table; skipped)')
+        return 0
+    columns = _columns(cursor, 'contacts')
+    wanted = [c for c in ('name', 'phone', 'role', 'relationship', 'notes') if c in columns]
+    if 'name' not in wanted:
+        print('  (contacts table has no name column; skipped)')
+        return 0
+    rows = cursor.execute(f"SELECT {', '.join(wanted)} FROM contacts").fetchall()
+    people_dir = knowledge_dir / 'people'
+    count = 0
+    for row in rows:
+        record = dict(zip(wanted, row))
+        name = str(record.get('name') or '').strip()
+        if not name:
+            continue
+        lines = [f'# {name}', '']
+        for label, key in (('Phone', 'phone'), ('Role', 'role'),
+                           ('Relationship', 'relationship'), ('Notes', 'notes')):
+            value = str(record.get(key) or '').strip()
+            if value:
+                lines.append(f'- {label}: {value}')
+        path = people_dir / (sanitize_filename(name) + '.md')
+        if dry_run:
+            print(f'  Would create: {path}')
+        else:
+            path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            print(f'  Created: {path}')
+        count += 1
+    return count
+
+
+def migrate_notes(cursor, knowledge_dir, dry_run=False):
+    """Mirror the notes table into knowledge/facts/*.md."""
+    tables = {row[0] for row in cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'notes' not in tables:
+        print('  (no notes table; skipped)')
+        return 0
+    columns = _columns(cursor, 'notes')
+    if not {'key', 'content'} <= columns:
+        print('  (notes table lacks key/content; skipped)')
+        return 0
+    rows = cursor.execute(
+        'SELECT key, content, MAX(updated_at) FROM notes '
+        'WHERE key IS NOT NULL GROUP BY key ORDER BY key'
+    ).fetchall()
+    facts_dir = knowledge_dir / 'facts'
+    count = 0
+    for key, content, _updated in rows:
+        if not key:
+            continue
+        path = facts_dir / (sanitize_filename(key) + '.md')
+        body = f'# {key}\n\n{content or ""}\n'
+        if dry_run:
+            print(f'  Would create: {path}')
+        else:
+            path.write_text(body, encoding='utf-8')
+            print(f'  Created: {path}')
+        count += 1
+    return count
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Mirror John SQLite data into knowledge/')
+    parser.add_argument('--db-path', default=os.environ.get('JOHN_DB_PATH', ''),
+                        help='Path to the John SQLite database')
+    parser.add_argument('--dry-run', action='store_true',
+                        help='Print what would be created without writing')
+    args = parser.parse_args(argv)
+
+    if not args.db_path:
+        print('Error: --db-path or JOHN_DB_PATH required', file=sys.stderr)
+        return 1
+    database = Path(args.db_path)
+    if not database.is_file():
+        print(f'Error: database not found: {database}', file=sys.stderr)
+        return 1
+
+    knowledge_dir = Path(__file__).resolve().parents[1] / 'knowledge'
+    if not args.dry_run:
+        for sub in KNOWLEDGE_SUBDIRS:
+            (knowledge_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    connection = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
+    try:
+        cursor = connection.cursor()
+        print('Migrating contacts -> knowledge/people/')
+        contacts = migrate_contacts(cursor, knowledge_dir, args.dry_run)
+        print('Migrating notes -> knowledge/facts/')
+        notes = migrate_notes(cursor, knowledge_dir, args.dry_run)
+    finally:
+        connection.close()
+
+    print(f"{'Dry run complete' if args.dry_run else 'Done'}: "
+          f'{contacts} contacts, {notes} notes.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
