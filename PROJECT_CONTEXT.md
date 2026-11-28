@@ -1,5 +1,27 @@
 # John Mustard Hermes — konteks proyek
 
+## Konteks grup WhatsApp bersama & buffer pasif — 2026-11-28 WIB
+
+- Diagnosis chat grup `HS2R`: `gateway.group_sessions_per_user` pada Hermes
+  tersemat default ke `True` (`gateway/config.py`) dan belum ditimpa, sehingga
+  Rafid dan Mami terisolasi di sesi grup berbeda. Selain itu,
+  `whatsapp.require_mention=True` menggugurkan pesan grup tanpa tag sebelum
+  disimpan ke SessionDB (berbeda dari Telegram yang punya buffer `observed`).
+- `native/scripts/provision_host.py`, `native/scripts/group_sessions.py`, dan
+  `native/scripts/deploy_host.py`: menerapkan `gateway.group_sessions_per_user=false`
+  pada home profil dengan rollback byte-persis saat deploy.
+- `native/plugins/john/group_context.py`, `inbound.py`, dan `__init__.py`:
+  membungkus `WhatsAppAdapter._build_message_event` secara idempoten agar pesan
+  grup diizinkan yang tidak men-tag bot tetap dicatat dalam buffer bergulir
+  60 menit per grup (termasuk kutipan & path foto cache tervalidasi) tanpa
+  memicu balasan, lalu disuntikkan via `channel_prompt` saat John ditandai.
+- `native/plugins/john_hour/policy.py`: membaca sidecar `api_content` saat
+  mencocokkan timestamp agar histori giliran tetap utuh.
+- `native/host/PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, dan
+  `persona.py`: memperbaiki nada grup keluarga (tanpa `"Wkwk"` berulang/CS
+  pasif) serta mewajibkan `vision_analyze` (foto grup terbaru) dan
+  `web_search` saat diminta riset.
+
 ## Aktivasi learning Layer 3 otomatis & study workspace — 2026-11-28 WIB
 
 - `scripts/migrate_knowledge.py`: menambah `sync_knowledge(...)` dan opsi

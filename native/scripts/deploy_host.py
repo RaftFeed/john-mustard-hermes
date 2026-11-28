@@ -266,6 +266,8 @@ def activate_release(repo, sha, root):
         for label, home in [('default', root / 'home'), ('owner', root / 'home/profiles/owner')]:
             from natural_reminders import apply as apply_natural_reminders
             apply_natural_reminders(home, root / 'hermes-source', soul_backups)
+            from group_sessions import apply as apply_group_sessions
+            apply_group_sessions(home, root / 'hermes-source', soul_backups)
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
             soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())

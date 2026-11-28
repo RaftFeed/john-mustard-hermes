@@ -112,6 +112,7 @@ def prepare(root, legacy, *, live=False):
         'stt.prompt': 'Percakapan Bahasa Indonesia. John Mustard, OpenCode, Hermes, VPS, GitHub, logbook, IPB.'}
     profile_settings = {
         home: {**base_settings, 'gateway.multiplex_profiles': True,
+            'gateway.group_sessions_per_user': False,
             'whatsapp.require_mention': True, 'whatsapp.free_response_chats': [],
             'whatsapp.mention_patterns': [],
             'terminal.cwd': str(root / 'group-context'),

@@ -61,6 +61,14 @@ class HourContextTests(unittest.TestCase):
         observed = {(key(messages[1]), 0): 6399, (key(messages[3]), 1): 6400}
         self.assertEqual(select_hour(messages, [], now=10000, observed=observed), [messages[0], *messages[3:]])
 
+    def test_api_content_sidecar_still_resolves_recorded_timestamp(self):
+        messages = [{'role': 'system', 'content': 's'},
+                    {'role': 'user', 'content': 'rewritten api message'},
+                    {'role': 'assistant', 'content': 'ok'},
+                    {'role': 'user', 'content': 'now'}]
+        history = [{'role': 'user', 'content': 'raw message', 'api_content': 'rewritten api message', 'timestamp': 6401}]
+        self.assertEqual(select_hour(messages, history, now=10000), messages)
+
     def test_real_engine_discovery_and_provider_hook(self):
         from gateway.run import _profile_runtime_scope
         from plugins.context_engine import load_context_engine

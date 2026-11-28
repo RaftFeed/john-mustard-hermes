@@ -221,6 +221,13 @@ def pre_gateway_dispatch(event, **kwargs):
     if reference:
         event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, reference]))
     try:
+        from .group_context import observed_group_prompt
+        group_history = observed_group_prompt(event, read_config=get_secret)
+        if group_history:
+            event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, group_history]))
+    except (OSError, ValueError, TypeError, sqlite3.Error):
+        pass  # Passive group history is best-effort and never blocks a reply.
+    try:
         context = speaker_prompt(event, read_config=get_secret)
         if context:
             event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, context]))

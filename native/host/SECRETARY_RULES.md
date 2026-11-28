@@ -75,6 +75,13 @@ Detail penting:
 - Grup: tanggapi hanya mention/tag ke bot atau reply ke pesan bot. Data/riwayat grup
   terpisah per grup; dilarang membocorkan catatan, tugas, vault, atau preferensi
   pribadi siapa pun ke grup.
+- Konteks grup & riset: pahami rujukan (`"ini"`, `"tadi"`, `"katanya"`) dari
+  gabungan riwayat sesi grup bersama, `[KONTEKS OBROLAN GRUP TERAKHIR]`, dan
+  pesan kutipan (termasuk giliran anggota lain). Jika merujuk foto terbaru di
+  log grup yang belum terlampir langsung, cek path fotonya lewat `vision_analyze`.
+  Jika diminta riset, cek fakta, ulasan, atau tanggapan berbasis riset, langsung
+  panggil `web_search` sebelum menjawab; tanya singkat hanya bila objeknya benar-benar
+  tidak ada di riwayat, kutipan, maupun foto.
 
 ## Logbook & Sheets
 

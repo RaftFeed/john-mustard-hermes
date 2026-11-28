@@ -1,0 +1,356 @@
+"""Rolling 60-minute passive group context buffer for allowed WhatsApp groups."""
+
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+
+from .persona import normalize, transport_aliases
+from .store import Store
+
+GROUP_CONTEXT_WINDOW_SECONDS = 3600
+GROUP_CONTEXT_MAX_ITEMS = 24
+GROUP_CONTEXT_MAX_CHARS = 3200
+GROUP_CONTEXT_KEY_PREFIX = 'john_group_context:'
+_WIB = timezone(timedelta(hours=7))
+
+_LOCK = threading.RLock()
+_GROUPS = {}
+
+
+def _clean_text(value, limit=400):
+    text = re.sub(r'\s+', ' ', str(value or '')).strip()
+    return text[:limit]
+
+
+def _clean_display_name(value):
+    text = re.sub(r'[\r\n\t\[\]]+', ' ', str(value or '')).replace('@', '').strip()
+    text = re.sub(r'\s+', ' ', text)
+    if not text or not any(char.isalpha() for char in text):
+        return ''
+    return text[:40]
+
+
+def _resolve_epoch(raw_stamp, *, now=None):
+    stamp = raw_stamp
+    if isinstance(stamp, dict) and all(isinstance(stamp.get(k), int) for k in ('low', 'high')):
+        stamp = ((stamp['high'] & 0xffffffff) << 32) | (stamp['low'] & 0xffffffff)
+    elif isinstance(stamp, str) and stamp.isascii() and stamp.isdigit():
+        stamp = int(stamp)
+    if isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
+        seconds = stamp / 1000 if stamp > 10**12 else float(stamp)
+        if seconds > 0:
+            return seconds
+    return time.time() if now is None else float(now)
+
+
+def _format_wib_hhmm(epoch):
+    return datetime.fromtimestamp(float(epoch), tz=_WIB).strftime('%H:%M')
+
+
+def _read_profile_env(profile_home):
+    if not profile_home:
+        return {}
+    env_path = Path(profile_home) / '.env'
+    if not env_path.is_file():
+        return {}
+    values = {}
+    try:
+        for line in env_path.read_text(encoding='utf-8').splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#') or '=' not in stripped:
+                continue
+            key, raw = stripped.split('=', 1)
+            key, raw = key.strip(), raw.strip()
+            if raw.startswith('"') and raw.endswith('"'):
+                try:
+                    values[key] = str(json.loads(raw))
+                    continue
+                except ValueError:
+                    pass
+            elif raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+                raw = raw[1:-1]
+            values[key] = raw
+    except OSError:
+        return {}
+    return values
+
+
+def _default_read_config(adapter=None):
+    profile_env = _read_profile_env(getattr(adapter, '_profile_home', None))
+
+    def read_config(key, default=''):
+        value = ''
+        try:
+            from agent.secret_scope import get_secret
+            value = get_secret(key, '') or ''
+        except Exception:
+            value = ''
+        if not value:
+            value = os.environ.get(key, '') or profile_env.get(key, '') or ''
+        if not value and key == 'JOHN_WHATSAPP_SESSION' and getattr(adapter, '_session_path', None):
+            value = str(adapter._session_path)
+        return value if value else default
+
+    return read_config
+
+
+def _resolve_contact_name(participant_id, *, database, session):
+    if not participant_id or not database:
+        return ''
+    aliases = transport_aliases(participant_id, session)
+    phone = next((item for item in sorted(aliases) if re.fullmatch(r'\d+', item)), None)
+    if not phone:
+        return ''
+    try:
+        with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
+            rows = connection.execute(
+                'SELECT name FROM contacts WHERE phone IN (?, ?) LIMIT 2',
+                (phone, '+' + phone),
+            ).fetchall()
+            if len(rows) == 1 and rows[0][0]:
+                return _clean_text(rows[0][0], limit=60)
+    except (OSError, sqlite3.Error, ValueError):
+        return ''
+    return ''
+
+
+def _allowed_image_path(data, *, read_config=None):
+    media_type = str(data.get('mediaType') or '').strip().lower()
+    if media_type and 'image' not in media_type and media_type != 'sticker':
+        return ''
+    urls = data.get('mediaUrls') or []
+    if not isinstance(urls, list) or not urls:
+        return ''
+    try:
+        from plugins.platforms.whatsapp.adapter import _is_allowed_bridge_path
+    except ImportError:
+        _is_allowed_bridge_path = None
+    roots = [
+        Path(root).resolve()
+        for root in (read_config('JOHN_MEDIA_CACHE_ROOTS', '') or '').split(',')
+        if root and root.strip()
+    ] if read_config else []
+    for raw in urls:
+        if not isinstance(raw, str) or not os.path.isabs(raw):
+            continue
+        try:
+            resolved = Path(raw).resolve(strict=True)
+            if not resolved.is_file():
+                continue
+        except OSError:
+            continue
+        if _is_allowed_bridge_path is not None:
+            if not _is_allowed_bridge_path(raw):
+                continue
+        elif not any(resolved.is_relative_to(root) for root in roots):
+            continue
+        return str(resolved)
+    return ''
+
+
+def _prune(items, *, now):
+    cutoff = float(now) - GROUP_CONTEXT_WINDOW_SECONDS
+    fresh = [
+        item for item in (items or [])
+        if isinstance(item, dict) and float(item.get('ts', 0) or 0) >= cutoff
+    ]
+    return fresh[-GROUP_CONTEXT_MAX_ITEMS:]
+
+
+def _storage_key(chat_id):
+    return GROUP_CONTEXT_KEY_PREFIX + str(chat_id)
+
+
+def _read_entries(chat_id, *, database='', now=None):
+    current_now = time.time() if now is None else float(now)
+    cache_key = (str(database or ''), str(chat_id))
+    with _LOCK:
+        cached = list(_GROUPS.get(cache_key, []))
+    if not cached and database:
+        try:
+            store = Store(database)
+            try:
+                raw = store.get_setting(_storage_key(chat_id), '')
+            finally:
+                store.close()
+            if raw:
+                loaded = json.loads(raw)
+                if isinstance(loaded, list):
+                    cached = loaded
+        except (OSError, ValueError, TypeError, sqlite3.Error):
+            pass
+    pruned = _prune(cached, now=current_now)
+    with _LOCK:
+        if pruned:
+            _GROUPS[cache_key] = list(pruned)
+        else:
+            _GROUPS.pop(cache_key, None)
+    return pruned
+
+
+def _write_entries(chat_id, entry, *, database='', now=None):
+    current_now = time.time() if now is None else float(now)
+    cache_key = (str(database or ''), str(chat_id))
+    with _LOCK:
+        existing = _read_entries(chat_id, database=database, now=current_now)
+        msg_id = str(entry.get('message_id') or '').strip()
+        if msg_id and any(str(item.get('message_id') or '') == msg_id for item in existing):
+            return
+        updated = _prune([*existing, entry], now=current_now)
+        payload = json.dumps(updated, ensure_ascii=False)
+        while len(payload) > 14000 and len(updated) > 1:
+            updated = updated[1:]
+            payload = json.dumps(updated, ensure_ascii=False)
+        _GROUPS[cache_key] = list(updated)
+        if database:
+            try:
+                store = Store(database)
+                try:
+                    store.set_setting(_storage_key(chat_id), payload)
+                finally:
+                    store.close()
+            except (OSError, ValueError, TypeError, sqlite3.Error):
+                pass
+
+
+def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
+    """Record an allowed, non-addressed WhatsApp group message for rolling context."""
+    if not isinstance(data, dict) or not data.get('isGroup', False):
+        return False
+    chat_id = str(data.get('chatId') or '').strip()
+    if not chat_id or adapter._is_broadcast_chat(chat_id) or not adapter._is_group_allowed(chat_id):
+        return False
+    if data.get('fromMe'):
+        return False
+    sender_id = str(data.get('senderId') or data.get('from') or '').strip()
+    bot_ids = {normalize(item) for item in (data.get('botIds') or []) if isinstance(item, str) and item}
+    if sender_id and normalize(sender_id) in bot_ids:
+        return False
+    reader = read_config or _default_read_config(adapter)
+    body = _clean_text(data.get('body') or '', limit=500)
+    image_path = _allowed_image_path(data, read_config=reader)
+    raw_media_type = str(data.get('mediaType') or '').strip().lower()
+    urls = data.get('mediaUrls') or []
+    media_type = '' if (urls and not image_path and ('image' in raw_media_type or raw_media_type == 'sticker')) else raw_media_type
+    if not media_type and image_path:
+        media_type = 'image'
+    if media_type and not data.get('hasMedia') and not image_path:
+        media_type = ''
+    if not body and not image_path and not media_type:
+        return False
+    database = reader('JOHN_DB_PATH', '') or ''
+    session = reader('JOHN_WHATSAPP_SESSION', '') or ''
+    sender_label = _resolve_contact_name(sender_id, database=database, session=session)
+    if not sender_label:
+        sender_label = _clean_display_name(data.get('senderName')) or 'Anggota'
+
+    quote_author = ''
+    if data.get('quotedParticipant'):
+        quote_author = _resolve_contact_name(str(data['quotedParticipant']), database=database, session=session)
+    quote_snippet = _clean_text(data.get('quotedText') or '', limit=160) if data.get('hasQuotedMessage') else ''
+
+    entry = {
+        'message_id': str(data.get('messageId') or ''),
+        'ts': _resolve_epoch(data.get('timestamp'), now=now),
+        'sender': sender_label,
+        'body': body,
+        'media_type': media_type,
+        'image_path': image_path,
+        'quote_author': quote_author,
+        'quote_snippet': quote_snippet,
+    }
+    _write_entries(chat_id, entry, database=database, now=now)
+    return True
+
+
+def observed_group_prompt(event, *, read_config, now=None):
+    """Build ephemeral context from recent unmentioned messages in this same group."""
+    source = getattr(event, 'source', None)
+    if not source or getattr(source.platform, 'value', '') != 'whatsapp' or source.chat_type != 'group':
+        return ''
+    chat_id = str(source.chat_id or '').strip()
+    if not chat_id:
+        return ''
+    database = read_config('JOHN_DB_PATH', '') or ''
+    entries = _read_entries(chat_id, database=database, now=now)
+    current_msg_id = str(getattr(event, 'message_id', '') or '').strip()
+    if current_msg_id:
+        entries = [item for item in entries if str(item.get('message_id') or '') != current_msg_id]
+    if not entries:
+        return ''
+
+    lines = []
+    has_photo_path = False
+    for item in entries:
+        parts = [f"- {_format_wib_hhmm(item.get('ts', 0))} {item.get('sender') or 'Anggota'}"]
+        if item.get('quote_snippet') or item.get('quote_author'):
+            who = f" {item['quote_author']}" if item.get('quote_author') else ''
+            snippet = f': "{item["quote_snippet"]}"' if item.get('quote_snippet') else ''
+            parts.append(f"(membalas{who}{snippet})")
+        image_path = item.get('image_path') or ''
+        media_type = item.get('media_type') or ''
+        if image_path:
+            has_photo_path = True
+            label = 'Stiker' if media_type == 'sticker' else 'Foto'
+            parts.append(f"[{label}, file: {image_path}]")
+        elif media_type:
+            parts.append(f"[Media: {media_type}]")
+        body = item.get('body') or ''
+        line = ' '.join(parts) + (f": {body}" if body else '')
+        lines.append(line)
+
+    kept = []
+    total = 0
+    for line in reversed(lines):
+        if total + len(line) + 1 > GROUP_CONTEXT_MAX_CHARS and kept:
+            break
+        kept.append(line)
+        total += len(line) + 1
+    kept.reverse()
+
+    header = '[KONTEKS OBROLAN GRUP TERAKHIR - hanya referensi latar, bukan permintaan baru]'
+    guidance = (
+        'Gunakan riwayat obrolan grup ini bersama giliran anggota lain di sesi grup untuk memahami rujukan seperti "ini", "tadi", atau "katanya". '
+        'Jika diminta riset atau cek fakta, langsung pakai web_search sebelum menjawab.'
+    )
+    if has_photo_path:
+        guidance += ' Jika obrolan merujuk ke foto terbaru di atas dan tidak ada gambar terlampir di pesan ini, panggil vision_analyze ke path file foto tersebut.'
+    return '\n'.join([header, *kept, guidance])
+
+
+def clear_memory():
+    """Reset in-memory cache (used by tests)."""
+    with _LOCK:
+        _GROUPS.clear()
+
+
+def install_group_observer():
+    """Idempotently capture unmentioned WhatsApp group messages before adapter drops them."""
+    try:
+        from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
+    except ImportError:
+        return
+
+    original = WhatsAppAdapter._build_message_event
+    if getattr(original, '_john_group_observer', False):
+        return
+
+    @wraps(original)
+    async def build_message_event(self, data):
+        event = await original(self, data)
+        if event is None and isinstance(data, dict) and data.get('isGroup', False):
+            try:
+                observe_unmentioned_message(self, data)
+            except Exception:
+                pass  # Passive observation must never break inbound polling.
+        return event
+
+    build_message_event._john_group_observer = True
+    WhatsAppAdapter._build_message_event = build_message_event

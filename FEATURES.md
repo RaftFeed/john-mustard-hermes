@@ -1,5 +1,17 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Konteks grup WhatsApp bersama dan pengamatan pasif - 2026-11-28
+
+Grup WhatsApp native memakai sesi bersama lintas peserta
+(`gateway.group_sessions_per_user=false` pada provisioning dan deploy host)
+serta mempertahankan `whatsapp.require_mention=true` untuk gate balasan.
+`native/plugins/john/group_context.py` merekam pesan grup diizinkan yang tidak
+men-tag bot (beserta kutipan dan path foto cache tervalidasi) dalam buffer
+bergulir 60 menit per grup dan menyuntikkannya ke `channel_prompt` saat John
+ditandai/dibalas. `john_hour` juga memetakan sidecar `api_content` agar
+timestamp giliran tidak hilang, dan `SOUL.md` mengarahkan penggunaan konteks
+grup, `vision_analyze`, dan `web_search` pada permintaan riset.
+
 ## Redesign 5 layer dan renderer terpadu — 2026-11-28
 
 Persona (Layer 1) dan aturan sekretaris (Layer 2) dipisah ke

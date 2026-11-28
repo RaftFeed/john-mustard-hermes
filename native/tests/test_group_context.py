@@ -1,0 +1,241 @@
+"""Passive rolling 60-minute group context capture and ephemeral injection tests."""
+
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+from john.group_context import (
+    clear_memory,
+    install_group_observer,
+    observe_unmentioned_message,
+    observed_group_prompt,
+)
+from john.inbound import pre_gateway_dispatch
+
+
+class FakeAdapter:
+    def __init__(self, allowed_groups):
+        self.allowed_groups = set(allowed_groups)
+
+    @staticmethod
+    def _is_broadcast_chat(chat_id):
+        return chat_id.endswith('@broadcast') or chat_id == 'status@broadcast'
+
+    def _is_group_allowed(self, chat_id):
+        return chat_id in self.allowed_groups
+
+
+def _seed_john_db(path, *, full_schema=True):
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript(
+            'CREATE TABLE contacts(name TEXT,phone TEXT,role TEXT,relationship TEXT);'
+            'CREATE TABLE notes(id INTEGER,chat_id TEXT,key TEXT,content TEXT,updated_at INTEGER);'
+        )
+        if full_schema:
+            connection.executescript(
+                'CREATE TABLE todos(id INTEGER);'
+                'CREATE TABLE reminders(id INTEGER);'
+                'CREATE TABLE bot_settings(key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER);'
+                'CREATE TABLE logbook_books(id INTEGER);'
+                'CREATE TABLE logbook_entries(id INTEGER);'
+            )
+        connection.executemany(
+            'INSERT INTO contacts VALUES (?,?,?,?)',
+            [
+                ('Mami', '15551230002', '', 'ibu'),
+                ('Rafid', '15551230001', 'owner', 'anak'),
+            ],
+        )
+        connection.commit()
+
+
+class GroupContextTests(unittest.TestCase):
+    def setUp(self):
+        clear_memory()
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.db_path = self.root / 'john.db'
+        _seed_john_db(self.db_path, full_schema=True)
+        self.session_dir = self.root / 'wa_session'
+        self.session_dir.mkdir()
+        (self.session_dir / 'lid-mapping-90002_reverse.json').write_text(json.dumps('15551230002'))
+        (self.session_dir / 'lid-mapping-15551230002.json').write_text(json.dumps('90002'))
+        self.cache_dir = self.root / 'image_cache'
+        self.cache_dir.mkdir()
+        self.config = {
+            'JOHN_OWNER_IDS': '15551230001',
+            'JOHN_DB_PATH': str(self.db_path),
+            'JOHN_WHATSAPP_SESSION': str(self.session_dir),
+            'JOHN_MEDIA_CACHE_ROOTS': str(self.cache_dir),
+        }
+        self.adapter = FakeAdapter(['12345@g.us'])
+
+    def _addressed_event(self, chat_id='12345@g.us', sender='90002@lid', text='ini @John Mustard', msg_id='m-now'):
+        source = SimpleNamespace(
+            platform=SimpleNamespace(value='whatsapp'),
+            chat_id=chat_id,
+            user_id=sender,
+            chat_type='group',
+            user_name='Mami',
+        )
+        return SimpleNamespace(
+            source=source,
+            text=text,
+            message_id=msg_id,
+            channel_prompt='',
+            media_urls=[],
+            media_types=[],
+            message_type=SimpleNamespace(value='text'),
+            raw_message={
+                'botIds': ['90000@lid'],
+                'mentionedIds': ['90000@lid'],
+                'body': text,
+            },
+        )
+
+    def test_unmentioned_group_messages_and_photo_persist_across_cache_reset(self):
+        photo = self.cache_dir / 'motor.jpg'
+        photo.write_bytes(b'fake-jpeg')
+        outside = self.root / 'secret.jpg'
+        outside.write_bytes(b'nope')
+        base_ts = 1795872540.0  # 20:29 WIB
+
+        self.assertTrue(observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us',
+            'isGroup': True,
+            'senderId': '90002@lid',
+            'botIds': ['90000@lid'],
+            'messageId': 'm-photo',
+            'timestamp': base_ts,
+            'body': 'strip ma pelek...nye bagusss...biru tp stangnya knpa dbikin begitu yak',
+            'hasMedia': True,
+            'mediaType': 'image',
+            'mediaUrls': [str(photo)],
+        }, read_config=self.config.get, now=base_ts))
+
+        self.assertTrue(observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us',
+            'isGroup': True,
+            'senderId': '15551230001@s.whatsapp.net',
+            'botIds': ['90000@lid'],
+            'messageId': 'm-rafid',
+            'timestamp': base_ts + 180,
+            'body': 'ngikutin stylenya motor listrik kali',
+            'hasQuotedMessage': True,
+            'quotedParticipant': '90002@lid',
+            'quotedText': 'strip ma pelek...',
+            'hasMedia': True,
+            'mediaType': 'image',
+            'mediaUrls': [str(outside)],  # Outside cache root must be rejected
+        }, read_config=self.config.get, now=base_ts + 180))
+
+        # Cold restart: clear memory and confirm SQLite bot_settings hydrates back.
+        clear_memory()
+        prompt = observed_group_prompt(
+            self._addressed_event(),
+            read_config=self.config.get,
+            now=base_ts + 300,
+        )
+        self.assertIn('KONTEKS OBROLAN GRUP TERAKHIR', prompt)
+        self.assertIn('Mami [Foto, file:', prompt)
+        self.assertIn(str(photo.resolve()), prompt)
+        self.assertNotIn(str(outside), prompt)
+        self.assertIn('Rafid (membalas Mami: "strip ma pelek..."): ngikutin stylenya motor listrik kali', prompt)
+        self.assertIn('vision_analyze', prompt)
+        self.assertIn('web_search', prompt)
+
+    def test_ttl_expiry_isolation_dedup_and_non_member_safety(self):
+        t0 = 10000.0
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'old-1', 'timestamp': t0 - 3601, 'body': 'obrolan sejam lalu',
+        }, read_config=self.config.get, now=t0)
+        self.assertEqual(observed_group_prompt(self._addressed_event(), read_config=self.config.get, now=t0), '')
+
+        # Duplicate message_id, bot echo, broadcast, and unallowed group are ignored/isolated.
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'dup-1', 'timestamp': t0, 'body': 'pesan baru',
+        }, read_config=self.config.get, now=t0)
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'dup-1', 'timestamp': t0, 'body': 'pesan baru',
+        }, read_config=self.config.get, now=t0)
+        self.assertFalse(observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90000@lid',
+            'botIds': ['90000@lid'], 'messageId': 'bot-1', 'timestamp': t0, 'body': 'pesan bot',
+        }, read_config=self.config.get, now=t0))
+        self.assertFalse(observe_unmentioned_message(self.adapter, {
+            'chatId': '67890@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'other-1', 'timestamp': t0, 'body': 'rahasia grup lain',
+        }, read_config=self.config.get, now=t0))
+
+        # Other group never sees 12345@g.us history.
+        self.assertEqual(observed_group_prompt(self._addressed_event(chat_id='67890@g.us'), read_config=self.config.get, now=t0), '')
+        prompt = observed_group_prompt(self._addressed_event(chat_id='12345@g.us'), read_config=self.config.get, now=t0)
+        self.assertEqual(prompt.count('pesan baru'), 1)
+        self.assertNotIn('pesan bot', prompt)
+
+    def test_pre_gateway_dispatch_composes_observed_group_history(self):
+        import importlib.util
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'm-ctx', 'body': 'biru kocak stangnya',
+        }, read_config=self.config.get)
+        event = self._addressed_event()
+        if importlib.util.find_spec('agent') is None:
+            agent_pkg = SimpleNamespace()
+            secret_mod = SimpleNamespace(get_secret=lambda k, d='': self.config.get(k, d))
+            agent_pkg.secret_scope = secret_mod
+            ctx_mgr = patch.dict(sys.modules, {'agent': agent_pkg, 'agent.secret_scope': secret_mod})
+        else:
+            ctx_mgr = patch('agent.secret_scope.get_secret', side_effect=lambda k, d='': self.config.get(k, d))
+        with ctx_mgr:
+            result = pre_gateway_dispatch(event)
+        self.assertIsNone(result)
+        self.assertIn('biru kocak stangnya', event.channel_prompt)
+        self.assertIn('[KONTEKS JOHN UNTUK PENGIRIM PESAN SAAT INI]', event.channel_prompt)
+
+    @unittest.skipUnless(os.environ.get('HERMES_SOURCE'), 'Requires pinned HERMES_SOURCE')
+    def test_adapter_hook_observes_unmentioned_without_dispatching(self):
+        import asyncio
+        import upstream  # noqa: F401
+        from gateway.config import Platform
+        from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
+
+        install_group_observer()
+        adapter = WhatsAppAdapter.__new__(WhatsAppAdapter)
+        adapter.platform = Platform.WHATSAPP
+        adapter.build_source = lambda **values: SimpleNamespace(platform=Platform.WHATSAPP, **values)
+        adapter.config = SimpleNamespace(extra={'require_mention': True})
+        adapter._is_group_allowed = lambda chat: chat == '12345@g.us'
+        adapter._is_dm_intake_allowed = lambda _: True
+        adapter._whatsapp_free_response_chats = lambda: set()
+        adapter._mention_patterns = []
+        adapter._profile_home = None
+        adapter._session_path = self.session_dir
+
+        async def run():
+            unmentioned = {
+                'chatId': '12345@g.us', 'senderId': '90002@lid', 'isGroup': True,
+                'botIds': ['90000@lid'], 'messageId': 'obs-1', 'body': 'produk gagal katanya',
+            }
+            with patch.dict(os.environ, {'JOHN_DB_PATH': str(self.db_path), 'JOHN_WHATSAPP_SESSION': str(self.session_dir)}):
+                self.assertIsNone(await adapter._build_message_event(unmentioned))
+            prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get)
+            self.assertIn('produk gagal katanya', prompt)
+
+        asyncio.run(run())
+
+
+if __name__ == '__main__':
+    unittest.main()

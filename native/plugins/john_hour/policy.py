@@ -39,7 +39,11 @@ def select_hour(request, history, *, now=None, observed=None):
         if message.get('_compressed_summary'):
             summaries.add(key(message))
         if message.get('role') == 'user':
-            stamps[key(message)].append(timestamp(message.get('timestamp')))
+            stamp_value = timestamp(message.get('timestamp'))
+            stamps[key(message)].append(stamp_value)
+            api_content = message.get('api_content')
+            if isinstance(api_content, str) and api_content and api_content != message.get('content'):
+                stamps[key({'role': 'user', 'content': api_content})].append(stamp_value)
     systems, turns = [], []
     for message in request:
         if message.get('role') == 'system':
