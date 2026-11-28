@@ -1,5 +1,46 @@
 # John Mustard Hermes â€” konteks proyek
 
+## Redesign 5 layer John — 2026-11-28 WIB
+
+Monolit `native/host/SOUL.md` (348 baris, 23 KB) dipecah menjadi lima layer.
+`native/host/PERSONALITY.md` (Layer 1) dan `native/host/SECRETARY_RULES.md`
+(Layer 2) kini terpisah dan dibekukan; `native/host/SOUL.md` hanya berisi
+gabungan keduanya (225 baris, 13,9 KB). Instruksi operasional (self-update,
+deploy, worker, skill, approval coding) pindah ke `native/host/OPERATIONAL.md`
+yang TIDAK dimuat ke prompt LLM.
+
+`native/plugins/john/frozen.py` menolak penulisan ke PERSONALITY.md,
+SECRETARY_RULES.md, SOUL.md dan quick_lists.py. `workflow_verify` menolak
+verifikasi bila diff task branch menyentuh file beku. Skill `john-self-update`
+memuat daftar file beku dan batas scope.
+
+Layer 3: `knowledge/` (people, facts, preferences, tools, world, learned) dengan
+`scripts/migrate_knowledge.py` untuk mirror SQLite. `knowledge.py` memuat konteks
+selektif per pengirim; `learning.py` menulis preferensi, koreksi dan world
+knowledge (opt-in `JOHN_LEARNING_ENABLED=1`, tidak pernah menulis people/facts).
+
+Layer 4-5: `plugins/` berisi manifest `plugin.yaml` + README untuk logbook,
+vault, google-sheets dan firecrawl; `plugins/_playground/` dengan `_inventory.md`.
+Kode Python tetap di `native/plugins/john` agar discovery Hermes tidak berubah.
+
+Renderer terpadu: `quick_lists.py` dan formatter `src/db.js` kini memakai format
+yang sama (nomor `_1._`, tanggal relatif `Hari ini`/`Besok`/`H-N` tanpa "Lusa",
+warna 🔴/🟡/🟢/🟠, `[TERLEWAT]`, deskripsi tanpa filler, tautan digabung ke
+deskripsi, `Berulang` sebagai cabang terakhir, sapaan/penutup waktu). Tag dan
+assignee tidak pernah ditampilkan.
+
+Konteks: `inbound.py` menyimpan pending-action per chat (`john_pending_action:`)
+dan `src/queue.js` menggabungkan instruksi tanpa isi dengan fragmen berikutnya
+lintas debounce window. Pesan perintah `#`/`/` dan pesan panjang tetap niat baru.
+
+Verifikasi: `npm test` exit 0 (seluruh tes Node, module self-test, runner, 11
+unittest bridge). Tes Python mandiri lulus: `test_frozen_files`, `test_knowledge`,
+`test_learning`, `test_pending_action`, `test_plugin_manifests` (44 tes).
+Batasan: suite native penuh (`native/tests/`, termasuk `test_quick_lists.py`)
+tidak bisa dijalankan di sesi ini karena checkout `HERMES_SOURCE` tidak tersedia;
+perubahan Python diverifikasi lewat import langsung, kompilasi dan harness
+renderer. Deploy/aktivasi VPS dan acceptance WhatsApp belum dilakukan.
+
 ## Contoh Context Project — 2026-11-20 WIB
 
 `john-mustard-hermes` adalah catatan awal di repo private

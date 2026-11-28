@@ -119,3 +119,25 @@ destructive/out-of-scope decisions and native approval escalations still require
 the owner's answer. A provider or WhatsApp outage may need an external recovery
 path; do not promise that a broken transport can repair itself through that
 same transport.
+
+## Frozen files (NEVER modify)
+
+These files define who John is and how the secretary behaves. Self-update must
+never write to them:
+
+- `native/host/PERSONALITY.md` ? Layer 1 personality
+- `native/host/SECRETARY_RULES.md` ? Layer 2 behavioral contract
+- `native/host/SOUL.md` ? combined entry point loaded by Hermes
+- `native/plugins/john/quick_lists.py` ? deterministic renderer
+
+`john.frozen.check_write_allowed(path)` raises `PermissionError` for these paths,
+and `workflow_verify` refuses a task branch whose diff touches one of them.
+
+Self-update scope is limited to:
+
+- `knowledge/` (auto or explicit per learning rules)
+- `plugins/_playground/` (author: john)
+- `skills/`
+
+Changing personality or secretary rules is an owner decision made directly in
+the repository, never a side effect of a chat request.

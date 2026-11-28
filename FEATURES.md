@@ -1,5 +1,31 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Redesign 5 layer dan renderer terpadu — 2026-11-28
+
+Persona (Layer 1) dan aturan sekretaris (Layer 2) dipisah ke
+`native/host/PERSONALITY.md` dan `native/host/SECRETARY_RULES.md`, keduanya
+dibekukan dan digabung menjadi `native/host/SOUL.md` sebagai entry point Hermes.
+Instruksi operasional dipindah ke `native/host/OPERATIONAL.md` yang tidak dimuat
+ke prompt. `native/plugins/john/frozen.py` menolak penulisan ke file beku, dan
+`workflow_verify` menolak diff task branch yang menyentuhnya.
+
+Pengetahuan (Layer 3) memakai `knowledge/` sebagai lapisan markdown yang dibaca
+selektif: `people/`, `preferences/`, `tools/inventory.md` selalu; `facts/`,
+`world/`, `learned/` hanya saat topik cocok. `learning.py` menulis preferensi,
+koreksi dan world knowledge secara otomatis (opt-in), sedangkan data pribadi dan
+info orang tetap eksplisit.
+
+Plugin (Layer 4-5) memakai manifest `plugin.yaml` di `plugins/` dan sandbox
+`plugins/_playground/`. Kode native tetap di `native/plugins/john` agar
+discovery tidak berubah.
+
+Renderer `quick_lists.py` dan `src/db.js` memakai satu format: nomor `_1._`,
+tanggal relatif tanpa "Lusa", warna 🔴/🟡/🟢/🟠, `[TERLEWAT]`, deskripsi tanpa
+filler, tautan digabung, `Berulang` terakhir, sapaan/penutup waktu, tanpa tag
+atau assignee. Konteks dua pesan ("tambahin ke todo" lalu "beli ayam")
+ditangani pending-action buffer di `inbound.py` dan semantic coalescing di
+`src/queue.js`.
+
 ## Persona John lama dan stiker WhatsApp — 2026-11-20
 
 Hermes mengikuti gaya WhatsApp John lama, dengan sapaan khusus per kontak
