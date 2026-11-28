@@ -147,4 +147,11 @@ def pre_gateway_dispatch(event, **kwargs):
         record_video(event, read_config=get_secret)
     except (OSError, ValueError, PermissionError):
         pass  # A failed capture must never grant a replacement filesystem path.
+    try:
+        from .learning import apply_hook
+        apply_hook(event,
+                   enabled=(get_secret('JOHN_LEARNING_ENABLED', '') or '') == '1',
+                   knowledge_root=get_secret('JOHN_KNOWLEDGE_ROOT', '') or None)
+    except (OSError, ValueError, TypeError):
+        pass  # Learning is best-effort and never blocks the turn.
     return capture_photo(event, read_config=get_secret)
