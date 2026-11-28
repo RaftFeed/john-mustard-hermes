@@ -1,0 +1,79 @@
+import sys
+import tempfile
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+
+
+class KnowledgeLoadingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.knowledge = Path(self.tmpdir) / 'knowledge'
+        for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned'):
+            (self.knowledge / sub).mkdir(parents=True)
+
+    def test_loads_sender_people_file(self):
+        (self.knowledge / 'people' / 'rafid.md').write_text('# Rafid\n- Owner\n', encoding='utf-8')
+        from john.knowledge import load_context
+        ctx = load_context('rafid', knowledge_root=self.knowledge)
+        self.assertIn('Rafid', ctx)
+        self.assertIn('Owner', ctx)
+
+    def test_loads_inventory(self):
+        (self.knowledge / 'tools' / 'inventory.md').write_text('# Tools\n- john_tasks\n', encoding='utf-8')
+        from john.knowledge import load_context
+        ctx = load_context('rafid', knowledge_root=self.knowledge)
+        self.assertIn('john_tasks', ctx)
+
+    def test_loads_preferences(self):
+        (self.knowledge / 'preferences' / 'rafid_comm.md').write_text('gw/lu style\n', encoding='utf-8')
+        from john.knowledge import load_context
+        ctx = load_context('rafid', knowledge_root=self.knowledge)
+        self.assertIn('gw/lu style', ctx)
+
+    def test_keyword_search_facts(self):
+        (self.knowledge / 'facts' / 'jadwal_kuliah.md').write_text('# Jadwal\nSenin Fisika\n', encoding='utf-8')
+        (self.knowledge / 'facts' / 'rekening.md').write_text('# Rekening\nBCA 123\n', encoding='utf-8')
+        from john.knowledge import load_context
+        ctx = load_context('rafid', topic_hints=['kuliah', 'jadwal'],
+                           knowledge_root=self.knowledge)
+        self.assertIn('Fisika', ctx)
+        self.assertNotIn('BCA', ctx)
+
+    def test_learned_only_loads_on_match(self):
+        (self.knowledge / 'learned' / 'nada_boss.md').write_text('Jangan pakai emoji berlebihan\n', encoding='utf-8')
+        from john.knowledge import load_context
+        self.assertNotIn('emoji', load_context('rafid', knowledge_root=self.knowledge))
+        self.assertIn('emoji', load_context('rafid', topic_hints=['nada'],
+                                            knowledge_root=self.knowledge))
+
+    def test_missing_sender_file_no_error(self):
+        from john.knowledge import load_context
+        ctx = load_context('unknown_person', knowledge_root=self.knowledge)
+        self.assertIsInstance(ctx, str)
+
+    def test_sender_name_is_sanitized(self):
+        (self.knowledge / 'people' / 'rafid.md').write_text('# Rafid\n', encoding='utf-8')
+        from john.knowledge import load_context
+        self.assertIn('# Rafid', load_context('../../Rafid', knowledge_root=self.knowledge))
+
+    def test_total_context_within_budget(self):
+        for i in range(20):
+            (self.knowledge / 'facts' / f'fact_{i}.md').write_text('x' * 500, encoding='utf-8')
+        from john.knowledge import load_context
+        ctx = load_context('rafid', topic_hints=[f'fact_{i}' for i in range(20)],
+                           knowledge_root=self.knowledge)
+        self.assertLess(len(ctx), 15000)
+
+    def test_extract_topic_hints_filters_stop_words(self):
+        from john.knowledge import extract_topic_hints
+        hints = extract_topic_hints('tolong ingetin jadwal kuliah besok ya')
+        self.assertIn('jadwal', hints)
+        self.assertIn('kuliah', hints)
+        self.assertNotIn('tolong', hints)
+        self.assertLessEqual(len(hints), 5)
+
+
+if __name__ == '__main__':
+    unittest.main()
