@@ -194,3 +194,45 @@ class DeploySoulTests(unittest.TestCase):
 
     def test_guard_recovery_cannot_be_mistaken_for_activation_success(self):
         self.exercise(True, recovered=True)
+
+    def test_deploy_enables_learning_seeds_knowledge_and_rolls_back_env(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory(prefix='john-deploy-learn-') as directory:
+            root = Path(directory)
+            release = root / 'releases' / ('c' * 40)
+            (release / 'knowledge/tools').mkdir(parents=True)
+            (release / 'knowledge/tools/inventory.md').write_text('# Inventory\n', encoding='utf-8')
+            (release / 'scripts').mkdir()
+            repo_migrate = Path(__file__).parents[2] / 'scripts/migrate_knowledge.py'
+            (release / 'scripts/migrate_knowledge.py').write_text(repo_migrate.read_text(encoding='utf-8'), encoding='utf-8')
+            db_path = root / 'bot.db'
+            conn = sqlite3.connect(db_path)
+            try:
+                conn.execute('CREATE TABLE contacts (name TEXT, phone TEXT)')
+                conn.execute('INSERT INTO contacts VALUES (?, ?)', ('Karimah', '628222'))
+                conn.execute('CREATE TABLE notes (key TEXT, content TEXT, chat_id TEXT, updated_at INTEGER)')
+                conn.execute('INSERT INTO notes VALUES (?, ?, ?, ?)', ('rekening', 'BCA 123', 'owner@lid', 1))
+                conn.execute('INSERT INTO notes VALUES (?, ?, ?, ?)', ('other_user', 'Skip me', 'other@c.us', 2))
+                conn.commit()
+            finally:
+                conn.close()
+            default_home = root / 'home'
+            owner_home = default_home / 'profiles/owner'
+            for home in (default_home, owner_home):
+                home.mkdir(parents=True)
+            (default_home / '.env').write_text(f'JOHN_DB_PATH="{db_path}"\nJOHN_OWNER_IDS="owner@lid"\n', encoding='utf-8')
+            (owner_home / '.env').write_text('JOHN_LEARNING_ENABLED="0"\n', encoding='utf-8')
+            backups = []
+            deploy_host.ensure_learning_enabled(default_home, backups)
+            deploy_host.ensure_learning_enabled(owner_home, backups)
+            self.assertIn('JOHN_LEARNING_ENABLED="1"', (default_home / '.env').read_text(encoding='utf-8'))
+            self.assertEqual((owner_home / '.env').read_text(encoding='utf-8'), 'JOHN_LEARNING_ENABLED="0"\n')
+            kroot = root / 'knowledge'
+            deploy_host.seed_knowledge_from_sqlite(release, root, kroot)
+            self.assertTrue((kroot / 'people/karimah.md').is_file())
+            self.assertTrue((kroot / 'facts/rekening.md').is_file())
+            self.assertFalse((kroot / 'facts/other_user.md').exists())
+            # Rollback restores default .env bytes exactly.
+            for target, content in reversed(backups):
+                target.write_bytes(content)
+            self.assertNotIn('JOHN_LEARNING_ENABLED', (default_home / '.env').read_text(encoding='utf-8'))

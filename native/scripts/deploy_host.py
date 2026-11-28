@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import importlib.util
 import io
 import json
 from pathlib import Path
@@ -136,6 +137,76 @@ def upgrade_briefing_script(home, backups):
     pending.replace(path)
 
 
+def _read_env(path):
+    """Parse KEY=VALUE / KEY="json-string" lines from an existing .env file."""
+    if not path.is_file():
+        return {}
+    values = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#') or '=' not in stripped:
+            continue
+        key, raw = stripped.split('=', 1)
+        key = key.strip()
+        raw = raw.strip()
+        if raw.startswith('"') and raw.endswith('"'):
+            try:
+                values[key] = str(json.loads(raw))
+                continue
+            except json.JSONDecodeError:
+                pass
+        elif raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+            raw = raw[1:-1]
+        values[key] = raw
+    return values
+
+
+def ensure_learning_enabled(home, backups):
+    """Enable Layer 3 opt-in learning on provisioned .env files unless explicitly set."""
+    env_path = home / '.env'
+    if not env_path.is_file():
+        return
+    parsed = _read_env(env_path)
+    if parsed.get('JOHN_LEARNING_ENABLED'):
+        return
+    original = env_path.read_bytes()
+    backups.append((env_path, original))
+    lines = original.decode('utf-8').splitlines()
+    replaced = False
+    for index, line in enumerate(lines):
+        if line.strip().startswith('JOHN_LEARNING_ENABLED='):
+            lines[index] = 'JOHN_LEARNING_ENABLED="1"'
+            replaced = True
+            break
+    if not replaced:
+        lines.append('JOHN_LEARNING_ENABLED="1"')
+    text = '\n'.join(lines) + '\n'
+    pending = env_path.with_name('.env.new')
+    pending.write_text(text, encoding='utf-8')
+    pending.chmod(env_path.stat().st_mode & 0o777 or 0o600)
+    pending.replace(env_path)
+
+
+def seed_knowledge_from_sqlite(release, root, kroot):
+    """Idempotently seed missing people/facts markdown files from configured SQLite."""
+    script = release / 'scripts/migrate_knowledge.py'
+    if not script.is_file():
+        return
+    cfg = {**_read_env(root / 'home/profiles/owner/.env'), **_read_env(root / 'home/.env')}
+    db_raw = cfg.get('JOHN_DB_PATH', '')
+    if not db_raw:
+        return
+    db_path = Path(db_raw).expanduser()
+    if not db_path.is_file():
+        return
+    spec = importlib.util.spec_from_file_location('john_migrate_knowledge', script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.sync_knowledge(
+        db_path, kroot, owner_ids=cfg.get('JOHN_OWNER_IDS', ''), skip_existing=True,
+    )
+
+
 def activate_release(repo, sha, root):
     release = root / 'releases' / sha
     if not release.exists():
@@ -198,6 +269,7 @@ def activate_release(repo, sha, root):
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
             soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
+            ensure_learning_enabled(home, soul_backups)
             upgrade_briefing_script(home, soul_backups)
             for name in ['john', 'john_hour']:
                 target = current / 'native/plugins' / name
@@ -212,6 +284,7 @@ def activate_release(repo, sha, root):
             inv = release / 'knowledge/tools/inventory.md'
             if inv.is_file():
                 shutil.copyfile(inv, kroot / 'tools/inventory.md')
+            seed_knowledge_from_sqlite(release, root, kroot)
         owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
         skill_source = current / 'skills/john-delegate-opencode'
         install_managed_link(owner_skill, skill_source, root, 'owner-deploy-skill', plugin_backups)

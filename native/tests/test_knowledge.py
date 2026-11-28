@@ -92,6 +92,36 @@ class KnowledgeLoadingTests(unittest.TestCase):
         fake = base / 'releases' / ('a' * 40) / 'native/plugins/john/knowledge.py'
         self.assertEqual(default_knowledge_root(fake), base / 'knowledge')
 
+    def test_migrate_knowledge_sync_is_owner_scoped_and_skip_existing(self):
+        import sqlite3
+        scripts_dir = str(Path(__file__).parents[2] / 'scripts')
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import migrate_knowledge
+        db_path = Path(self.tmpdir) / 'john.db'
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute('CREATE TABLE contacts (name TEXT, phone TEXT, role TEXT, relationship TEXT, notes TEXT)')
+            conn.execute('INSERT INTO contacts VALUES (?, ?, ?, ?, ?)',
+                         ('Rafid', '628111', 'owner', 'self', 'Admin'))
+            conn.execute('CREATE TABLE notes (key TEXT, content TEXT, chat_id TEXT, updated_at INTEGER)')
+            conn.execute('INSERT INTO notes VALUES (?, ?, ?, ?)',
+                         ('jadwal', 'Senin 08:00', 'owner@lid', 10))
+            conn.execute('INSERT INTO notes VALUES (?, ?, ?, ?)',
+                         ('rahasia_lain', 'Private user B', 'other@c.us', 20))
+            conn.commit()
+        finally:
+            conn.close()
+        (self.knowledge / 'people' / 'rafid.md').write_text('# Rafid custom\n- Kept\n', encoding='utf-8')
+        contacts, notes = migrate_knowledge.sync_knowledge(
+            db_path, self.knowledge, owner_ids='owner@lid', skip_existing=True,
+        )
+        self.assertEqual(contacts, 0)
+        self.assertEqual(notes, 1)
+        self.assertIn('Rafid custom', (self.knowledge / 'people' / 'rafid.md').read_text(encoding='utf-8'))
+        self.assertTrue((self.knowledge / 'facts' / 'jadwal.md').is_file())
+        self.assertFalse((self.knowledge / 'facts' / 'rahasia_lain.md').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

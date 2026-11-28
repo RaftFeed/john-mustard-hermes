@@ -162,6 +162,7 @@ def prepare(root, legacy, *, live=False):
                 secrets['LOGBOOK_GOOGLE_CREDENTIALS'] = str(mapped)
         private_env = profile / '.env'
         prior = dict(dotenv_values(private_env)) if private_env.exists() else {}
+        secrets['JOHN_LEARNING_ENABLED'] = prior.get('JOHN_LEARNING_ENABLED') or '1'
         private_env.write_text(env_text({**prior, **secrets}), encoding='utf-8')
         private_env.chmod(0o600)
         for name in ['john', 'john_hour']:

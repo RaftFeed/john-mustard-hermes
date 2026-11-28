@@ -29,7 +29,7 @@ def _columns(cursor, table):
     return {row[1] for row in cursor.execute(f'PRAGMA table_info({table})')}
 
 
-def migrate_contacts(cursor, knowledge_dir, dry_run=False):
+def migrate_contacts(cursor, knowledge_dir, dry_run=False, skip_existing=False):
     """Mirror the contacts table into knowledge/people/*.md."""
     if 'contacts' not in {row[0] for row in cursor.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}:
@@ -55,6 +55,8 @@ def migrate_contacts(cursor, knowledge_dir, dry_run=False):
             if value:
                 lines.append(f'- {label}: {value}')
         path = people_dir / (sanitize_filename(name) + '.md')
+        if skip_existing and path.exists():
+            continue
         if dry_run:
             print(f'  Would create: {path}')
         else:
@@ -64,7 +66,7 @@ def migrate_contacts(cursor, knowledge_dir, dry_run=False):
     return count
 
 
-def migrate_notes(cursor, knowledge_dir, dry_run=False, owner_aliases=()):
+def migrate_notes(cursor, knowledge_dir, dry_run=False, owner_aliases=(), skip_existing=False):
     """Mirror scoped owner notes into knowledge/facts/*.md (avoiding cross-user mixing)."""
     tables = {row[0] for row in cursor.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -94,6 +96,8 @@ def migrate_notes(cursor, knowledge_dir, dry_run=False, owner_aliases=()):
         if not key:
             continue
         path = facts_dir / (sanitize_filename(key) + '.md')
+        if skip_existing and path.exists():
+            continue
         body = f'# {key}\n\n{content or ""}\n'
         if dry_run:
             print(f'  Would create: {path}')
@@ -102,6 +106,28 @@ def migrate_notes(cursor, knowledge_dir, dry_run=False, owner_aliases=()):
             print(f'  Created: {path}')
         count += 1
     return count
+
+
+def sync_knowledge(db_path, knowledge_dir, *, owner_ids='', dry_run=False, skip_existing=False):
+    """Seed contacts and owner-scoped notes from SQLite into knowledge/."""
+    database = Path(db_path)
+    if not database.is_file():
+        raise FileNotFoundError(f'database not found: {database}')
+    target = Path(knowledge_dir)
+    if not dry_run:
+        for sub in KNOWLEDGE_SUBDIRS:
+            (target / sub).mkdir(parents=True, exist_ok=True)
+    owner_aliases = tuple(item.strip() for item in str(owner_ids or '').split(',') if item.strip())
+    connection = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
+    try:
+        cursor = connection.cursor()
+        print('Migrating contacts -> knowledge/people/')
+        contacts = migrate_contacts(cursor, target, dry_run, skip_existing=skip_existing)
+        print('Migrating notes -> knowledge/facts/')
+        notes = migrate_notes(cursor, target, dry_run, owner_aliases, skip_existing=skip_existing)
+    finally:
+        connection.close()
+    return contacts, notes
 
 
 def main(argv=None):
@@ -114,31 +140,22 @@ def main(argv=None):
                         help='Comma-separated owner chat IDs/aliases to scope exported notes')
     parser.add_argument('--dry-run', action='store_true',
                         help='Print what would be created without writing')
+    parser.add_argument('--skip-existing', action='store_true',
+                        help='Keep existing markdown files untouched')
     args = parser.parse_args(argv)
 
     if not args.db_path:
         print('Error: --db-path or JOHN_DB_PATH required', file=sys.stderr)
         return 1
-    database = Path(args.db_path)
-    if not database.is_file():
-        print(f'Error: database not found: {database}', file=sys.stderr)
-        return 1
-
     knowledge_dir = Path(args.knowledge_dir) if args.knowledge_dir else Path(__file__).resolve().parents[1] / 'knowledge'
-    if not args.dry_run:
-        for sub in KNOWLEDGE_SUBDIRS:
-            (knowledge_dir / sub).mkdir(parents=True, exist_ok=True)
-
-    owner_aliases = tuple(item.strip() for item in args.owner_ids.split(',') if item.strip())
-    connection = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
     try:
-        cursor = connection.cursor()
-        print('Migrating contacts -> knowledge/people/')
-        contacts = migrate_contacts(cursor, knowledge_dir, args.dry_run)
-        print('Migrating notes -> knowledge/facts/')
-        notes = migrate_notes(cursor, knowledge_dir, args.dry_run, owner_aliases)
-    finally:
-        connection.close()
+        contacts, notes = sync_knowledge(
+            args.db_path, knowledge_dir,
+            owner_ids=args.owner_ids, dry_run=args.dry_run, skip_existing=args.skip_existing,
+        )
+    except FileNotFoundError as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        return 1
 
     print(f"{'Dry run complete' if args.dry_run else 'Done'}: "
           f'{contacts} contacts, {notes} notes.')

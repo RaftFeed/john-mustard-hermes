@@ -1,5 +1,22 @@
 # John Mustard Hermes — konteks proyek
 
+## Aktivasi learning Layer 3 otomatis & study workspace — 2026-11-28 WIB
+
+- `scripts/migrate_knowledge.py`: menambah `sync_knowledge(...)` dan opsi
+  `--skip-existing` untuk menyemai kontak (`people/*.md`) dan catatan khusus
+  owner (`--owner-ids` -> `facts/*.md`) dari SQLite tanpa menimpa file yang
+  sudah diedit.
+- `native/scripts/provision_host.py` dan `native/scripts/deploy_host.py`:
+  menyetel `JOHN_LEARNING_ENABLED="1"` pada `.env` profil `default` dan `owner`
+  bila belum diisi (menghormati penonaktifan manual `'0'`, dengan rollback
+  byte-persis), serta menyemai SQLite `contacts`/`notes` (`skip_existing=True`)
+  saat aktivasi rilis di VPS.
+- `.gitignore` dan `.dockerignore`: mengabaikan workspace belajar lokal
+  `learn-john-mustard/` agar tetap lokal tanpa masuk arsip rilis VPS.
+- Legacy `src/db.js` (`formatTodoList`) tetap tidak menampilkan
+  `item.description` karena `src/llm/tools.js` menyimpan raw prompt WhatsApp di
+  kolom itu dan `tests/db.test.js` mensyaratkan `!briefList.includes(promptText)`.
+
 ## Pemulihan persona John & perbaikan Layer 3 — 2026-11-28 WIB
 
 - `native/host/PERSONALITY.md`, `SECRETARY_RULES.md`, dan `SOUL.md` diringkas dan

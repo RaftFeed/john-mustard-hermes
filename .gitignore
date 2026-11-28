@@ -43,3 +43,6 @@ hermes_whatsapp_session/
 
 # Private Cloudflare connector credential
 .cloudflare-tunnel.token
+
+# Local study workspace (/learn-anything)
+learn-john-mustard/

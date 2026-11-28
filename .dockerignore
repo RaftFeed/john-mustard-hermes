@@ -15,3 +15,4 @@ key-oracle
 *.db-wal
 *.db-shm
 .cloudflare-tunnel.token
+learn-john-mustard
