@@ -6,7 +6,30 @@ import { parseFastCommand } from "./commands.js";
  * Coalesces rapid sequential messages within delayMs (default 1000ms),
  * routes follow-up messages during in-flight turns directly to the active turn mailbox,
  * and maintains strict sequential order per chat to prevent race conditions.
+ *
+ * Semantic coalescing: when a turn is only an instruction ("tambahin ke todo")
+ * and the content arrives after the debounce window, the next short fragment is
+ * merged into that instruction instead of becoming a new intent.
  */
+const PENDING_TTL_MS = 60 * 60 * 1000;
+const INSTRUCTION_ONLY_RE = /^\s*(?:tambah(?:in|kan)?|catat|simpan|bikin)(?:\s+(?:ke\s+)?(?:todo|to-do|tugas|catatan|notes?))?\s*[.!]?\s*$/i;
+
+function stripMention(body) {
+  return String(body || "").replace(/^@\S+\s*/, "").trim();
+}
+
+export function isInstructionOnly(body) {
+  return INSTRUCTION_ONLY_RE.test(stripMention(body));
+}
+
+export function isContinuationFragment(body) {
+  const text = stripMention(body);
+  if (!text || text.length >= 100) return false;
+  if (/^[#/]/.test(text)) return false;
+  if (parseFastCommand(text)) return false;
+  return true;
+}
+
 export class ChatQueue {
   constructor(handler, delayMs = 1000) {
     this.handler = handler;
@@ -29,9 +52,20 @@ export class ChatQueue {
         queue: [],
         mailbox: null,
         timer: null,
-        running: false
+        running: false,
+        pendingInstruction: null
       };
       this.chats.set(chatId, chat);
+    }
+
+    // 0. Resolve a pending instruction across debounce windows: "tambahin ke
+    // todo" then "beli ayam" two seconds later is one intent, not two.
+    const pending = chat.pendingInstruction;
+    if (pending && Date.now() - pending.at < PENDING_TTL_MS && isContinuationFragment(incoming.body)) {
+      incoming = { ...incoming, body: `${pending.instruction}: ${stripMention(incoming.body)}` };
+      chat.pendingInstruction = null;
+    } else if (pending && Date.now() - pending.at >= PENDING_TTL_MS) {
+      chat.pendingInstruction = null;
     }
 
     // 1. Jika turn sedang aktif berjalan di chat ini, rute pesan langsung ke mailbox aktif (Mid-Turn Steering)
@@ -86,6 +120,11 @@ export class ChatQueue {
     }
     chat.activeSender = sender;
     const batch = chat.queue.splice(0, count);
+
+    // A lone instruction with no content opens a pending-action window.
+    if (batch.length === 1 && isInstructionOnly(batch[0].body)) {
+      chat.pendingInstruction = { instruction: stripMention(batch[0].body), at: Date.now() };
+    }
 
     const firstMsg = { ...batch[0] };
     const combinedTexts = batch.map((m) => m.body).filter(Boolean);

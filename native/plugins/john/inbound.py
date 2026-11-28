@@ -1,12 +1,13 @@
 """Prepare WhatsApp events before native gateway dispatch."""
 
 from pathlib import Path
+import json
 import re
 import sqlite3
 
 from .identity import resolve_caller
 from .logbook import Logbook
-from .store import Store
+from .store import Store, now_ms
 from .tools import configured_vault
 
 
@@ -120,6 +121,74 @@ def route_sticker_to_vision(event):
     event.media_urls, event.media_types = urls, types
 
 
+COMMAND_PREFIX_RE = re.compile(r'^\s*[#/]')
+INSTRUCTION_ONLY_RE = re.compile(
+    r'^\s*(?:tambah(?:in|kan)?|catat|simpan|bikin)'
+    r'(?:\s+(?:ke\s+)?(?:todo|to-do|tugas|catatan|notes?))?\s*[.!]?\s*$',
+    re.IGNORECASE)
+PENDING_PREFIX = 'john_pending_action:'
+PENDING_TTL_MS = 60 * 60 * 1000
+
+
+def is_continuation_fragment(current_text, previous_ended_with_question=False):
+    """A short fragment after a clarifying question is an answer, not new intent."""
+    if not previous_ended_with_question:
+        return False
+    text = str(current_text or '').strip()
+    if not text or len(text) >= 100:
+        return False
+    if COMMAND_PREFIX_RE.match(text):
+        return False
+    return True
+
+
+def is_instruction_only(text):
+    """True when the message is an instruction with no content yet."""
+    return bool(INSTRUCTION_ONLY_RE.match(str(text or '').strip()))
+
+
+def _pending_key(chat_id):
+    return PENDING_PREFIX + str(chat_id)
+
+
+def read_pending_action(store, chat_id, *, now=None):
+    try:
+        data = json.loads(store.get_setting(_pending_key(chat_id), '') or 'null')
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or not data.get('instruction'):
+        return None
+    if (now if now is not None else now_ms()) - int(data.get('at', 0)) >= PENDING_TTL_MS:
+        clear_pending_action(store, chat_id)
+        return None
+    return data
+
+
+def write_pending_action(store, chat_id, instruction):
+    store.set_setting(_pending_key(chat_id), json.dumps(
+        {'instruction': instruction, 'at': now_ms()}, ensure_ascii=False))
+
+
+def clear_pending_action(store, chat_id):
+    store.set_setting(_pending_key(chat_id), '')
+
+
+def resolve_pending_action(event, store):
+    """Return rewritten text when this message completes a pending action."""
+    pending = read_pending_action(store, event.source.chat_id)
+    if not pending:
+        return None
+    clear_pending_action(store, event.source.chat_id)
+    if is_continuation_fragment(event.text, previous_ended_with_question=True):
+        return f"{pending['instruction']}: {str(event.text).strip()}"
+    return None
+
+
+def remember_instruction(event, store):
+    if is_instruction_only(event.text):
+        write_pending_action(store, event.source.chat_id, str(event.text).strip())
+
+
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
     from .attachments import record_video
@@ -132,6 +201,18 @@ def pre_gateway_dispatch(event, **kwargs):
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
     if reset_rewrite is not None:
         return reset_rewrite
+    try:
+        store = Store(get_secret('JOHN_DB_PATH', ''))
+        try:
+            if event.source and getattr(event.source.platform, 'value', '') == 'whatsapp':
+                pending_rewrite = resolve_pending_action(event, store)
+                if pending_rewrite:
+                    return {'action': 'rewrite', 'text': pending_rewrite}
+                remember_instruction(event, store)
+        finally:
+            store.close()
+    except (OSError, ValueError, PermissionError, sqlite3.Error):
+        pass  # A failed buffer read must never block the turn.
     from .quick_lists import quoted_list_context
     reference = quoted_list_context(event, read_config=get_secret)
     if reference:
