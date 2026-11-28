@@ -48,10 +48,11 @@ lintas debounce window. Pesan perintah `#`/`/` dan pesan panjang tetap niat baru
 Verifikasi: `npm test` exit 0 (seluruh tes Node, module self-test, runner, 11
 unittest bridge). Tes Python mandiri lulus: `test_frozen_files`, `test_knowledge`,
 `test_learning`, `test_pending_action`, `test_plugin_manifests` (44 tes).
-Batasan: suite native penuh (`native/tests/`, termasuk `test_quick_lists.py`)
-tidak bisa dijalankan di sesi ini karena checkout `HERMES_SOURCE` tidak tersedia;
-perubahan Python diverifikasi lewat import langsung, kompilasi dan harness
-renderer. Deploy/aktivasi VPS dan acceptance WhatsApp belum dilakukan.
+Rilis `5249a546fe839c312cf9b676d9ebc5fc6a74d5ac` sudah di-push dan aktif melalui
+`Deploy John Native` run 46105501150: job `test` dan `native` sukses, gate suite
+native di VPS lulus, receiver melaporkan requested = active = `5249a54`,
+`health: connected`, unit exit 0. Perilaku WhatsApp langsung (tampilan daftar,
+pending-action dua pesan, auto-learning) belum diuji lewat chat nyata.
 
 ## Contoh Context Project — 2026-11-20 WIB
 
