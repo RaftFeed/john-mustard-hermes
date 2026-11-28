@@ -17,6 +17,16 @@
   `item.description` karena `src/llm/tools.js` menyimpan raw prompt WhatsApp di
   kolom itu dan `tests/db.test.js` mensyaratkan `!briefList.includes(promptText)`.
 
+## Larangan em dash di persona John — 2026-11-28 WIB
+
+- Menambahkan larangan eksplisit memakai em dash (`—`) dan en dash (`–`) di
+  balasan chat WhatsApp pada `native/host/PERSONALITY.md` (disinkronkan ke
+  `native/host/SOUL.md`), dan mengganti em/en dash pada prose
+  `PERSONALITY.md`, `SECRETARY_RULES.md`, serta `SOUL.md` agar prompt tidak
+  memberi contoh tanda pisah panjang.
+- Verifikasi dijalankan pada working tree lokal (belum di-commit/push/deploy ke
+  VPS).
+
 ## Pemulihan persona John & perbaikan Layer 3 — 2026-11-28 WIB
 
 - `native/host/PERSONALITY.md`, `SECRETARY_RULES.md`, dan `SOUL.md` diringkas dan
