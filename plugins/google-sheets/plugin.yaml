@@ -1,0 +1,11 @@
+name: google-sheets
+version: 1.0.0
+description: One-way Google Sheets mirror for logbook and finance entries
+author: rafid
+tools:
+  - name: john_logbook
+    type: native
+permissions:
+  - sqlite:read
+  - sheets:sync
+frozen: true

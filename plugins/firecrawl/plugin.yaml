@@ -1,0 +1,10 @@
+name: firecrawl
+version: 1.0.0
+description: External web scraping and crawl MCP integration
+author: rafid
+tools:
+  - name: firecrawl
+    type: mcp
+permissions:
+  - network:https
+frozen: true

@@ -1,0 +1,12 @@
+name: logbook
+version: 1.0.0
+description: Photo logbook with Google Sheets sync
+author: rafid
+tools:
+  - name: john_logbook
+    type: native
+permissions:
+  - sqlite:read
+  - sqlite:write
+  - sheets:sync
+frozen: true
