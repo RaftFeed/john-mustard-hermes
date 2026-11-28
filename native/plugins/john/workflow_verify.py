@@ -85,6 +85,11 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
         raise RuntimeError('Cannot verify remote main.')
     dirty = bool(git(work, 'status', '--porcelain'))
     changed = git(work, 'diff', '--name-only', base, sha).splitlines()
+    from .frozen import is_frozen
+    frozen_changed = [name for name in changed if is_frozen(name)]
+    if frozen_changed:
+        raise RuntimeError('Frozen file changed; self-update scope violated: ' +
+                           ', '.join(frozen_changed))
     receipt = {'stage': 'independent_verification', 'local_sha': sha, 'remote_main_sha': remote[0],
                'baseline_sha': base, 'has_change': bool(changed) and sha != base,
                'dirty': dirty, 'tests': [], 'uncertain_effects': False, 'worker_stopped': True,

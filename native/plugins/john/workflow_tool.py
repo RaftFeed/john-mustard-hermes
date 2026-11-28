@@ -111,6 +111,8 @@ def ensure_supervisor(home, caller, dispatch):
         scripts = home / 'scripts'
         scripts.mkdir(parents=True, exist_ok=True, mode=0o700)
         script = scripts / ('john-workflow-supervisor-' + origin_key + '.py')
+        from .frozen import check_write_allowed
+        check_write_allowed(script)
         script.write_text('import sys\n' + f'sys.path.insert(0, {str(home / "plugins")!r})\n' +
                           'from john.workflow_supervisor import tick\n' +
                           f'print(tick({str(home)!r}, {caller.chat_id!r}), end="")\n')
