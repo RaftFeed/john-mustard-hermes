@@ -787,6 +787,17 @@ class CardTruncationTests(unittest.TestCase):
         self.assertLessEqual(len(result), _WA_MAX_CHARS,
                              f'Result {len(result)} chars exceeds _WA_MAX_CHARS={_WA_MAX_CHARS}')
 
+    def test_white_circle_no_deadline_cards_respect_card_boundary(self):
+        cards = '\n\n'.join(
+            f'⚪ _{i + 1}. Task {i}_\n└── Tanpa deadline' for i in range(25)
+        )
+        result, omitted = _card_boundary_truncate(cards, max_chars=250)
+        self.assertGreater(omitted, 0)
+        lines = result.splitlines()
+        for idx, line in enumerate(lines):
+            if line.startswith('⚪ '):
+                self.assertEqual(lines[idx + 1], '└── Tanpa deadline')
+
 
 # ---------------------------------------------------------------------------
 # Digest delivery contract

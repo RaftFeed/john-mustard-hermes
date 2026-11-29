@@ -64,16 +64,16 @@ def _card_boundary_truncate(text, max_chars=_WA_MAX_CHARS):
     if len(text) <= max_chars:
         return text, 0
 
-    _CARD_START = re.compile(r'(?:^|\n)([🔴🟡🟢🟠])', re.MULTILINE)
+    _CARD_START = re.compile(r'(?:^|\n)([🔴🟡🟢🟠⚪])', re.MULTILINE)
     card_positions = [m.start() for m in _CARD_START.finditer(text)]
     # Normalize: first card may start at 0 (no leading \n)
-    if text and text[0] in '🔴🟡🟢🟠' and (not card_positions or card_positions[0] != 0):
+    if text and text[0] in '🔴🟡🟢🟠⚪' and (not card_positions or card_positions[0] != 0):
         card_positions.insert(0, 0)
     # Strip the '\n' offset: positions are start of the '\n' before emoji
     # For boundary finding we want the start of each card's first line.
     card_starts = []
     for pos in card_positions:
-        actual = pos if text[pos] in '🔴🟡🟢🟠' else pos + 1
+        actual = pos if text[pos] in '🔴🟡🟢🟠⚪' else pos + 1
         if not card_starts or actual != card_starts[-1]:
             card_starts.append(actual)
 

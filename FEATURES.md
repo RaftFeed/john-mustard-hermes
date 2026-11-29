@@ -32,7 +32,7 @@ Plugin (Layer 4-5) memakai manifest `plugin.yaml` di `plugins/` dan sandbox
 discovery tidak berubah.
 
 Renderer `quick_lists.py` dan `src/db.js` memakai satu format: nomor `_1._`,
-tanggal relatif tanpa "Lusa", warna 🔴/🟡/🟢/🟠, `[TERLEWAT]`, deskripsi tanpa
+tanggal relatif tanpa "Lusa", warna 🔴/🟡/🟢/⚪, `[TERLEWAT]`, deskripsi tanpa
 filler, tautan digabung, `Berulang` terakhir, sapaan/penutup waktu, tanpa tag
 atau assignee. Konteks dua pesan ("tambahin ke todo" lalu "beli ayam")
 ditangani pending-action buffer di `inbound.py` dan semantic coalescing di

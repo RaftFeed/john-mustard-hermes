@@ -198,7 +198,7 @@ test("Formatter: unified renderer matches native (relative dates, colors, no tag
   assert.ok(overdue.includes("Terlewat ("));
 
   const noDeadline = formatTodoList([{ task: "Cuci baju" }]);
-  assert.ok(noDeadline.includes("🟠 _1. Cuci baju_"));
+  assert.ok(noDeadline.includes("⚪ _1. Cuci baju_"));
   assert.ok(noDeadline.includes("└── Tanpa deadline"));
 });
 

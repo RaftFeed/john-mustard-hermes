@@ -1,5 +1,23 @@
 # John Mustard Hermes — konteks proyek
 
+## Lingkaran putih untuk todo tanpa deadline — 2026-11-30 WIB
+
+- `native/plugins/john/quick_lists.py` (`color_for`) dan `src/db.js`
+  (`colorForDays`) sekarang mengembalikan `⚪` untuk item tanpa deadline
+  (`days is None` / `null`/`undefined`) menggantikan `🟠`.
+- `native/plugins/john/briefing.py` (`_card_boundary_truncate`) kini mengenali
+  `⚪` di `_CARD_START` (tetap menerima `🔴🟡🟢🟠⚪`) agar pemotongan pesan
+  briefing harian tidak memotong kartu todo tanpa deadline di tengah kartu.
+- `FEATURES.md` dan tes (`tests/db.test.js`, `native/tests/test_quick_lists.py`,
+  `native/tests/test_briefing.py`) diperbarui untuk `⚪`.
+- Verifikasi lokal: `npm test` exit 0 (317 pass, 1 skipped, module self-test,
+  `scripts/test_runner.py`, 11 unittest `hermes_bridge`), `CardTruncationTests`
+  di `native/tests/test_briefing.py` (6/6 OK), dan verifikasi langsung
+  `quick_lists.color_for`/`card`/`list_display`.
+- Belum terverifikasi lokal: suite `native/tests/test_quick_lists.py` dan
+  `BriefingTestBase` penuh (memerlukan `HERMES_SOURCE`, akan terverifikasi saat
+  deploy native di VPS) serta tampilan chat WhatsApp live.
+
 ## Konteks grup WhatsApp bersama & buffer pasif — 2026-11-28 WIB
 
 - Diagnosis chat grup `HS2R`: `gateway.group_sessions_per_user` pada Hermes
@@ -106,7 +124,7 @@ Kode Python tetap di `native/plugins/john` agar discovery Hermes tidak berubah.
 
 Renderer terpadu: `quick_lists.py` dan formatter `src/db.js` kini memakai format
 yang sama (nomor `_1._`, tanggal relatif `Hari ini`/`Besok`/`H-N` tanpa "Lusa",
-warna 🔴/🟡/🟢/🟠, `[TERLEWAT]`, deskripsi tanpa filler, tautan digabung ke
+warna 🔴/🟡/🟢/⚪, `[TERLEWAT]`, deskripsi tanpa filler, tautan digabung ke
 deskripsi, `Berulang` sebagai cabang terakhir, sapaan/penutup waktu). Tag dan
 assignee tidak pernah ditampilkan.
 

@@ -2304,7 +2304,7 @@ export function relativeDateLabel(timestamp, now = new Date()) {
 }
 
 export function colorForDays(days) {
-  if (days === null || days === undefined) return "🟠";
+  if (days === null || days === undefined) return "⚪";
   if (days <= 0) return "🔴";
   return days === 1 ? "🟡" : "🟢";
 }

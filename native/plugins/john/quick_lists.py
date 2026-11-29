@@ -72,7 +72,7 @@ def relative_date(when, now):
 
 def color_for(days):
     if days is None:
-        return '🟠'
+        return '⚪'
     if days <= 0:
         return '🔴'
     return '🟡' if days == 1 else '🟢'

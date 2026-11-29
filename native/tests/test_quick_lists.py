@@ -80,7 +80,7 @@ class QuickListTests(unittest.TestCase):
             self.assertIn(f'{prefix} (', text)
             self.assertIn(emoji, text)
         self.assertNotIn('Lusa', card({'task': 'Uji', 'deadline': int((now + timedelta(days=2)).timestamp() * 1000)}, 'tasks', 1, now))
-        self.assertIn('🟠', card({'task': 'Uji'}, 'tasks', 1, now))
+        self.assertIn('⚪', card({'task': 'Uji'}, 'tasks', 1, now))
 
     def test_recurring_is_last_branch_after_description(self):
         now = datetime(2026, 11, 12, 8, tzinfo=WIB)
