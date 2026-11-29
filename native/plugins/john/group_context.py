@@ -146,10 +146,9 @@ def _allowed_image_path(data, *, read_config=None):
                 continue
         except OSError:
             continue
-        if _is_allowed_bridge_path is not None:
-            if not _is_allowed_bridge_path(raw):
-                continue
-        elif not any(resolved.is_relative_to(root) for root in roots):
+        in_bridge_cache = _is_allowed_bridge_path is not None and _is_allowed_bridge_path(raw)
+        in_configured_roots = any(resolved.is_relative_to(root) for root in roots)
+        if not (in_bridge_cache or in_configured_roots):
             continue
         return str(resolved)
     return ''

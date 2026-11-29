@@ -22,7 +22,7 @@ class GroupSessionTests(unittest.TestCase):
                 home.mkdir()
                 path = home / 'config.yaml'
                 original = 'gateway: {multiplex_profiles: true}\nmodel: {default: keep}\n'
-                path.write_text(original)
+                path.write_bytes(original.encode())
                 backups = []
                 apply(home, upstream.SOURCE, backups)
                 self.assertEqual(backups, [(path, original.encode())])
