@@ -138,3 +138,13 @@ class PersonaContextTests(unittest.TestCase):
         event.source.user_name = '90003@lid'
         _, data = self.context(event)
         self.assertNotIn('speaker_display_name', data)
+
+    def test_group_mentioned_people_maps_known_non_bot_mentions(self):
+        _, data = self.context(self.event(
+            '90001@lid',
+            raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid', '90002@lid', '90003@lid']},
+        ))
+        self.assertEqual(data['mentioned_people'], [
+            {'id': '90002', 'name': 'Mami'},
+            {'id': '90003', 'name': None},
+        ])

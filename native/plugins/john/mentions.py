@@ -1,0 +1,492 @@
+"""WhatsApp mention resolution for inbound context, outbound replies, and group tagging."""
+
+from contextlib import closing
+from functools import wraps
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+
+_LOCK = threading.RLock()
+_CHAT_PARTICIPANTS = {}  # chat_id -> {'jids': tuple[str, ...], 'authoritative': bool, 'at': float}
+_SEEN_PARTICIPANTS = {}  # chat_id -> list[str]
+_CACHE_TTL_SECONDS = 60.0
+_MAX_CACHED_CHATS = 200
+_MAX_SEEN_PER_CHAT = 128
+
+_DOMAIN_WORDS = frozenset({'com', 'net', 'org', 'id', 'us', 'lid', 'c.us', 'g.us', 'all', 'everyone', 'semua'})
+_STASH_RE = re.compile(r'```[\s\S]*?```|`[^`\n]+`|https?://\S+|mailto:\S+', re.IGNORECASE)
+_NUMERIC_MENTION_RE = re.compile(
+    r'(?<![A-Za-z0-9._%+/-])@(\d{8,20})(?=$|[\s,.;:!?)\]}"\'~*_])'
+)
+_JID_MENTION_RE = re.compile(r'^\d+(?::\d+)?@(lid|s\.whatsapp\.net|c\.us)$')
+
+
+def normalize_jid(value):
+    return re.sub(r':\d+(?=@)', '', str(value or '').strip())
+
+
+def normalize_phone(value):
+    digits = re.sub(r'\D', '', str(value or '').split('@', 1)[0])
+    if not digits:
+        return ''
+    return '62' + digits[1:] if digits.startswith('0') else digits
+
+
+def _read_profile_env(profile_home):
+    if not profile_home:
+        return {}
+    env_path = Path(profile_home) / '.env'
+    if not env_path.is_file():
+        return {}
+    values = {}
+    try:
+        for line in env_path.read_text(encoding='utf-8').splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#') or '=' not in stripped:
+                continue
+            key, raw = stripped.split('=', 1)
+            key, raw = key.strip(), raw.strip()
+            if raw.startswith('"') and raw.endswith('"'):
+                try:
+                    values[key] = str(json.loads(raw))
+                    continue
+                except ValueError:
+                    pass
+            elif raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+                raw = raw[1:-1]
+            values[key] = raw
+    except OSError:
+        return {}
+    return values
+
+
+def _adapter_read_config(adapter=None):
+    profile_env = _read_profile_env(getattr(adapter, '_profile_home', None))
+
+    def read_config(key, default=''):
+        value = ''
+        try:
+            from agent.secret_scope import get_secret
+            value = get_secret(key, '') or ''
+        except Exception:
+            value = ''
+        if not value:
+            value = os.environ.get(key, '') or profile_env.get(key, '') or ''
+        if not value and key == 'JOHN_WHATSAPP_SESSION' and getattr(adapter, '_session_path', None):
+            value = str(adapter._session_path)
+        return value if value else default
+
+    return read_config
+
+
+def _read_mapping_digits(path):
+    try:
+        value = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return ''
+    if isinstance(value, int):
+        value = str(value)
+    if isinstance(value, str):
+        digits = value.strip().split(':', 1)[0].split('@', 1)[0]
+        if digits.isascii() and digits.isdigit():
+            return digits
+    return ''
+
+
+def lid_for_phone(phone, *, session_dir='', database=''):
+    clean_phone = normalize_phone(phone)
+    if not clean_phone:
+        return ''
+    if session_dir:
+        lid = _read_mapping_digits(Path(session_dir) / f'lid-mapping-{clean_phone}.json')
+        if lid:
+            return lid
+    if database:
+        try:
+            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as conn:
+                row = conn.execute(
+                    'SELECT lid FROM lid_mappings WHERE phone IN (?, ?) '
+                    'ORDER BY verified DESC, updated_at DESC LIMIT 1',
+                    (clean_phone, '+' + clean_phone),
+                ).fetchone()
+                if row and row[0]:
+                    digits = re.sub(r'\D', '', str(row[0]))
+                    if digits:
+                        return digits
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+    return ''
+
+
+def phone_for_lid(lid, *, session_dir='', database=''):
+    bare = normalize_jid(lid).split('@', 1)[0]
+    if not (bare.isascii() and bare.isdigit()):
+        return ''
+    if session_dir:
+        phone = _read_mapping_digits(Path(session_dir) / f'lid-mapping-{bare}_reverse.json')
+        if phone:
+            return normalize_phone(phone)
+    if database:
+        try:
+            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as conn:
+                row = conn.execute(
+                    'SELECT phone FROM lid_mappings WHERE lid=? '
+                    'ORDER BY verified DESC, updated_at DESC LIMIT 1',
+                    (bare,),
+                ).fetchone()
+                if row and row[0]:
+                    return normalize_phone(str(row[0]))
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+    return ''
+
+
+def load_contacts(database):
+    """Return list of {'name': str, 'phone': str, 'aliases': tuple[str, ...]}."""
+    if not database:
+        return []
+    try:
+        uri = Path(database).resolve().as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            try:
+                rows = conn.execute('SELECT name, phone, notes FROM contacts').fetchall()
+            except sqlite3.OperationalError:
+                rows = [(n, p, '') for n, p in conn.execute('SELECT name, phone FROM contacts').fetchall()]
+    except (OSError, sqlite3.Error, ValueError):
+        return []
+
+    raw_entries = []
+    first_word_counts = {}
+    alias_counts = {}
+    for name, phone, notes in rows:
+        clean_name = ' '.join(str(name or '').split()).strip()
+        clean_phone = normalize_phone(phone)
+        if not clean_name or not clean_phone:
+            continue
+        words = clean_name.split()
+        first = words[0] if len(words) > 1 and len(first := words[0]) >= 3 else ''
+        if first:
+            first_word_counts[first.casefold()] = first_word_counts.get(first.casefold(), 0) + 1
+        note_aliases = []
+        match = re.search(r'(?i)\bAlias\s*:\s*([^\n.]+)', str(notes or ''))
+        if match:
+            for item in match.group(1).split(','):
+                alias = ' '.join(item.split()).strip()
+                if len(alias) >= 3 and alias.casefold() not in _DOMAIN_WORDS:
+                    note_aliases.append(alias)
+                    alias_counts[alias.casefold()] = alias_counts.get(alias.casefold(), 0) + 1
+        raw_entries.append((clean_name, clean_phone, first, note_aliases))
+
+    contacts = []
+    for clean_name, clean_phone, first, note_aliases in raw_entries:
+        aliases = [clean_name]
+        if first and first_word_counts.get(first.casefold()) == 1:
+            aliases.append(first)
+        for alias in note_aliases:
+            if alias_counts.get(alias.casefold()) == 1 and alias.casefold() != clean_name.casefold():
+                aliases.append(alias)
+        contacts.append({'name': clean_name, 'phone': clean_phone, 'aliases': tuple(dict.fromkeys(aliases))})
+    return contacts
+
+
+def remember_chat_participants(chat_id, jids):
+    """Cache recently observed JIDs for a chat so outbound mentions work offline/without /chat."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key or not jids:
+        return
+    clean = [normalize_jid(j) for j in jids if isinstance(j, str) and _JID_MENTION_RE.match(normalize_jid(j))]
+    if not clean:
+        return
+    with _LOCK:
+        bucket = _SEEN_PARTICIPANTS.get(chat_key, [])
+        for jid in clean:
+            if jid in bucket:
+                bucket.remove(jid)
+            bucket.append(jid)
+        if len(bucket) > _MAX_SEEN_PER_CHAT:
+            bucket = bucket[-_MAX_SEEN_PER_CHAT:]
+        _SEEN_PARTICIPANTS.pop(chat_key, None)
+        _SEEN_PARTICIPANTS[chat_key] = bucket
+        while len(_SEEN_PARTICIPANTS) > _MAX_CACHED_CHATS:
+            _SEEN_PARTICIPANTS.pop(next(iter(_SEEN_PARTICIPANTS)))
+
+
+def cache_group_participants(chat_id, participants, *, authoritative=True, now=None):
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return
+    clean = tuple(dict.fromkeys(
+        normalize_jid(p) for p in (participants or ())
+        if isinstance(p, str) and _JID_MENTION_RE.match(normalize_jid(p))
+    ))
+    ts = time.monotonic() if now is None else float(now)
+    with _LOCK:
+        _CHAT_PARTICIPANTS.pop(chat_key, None)
+        _CHAT_PARTICIPANTS[chat_key] = {'jids': clean, 'authoritative': bool(authoritative), 'at': ts}
+        while len(_CHAT_PARTICIPANTS) > _MAX_CACHED_CHATS:
+            _CHAT_PARTICIPANTS.pop(next(iter(_CHAT_PARTICIPANTS)))
+
+
+def cached_participants(chat_id, *, now=None):
+    """Return (participants_set, authoritative) combining cached bridge metadata and seen JIDs."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return set(), False
+    ts = time.monotonic() if now is None else float(now)
+    with _LOCK:
+        seen = list(_SEEN_PARTICIPANTS.get(chat_key, []))
+        entry = _CHAT_PARTICIPANTS.get(chat_key)
+        if entry and (ts - entry['at']) <= _CACHE_TTL_SECONDS:
+            combined = set(entry['jids']) | set(seen)
+            return combined, bool(entry['authoritative'] and entry['jids'])
+    return set(seen), False
+
+
+def _pick_target(phone, lid, *, chat_id, participants, authoritative):
+    is_group = str(chat_id or '').endswith('@g.us')
+    lid_jid = f'{lid}@lid' if lid else ''
+    phone_jid = f'{phone}@s.whatsapp.net' if phone else ''
+
+    if is_group:
+        if participants:
+            if lid_jid and lid_jid in participants:
+                return lid_jid, lid
+            if phone_jid and phone_jid in participants:
+                return phone_jid, phone
+            if authoritative:
+                return '', ''
+        if lid_jid:
+            return lid_jid, lid
+        if phone_jid:
+            return phone_jid, phone
+        return '', ''
+
+    if str(chat_id or '').endswith('@lid') and lid_jid:
+        return lid_jid, lid
+    if phone_jid:
+        return phone_jid, phone
+    if lid_jid:
+        return lid_jid, lid
+    return '', ''
+
+
+def resolve_outbound_mentions(
+    text,
+    *,
+    chat_id,
+    database='',
+    session_dir='',
+    participants=None,
+    authoritative_participants=False,
+):
+    """Convert @Name / @phone / @lid tokens into WhatsApp mention tokens + JID list."""
+    if not isinstance(text, str) or '@' not in text or not chat_id:
+        return text, []
+
+    seen_participants, seen_auth = cached_participants(chat_id)
+    all_participants = set(seen_participants)
+    if participants:
+        all_participants.update(normalize_jid(p) for p in participants if p)
+        authoritative = authoritative_participants or seen_auth
+    else:
+        authoritative = seen_auth
+
+    stashed = []
+
+    def _stash(match):
+        token = f'\x00MENTIONSTASH{len(stashed)}\x00'
+        stashed.append(match.group(0))
+        return token
+
+    working = _STASH_RE.sub(_stash, text)
+    mentions = []
+    seen_mentions = set()
+
+    def _add_mention(jid):
+        if jid and jid not in seen_mentions:
+            seen_mentions.add(jid)
+            mentions.append(jid)
+
+    contacts = load_contacts(database)
+    alias_pairs = []
+    for contact in contacts:
+        for alias in contact['aliases']:
+            alias_pairs.append((alias, contact['phone']))
+    alias_pairs.sort(key=lambda item: (-len(item[0]), item[0].casefold()))
+
+    if alias_pairs:
+        alias_map = {alias.casefold(): phone for alias, phone in alias_pairs}
+        pattern = re.compile(
+            r'(?<![A-Za-z0-9._%+/-])@(' + '|'.join(re.escape(a) for a, _ in alias_pairs) +
+            r')(?=$|[\s,.;:!?)\]}"\'~*_])',
+            re.IGNORECASE,
+        )
+
+        def _replace_named(match):
+            phone = alias_map.get(match.group(1).casefold(), '')
+            if not phone:
+                return match.group(0)
+            lid = lid_for_phone(phone, session_dir=session_dir, database=database)
+            jid, token = _pick_target(
+                phone, lid, chat_id=chat_id,
+                participants=all_participants, authoritative=authoritative,
+            )
+            if not jid or not token:
+                return match.group(0)
+            _add_mention(jid)
+            return f'@{token}'
+
+        working = pattern.sub(_replace_named, working)
+
+    contact_phones = {c['phone'] for c in contacts}
+    is_group = str(chat_id).endswith('@g.us')
+    group_has_lids = any(p.endswith('@lid') for p in all_participants)
+
+    def _replace_numeric(match):
+        digits = match.group(1)
+        lid_jid = f'{digits}@lid'
+        if lid_jid in all_participants or phone_for_lid(digits, session_dir=session_dir, database=database):
+            _add_mention(lid_jid)
+            return f'@{digits}'
+
+        phone = '62' + digits[1:] if digits.startswith('0') else digits
+        lid = lid_for_phone(phone, session_dir=session_dir, database=database)
+        if is_group:
+            if lid and (
+                f'{lid}@lid' in all_participants
+                or (not authoritative and (group_has_lids or not all_participants))
+                or (group_has_lids and f'{phone}@s.whatsapp.net' not in all_participants)
+            ):
+                _add_mention(f'{lid}@lid')
+                return f'@{lid}'
+            if f'{phone}@s.whatsapp.net' in all_participants or (
+                not authoritative and (phone in contact_phones or 9 <= len(phone) <= 15)
+            ):
+                _add_mention(f'{phone}@s.whatsapp.net')
+                return f'@{phone}'
+        else:
+            if f'{phone}@s.whatsapp.net' in all_participants or phone in contact_phones or 9 <= len(phone) <= 15:
+                _add_mention(f'{phone}@s.whatsapp.net')
+                return f'@{phone}'
+            if lid:
+                _add_mention(f'{lid}@lid')
+                return f'@{lid}'
+        return match.group(0)
+
+    working = _NUMERIC_MENTION_RE.sub(_replace_numeric, working)
+
+    for idx, original_chunk in enumerate(stashed):
+        working = working.replace(f'\x00MENTIONSTASH{idx}\x00', original_chunk)
+
+    return working, mentions
+
+
+def merge_mentions(existing, resolved):
+    combined = []
+    seen = set()
+    for item in [*(existing or ()), *(resolved or ())]:
+        jid = normalize_jid(item)
+        if jid and jid not in seen:
+            seen.add(jid)
+            combined.append(jid)
+    return combined
+
+
+def install_outbound_mentions():
+    """Idempotently resolve @Name/@phone/@lid into native WhatsApp mentions on outbound sends."""
+    try:
+        import plugins.platforms.whatsapp.adapter as wa_mod
+    except ImportError:
+        return
+
+    WhatsAppAdapter = wa_mod.WhatsAppAdapter
+    original_post = WhatsAppAdapter._post_bridge_message
+    if not getattr(original_post, '_john_outbound_mentions', False):
+
+        @wraps(original_post)
+        async def post_bridge_message(self, path, payload, *, timeout):
+            if path in ('send', 'send-media') and isinstance(payload, dict):
+                text_key = 'message' if path == 'send' else 'caption'
+                raw_text = payload.get(text_key)
+                chat_id = str(payload.get('chatId') or '')
+                if isinstance(raw_text, str) and '@' in raw_text and chat_id:
+                    read_config = _adapter_read_config(self)
+                    database = read_config('JOHN_DB_PATH', '') or ''
+                    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+                    participants = None
+                    authoritative = False
+                    if chat_id.endswith('@g.us'):
+                        cached, auth = cached_participants(chat_id)
+                        if auth:
+                            participants, authoritative = cached, True
+                        elif getattr(self, '_running', False) and getattr(self, '_http_session', None):
+                            try:
+                                info = await self.get_chat_info(chat_id)
+                                raw_parts = info.get('participants') or []
+                                if raw_parts:
+                                    cache_group_participants(chat_id, raw_parts, authoritative=True)
+                                    participants = raw_parts
+                                    authoritative = True
+                            except Exception:
+                                pass
+                    new_text, resolved = resolve_outbound_mentions(
+                        raw_text,
+                        chat_id=chat_id,
+                        database=database,
+                        session_dir=session_dir,
+                        participants=participants,
+                        authoritative_participants=authoritative,
+                    )
+                    merged = merge_mentions(payload.get('mentions'), resolved)
+                    if new_text != raw_text or merged:
+                        payload = dict(payload)
+                        payload[text_key] = new_text
+                        if merged:
+                            payload['mentions'] = merged
+            return await original_post(self, path, payload, timeout=timeout)
+
+        post_bridge_message._john_outbound_mentions = True
+        WhatsAppAdapter._post_bridge_message = post_bridge_message
+
+    original_standalone = getattr(wa_mod, '_standalone_send', None)
+    if original_standalone and not getattr(original_standalone, '_john_outbound_mentions', False):
+
+        @wraps(original_standalone)
+        async def standalone_send(pconfig, chat_id, message, *, thread_id=None, media_files=None,
+                                  force_document=False, caption=None, mentions=None):
+            read_config = _adapter_read_config()
+            database = read_config('JOHN_DB_PATH', '') or ''
+            extra = getattr(pconfig, 'extra', {}) or {}
+            session_dir = str(extra.get('session_path') or read_config('JOHN_WHATSAPP_SESSION', '') or '')
+            norm_chat = wa_mod.to_whatsapp_jid(chat_id)
+            extra_mentions = []
+            if isinstance(message, str) and '@' in message and norm_chat:
+                message, resolved_msg = resolve_outbound_mentions(
+                    message, chat_id=norm_chat, database=database, session_dir=session_dir,
+                )
+                extra_mentions.extend(resolved_msg)
+            if isinstance(caption, str) and '@' in caption and norm_chat:
+                caption, resolved_cap = resolve_outbound_mentions(
+                    caption, chat_id=norm_chat, database=database, session_dir=session_dir,
+                )
+                extra_mentions.extend(resolved_cap)
+            merged = merge_mentions(mentions, extra_mentions) or None
+            return await original_standalone(
+                pconfig, chat_id, message,
+                thread_id=thread_id, media_files=media_files,
+                force_document=force_document, caption=caption, mentions=merged,
+            )
+
+        standalone_send._john_outbound_mentions = True
+        wa_mod._standalone_send = standalone_send
+
+
+def clear_memory():
+    """Reset in-memory caches (used by tests)."""
+    with _LOCK:
+        _CHAT_PARTICIPANTS.clear()
+        _SEEN_PARTICIPANTS.clear()

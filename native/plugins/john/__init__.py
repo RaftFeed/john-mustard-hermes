@@ -8,6 +8,8 @@ def register(ctx):
     install()
     from .group_context import install_group_observer
     install_group_observer()
+    from .mentions import install_outbound_mentions
+    install_outbound_mentions()
     from .tools import register_tools
     from .inbound import pre_gateway_dispatch
     from .speech import FishVoice

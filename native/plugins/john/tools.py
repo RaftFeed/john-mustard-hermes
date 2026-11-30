@@ -312,6 +312,38 @@ def dispatch_tag_members(caller, action, args, read_config):
     if not participant_jids:
         raise PermissionError('Gagal mengambil daftar anggota grup. Kemungkinan bot memerlukan akses admin untuk melihat anggota grup ini.')
 
+    from .mentions import (
+        lid_for_phone,
+        load_contacts,
+        normalize_jid,
+        normalize_phone,
+        phone_for_lid,
+        resolve_outbound_mentions,
+    )
+    database = read_config('JOHN_DB_PATH', '') or ''
+    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+    contacts = load_contacts(database)
+    phone_to_name = {c['phone']: c['name'] for c in contacts}
+    alias_to_phone = {
+        alias.casefold(): c['phone']
+        for c in contacts
+        for alias in c['aliases']
+    }
+
+    if not members and participant_jids:
+        enriched = []
+        for jid in participant_jids:
+            norm = normalize_jid(jid)
+            p_phone = phone_for_lid(norm, session_dir=session_dir, database=database) if norm.endswith('@lid') else normalize_phone(norm)
+            p_name = phone_to_name.get(p_phone, '') if p_phone else ''
+            entry = {'id': jid}
+            if p_phone:
+                entry['phoneNumber'] = p_phone
+            if p_name:
+                entry['username'] = p_name
+            enriched.append(entry)
+        members = enriched
+
     if action == 'list':
         return {
             'chat_id': caller.chat_id,
@@ -337,7 +369,7 @@ def dispatch_tag_members(caller, action, args, read_config):
 
         matched = []
         for t in targets:
-            t_str = str(t).strip().lower()
+            t_str = str(t).strip().lstrip('@').lower()
             t_digits = re.sub(r'\D', '', t_str)
             found = False
             for m in members:
@@ -348,6 +380,28 @@ def dispatch_tag_members(caller, action, args, read_config):
                     if m['id'] not in matched:
                         matched.append(m['id'])
                     found = True
+            if not found and t_str in alias_to_phone:
+                c_phone = alias_to_phone[t_str]
+                c_lid = lid_for_phone(c_phone, session_dir=session_dir, database=database)
+                for candidate in ([f"{c_lid}@lid"] if c_lid else []) + [f"{c_phone}@s.whatsapp.net"]:
+                    for jid in participant_jids:
+                        if normalize_jid(jid).lower() == candidate.lower():
+                            if jid not in matched:
+                                matched.append(jid)
+                            found = True
+                            break
+                    if found:
+                        break
+            if not found and t_digits:
+                norm_t_phone = normalize_phone(t_digits)
+                t_lid = lid_for_phone(norm_t_phone, session_dir=session_dir, database=database)
+                if t_lid:
+                    for jid in participant_jids:
+                        if normalize_jid(jid).lower() == f"{t_lid}@lid":
+                            if jid not in matched:
+                                matched.append(jid)
+                            found = True
+                            break
             if not found:
                 for jid in participant_jids:
                     jid_lower = jid.lower()
@@ -356,7 +410,8 @@ def dispatch_tag_members(caller, action, args, read_config):
                             matched.append(jid)
                         found = True
             if not found and t_digits and len(t_digits) >= 6:
-                formatted_jid = f"{t_digits}@s.whatsapp.net"
+                norm_t_phone = normalize_phone(t_digits)
+                formatted_jid = f"{norm_t_phone}@s.whatsapp.net"
                 if formatted_jid not in matched:
                     matched.append(formatted_jid)
         if not matched:
@@ -375,10 +430,22 @@ def dispatch_tag_members(caller, action, args, read_config):
         mention_all = True
     else:
         mention_all = False
-        tag_tokens = ' '.join(f"@{jid.split('@')[0]}" for jid in target_jids)
         if user_msg:
-            full_message = f"{user_msg}\n\n{tag_tokens}"
+            resolved_msg, _ = resolve_outbound_mentions(
+                user_msg,
+                chat_id=caller.chat_id,
+                database=database,
+                session_dir=session_dir,
+                participants=participant_jids,
+                authoritative_participants=True,
+            )
+            missing_tokens = ' '.join(
+                f"@{jid.split('@')[0]}" for jid in target_jids
+                if f"@{jid.split('@')[0]}" not in resolved_msg
+            )
+            full_message = f"{resolved_msg}\n\n{missing_tokens}" if missing_tokens else resolved_msg
         else:
+            tag_tokens = ' '.join(f"@{jid.split('@')[0]}" for jid in target_jids)
             full_message = tag_tokens if tag_tokens else "Halo! 👋"
 
     send_payload = {

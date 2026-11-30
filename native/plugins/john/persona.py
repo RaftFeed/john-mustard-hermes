@@ -128,6 +128,34 @@ def speaker_prompt(event, *, read_config):
                     quoted_name = str(matches[0][0] or '')[:100] or None
         data['quoted_author'] = {'status': 'contact_match' if quoted_name else 'transport_author_name_unknown',
                                  'name': quoted_name}
+    if group:
+        raw_bots = raw.get('botIds', [])
+        bot_set = {normalize(item) for item in raw_bots if isinstance(item, str) and item} if isinstance(raw_bots, list) else set()
+        raw_mentions = raw.get('mentionedIds', [])
+        mentioned_people = []
+        seen_mention_ids = set()
+        session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+        if isinstance(raw_mentions, list):
+            for item in raw_mentions:
+                norm_item = normalize(item)
+                if not norm_item or norm_item in bot_set or not re.fullmatch(r'\d+@(lid|s\.whatsapp\.net|c\.us)', norm_item):
+                    continue
+                bare = norm_item.split('@', 1)[0]
+                if bare in seen_mention_ids:
+                    continue
+                seen_mention_ids.add(bare)
+                m_aliases = transport_aliases(norm_item, session_dir)
+                m_phone = next((v for v in sorted(m_aliases) if re.fullmatch(r'\d+', v)), None)
+                m_name = None
+                if m_phone and database:
+                    with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
+                        matches = connection.execute('SELECT name FROM contacts WHERE phone IN (?,?) LIMIT 2',
+                                                     (m_phone, '+' + m_phone)).fetchall()
+                        if len(matches) == 1:
+                            m_name = str(matches[0][0] or '')[:100] or None
+                mentioned_people.append({'id': bare, 'name': m_name})
+        if mentioned_people:
+            data['mentioned_people'] = mentioned_people
     label = getattr(source, 'user_name', None)
     if isinstance(label, str) and '@' not in label and any(char.isalpha() for char in label):
         data['speaker_display_name'] = label[:100]
@@ -142,6 +170,7 @@ def speaker_prompt(event, *, read_config):
     ]
     if group:
         notes.append('quoted_author adalah penulis pesan kutipan - beda dari pengirim/mention; jika unknown jangan menebak dan jangan ubah LID ke nomor.')
+        notes.append('Untuk menandai/tag anggota di balasan WhatsApp, tulis @Nama (misal @Papi) atau @id dari mentioned_people.')
         notes.append('Di grup, pahami rujukan ("ini", "tadi", "katanya") dari riwayat grup bersama & konteks grup terakhir; untuk permintaan riset/fakta langsung jalankan web_search.')
     return '\n'.join(notes) + '\n' + json.dumps(data, ensure_ascii=False)
 

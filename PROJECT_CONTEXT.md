@@ -1,5 +1,32 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan tag / mention WhatsApp asli — 2026-11-30 WIB
+
+- Akar masalah: `WhatsAppAdapter.send` / `_send_media_to_bridge` di upstream
+  `hermes-source` tidak mengisi `mentions` saat memanggil `bridge.js /send`,
+  `speaker_prompt` belum memetakan `mentionedIds` ke nama kontak, dan
+  `john_tag_members` gagal mencocokkan nama anggota ketika `bridge.js /chat/:id`
+  hanya mengembalikan `participants` berupa `<lid>@lid`.
+- `native/plugins/john/mentions.py` (didaftarkan di `__init__.py`): membungkus
+  `WhatsAppAdapter._post_bridge_message` (`/send`, `/send-media`) dan
+  `_standalone_send` secara idempoten untuk menyelesaikan `@Nama`/`@telepon`/
+  `@LID` ke token JID grup (`@<lid>`) atau DM (`@<phone>`) serta mengisi
+  `payload['mentions']` (melindungi blok kode, URL, email, dan menjaga privasi
+  peserta grup otoritatif).
+- `native/plugins/john/persona.py`: menambah `mentioned_people` pada
+  `speaker_prompt` grup untuk `mentionedIds` non-bot.
+- `native/plugins/john/inbound.py` & `group_context.py`: mencatat JID peserta
+  chat ke cache in-memory `remember_chat_participants`.
+- `native/plugins/john/tools.py`: `dispatch_tag_members` (`john_tag_members`)
+  kini memperkaya `members` dan mencocokkan target nama/telepon terhadap
+  `participants` `<lid>@lid` via `contacts` dan pemetaan LID.
+- Verifikasi lokal: `test_mentions.py` (8 lulus, 1 skipped karena butuh
+  `HERMES_SOURCE`), `test_persona_context.py` (11/11 lulus),
+  `test_group_context.py` (3 lulus, 1 skipped), `test_frozen_files.py`
+  (11/11 lulus), dan `npm test` exit 0 (317 Node pass, 1 skipped, runner + 11 bridge).
+- Belum terverifikasi lokal: integrasi `WhatsAppAdapter` live (`HERMES_SOURCE`)
+  dan chat WhatsApp grup nyata setelah deploy VPS.
+
 ## Lingkaran putih untuk todo tanpa deadline — 2026-11-30 WIB
 
 - `native/plugins/john/quick_lists.py` (`color_for`) dan `src/db.js`

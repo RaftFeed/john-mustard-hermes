@@ -229,6 +229,12 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
     if data.get('fromMe'):
         return False
     sender_id = str(data.get('senderId') or data.get('from') or '').strip()
+    from .mentions import remember_chat_participants
+    remember_chat_participants(chat_id, [
+        sender_id,
+        data.get('quotedParticipant'),
+        *(data.get('mentionedIds') or ()),
+    ])
     bot_ids = {normalize(item) for item in (data.get('botIds') or []) if isinstance(item, str) and item}
     if sender_id and normalize(sender_id) in bot_ids:
         return False

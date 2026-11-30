@@ -1,5 +1,15 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Mention WhatsApp asli pada balasan & tag grup - 2026-11-30
+
+`native/plugins/john/mentions.py` menyelesaikan mention `@Nama`, `@telepon`,
+dan `@LID` ke token WhatsApp (`@<lid>` / `@<phone>`) beserta array `mentions`
+JID pada `WhatsAppAdapter._post_bridge_message` (`/send` dan `/send-media`),
+`_standalone_send`, serta `john_tag_members`. `persona.py` memetakan
+`mentioned_people` pada `speaker_prompt`, dan `inbound.py` / `group_context.py`
+mencatat JID peserta grup yang terlihat. Di grup, resolusi nama dibatasi ke
+peserta grup saat daftar peserta otoritatif tersedia.
+
 ## Konteks grup WhatsApp bersama dan pengamatan pasif - 2026-11-28
 
 Grup WhatsApp native memakai sesi bersama lintas peserta
