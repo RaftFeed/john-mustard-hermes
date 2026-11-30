@@ -13,7 +13,9 @@ import time
 _LOCK = threading.RLock()
 _CHAT_PARTICIPANTS = {}  # chat_id -> {'jids': tuple[str, ...], 'authoritative': bool, 'at': float}
 _SEEN_PARTICIPANTS = {}  # chat_id -> list[str]
+_RECENT_DIRECT_TAG_SENDS = {}  # chat_id -> float timestamp
 _CACHE_TTL_SECONDS = 60.0
+_DIRECT_TAG_SUPPRESS_TTL = 20.0
 _MAX_CACHED_CHATS = 200
 _MAX_SEEN_PER_CHAT = 128
 
@@ -396,6 +398,43 @@ def merge_mentions(existing, resolved):
     return combined
 
 
+def record_direct_tag_send(chat_id, *, now=None):
+    """Record a direct /send from john_tag_members so the gateway suppresses duplicate text reply."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return
+    ts = time.monotonic() if now is None else float(now)
+    with _LOCK:
+        _RECENT_DIRECT_TAG_SENDS.pop(chat_key, None)
+        _RECENT_DIRECT_TAG_SENDS[chat_key] = ts
+        while len(_RECENT_DIRECT_TAG_SENDS) > _MAX_CACHED_CHATS:
+            _RECENT_DIRECT_TAG_SENDS.pop(next(iter(_RECENT_DIRECT_TAG_SENDS)))
+
+
+def consume_direct_tag_suppression(chat_id, *, now=None):
+    """Pop and return True when a direct tag send happened recently for this chat."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return False
+    ts = time.monotonic() if now is None else float(now)
+    with _LOCK:
+        recorded = _RECENT_DIRECT_TAG_SENDS.pop(chat_key, None)
+    if recorded is None:
+        return False
+    return (ts - recorded) <= _DIRECT_TAG_SUPPRESS_TTL
+
+
+def _suppressed_send_result(wa_mod, reason=''):
+    send_result_cls = getattr(wa_mod, 'SendResult', None)
+    if send_result_cls is not None:
+        try:
+            return send_result_cls(success=True, message_id='suppressed')
+        except Exception:
+            pass
+    from types import SimpleNamespace
+    return SimpleNamespace(success=True, message_id='suppressed', suppressed=True, reason=reason, error=None)
+
+
 def install_outbound_mentions():
     """Idempotently resolve @Name/@phone/@lid into native WhatsApp mentions on outbound sends."""
     try:
@@ -409,6 +448,15 @@ def install_outbound_mentions():
 
         @wraps(original_post)
         async def post_bridge_message(self, path, payload, *, timeout):
+            if path == 'send' and isinstance(payload, dict):
+                msg_text = str(payload.get('message') or '').strip()
+                chat_id = str(payload.get('chatId') or '')
+                if msg_text.casefold() in {'[no_reply]', 'no_reply'}:
+                    if chat_id:
+                        consume_direct_tag_suppression(chat_id)
+                    return _suppressed_send_result(wa_mod, 'no_reply')
+                if chat_id and consume_direct_tag_suppression(chat_id):
+                    return _suppressed_send_result(wa_mod, 'direct_tag_already_sent')
             if path in ('send', 'send-media') and isinstance(payload, dict):
                 text_key = 'message' if path == 'send' else 'caption'
                 raw_text = payload.get(text_key)
@@ -490,3 +538,4 @@ def clear_memory():
     with _LOCK:
         _CHAT_PARTICIPANTS.clear()
         _SEEN_PARTICIPANTS.clear()
+        _RECENT_DIRECT_TAG_SENDS.clear()

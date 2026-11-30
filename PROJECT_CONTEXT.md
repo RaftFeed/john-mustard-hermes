@@ -1,5 +1,19 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Persona Grup Teman, Anti-Dobel Tag & Format Pengingat Lama — 2026-11-30 WIB
+
+- **Persona grup teman vs keluarga (`native/plugins/john/persona.py`, `native/host/PERSONALITY.md`, `native/host/SOUL.md`, `native/tests/test_persona_context.py`):**
+  - Menambah `_is_family_group(chat_name, speaker_name)` pada `persona.py`: grup keluarga (`hs2r`, `keluarga`, `family`, `mami`, `papi`, `rumah`, `ortu`, dll.), pembicara Mami/Papi, dan grup tanpa nama tetap memakai `aku/kamu, santun dan hangat, singkat; tanpa gw/lu`. Grup teman/kampus bernama (misal `InformatIEEEon`) kini mendapat nada Gen Z akrab (`gw/lu`, `wkwk`, `sat-set`, tidak kaku).
+  - Memperbarui `PERSONALITY.md` & `SOUL.md` untuk membedakan grup keluarga vs grup teman serta melarang GPT-ism (`"You're right"`, `"Good catch"`, `"My bad"`, spam `😅`, dan maaf kaku ala CS).
+- **Anti-pesan ganda `john_tag_members` (`native/plugins/john/mentions.py`, `tools.py`, `schemas.py`, `test_tag_members.py`, `test_mentions.py`):**
+  - `dispatch_tag_members` memanggil `record_direct_tag_send(chat_id)` setelah `POST /send` berhasil dan mengembalikan `already_delivered: True` + `instruction` agar model membalas `[NO_REPLY]`.
+  - `install_outbound_mentions()` di `mentions.py` menekan pengiriman literal `[NO_REPLY]` dan menerapkan peredaman one-shot `consume_direct_tag_suppression(chat_id)` (TTL 20 detik) pada `WhatsAppAdapter._post_bridge_message` (`path == 'send'`) sehingga balasan LLM kedua tidak pernah terkirim ke WhatsApp, mengembalikan hasil kompatibel `SendResult` (`success=True, message_id='suppressed'`).
+- **Format pengingat deadline tugas lama & pembekuan (`native/plugins/john/jobs.py`, `frozen.py`, `test_jobs.py`, `test_frozen_files.py`):**
+  - Memulihkan `emit_record` untuk deadline todo H-1 dan lewat deadline ke format klasik `src/scheduler.js`: `⏰ [Pengingat Deadline Tugas]` (`_Tenggat waktu 1 jam lagi!_` / `_Tenggat waktu sudah tiba!_`, `🟡 *[SEGERA] ...*` / `🔴 *[TERLEWAT] ...*`, tag `` `#tugas` `` / `[Terlewat]`, `_Tandai selesai: ketik #done <id>_`).
+  - Menambahkan `native/plugins/john/jobs.py` dan `native/plugins/john/agenda.py` ke `FROZEN_PATTERNS` di `frozen.py`.
+- **Verifikasi lokal:** `py_compile` semua file Python yang diubah lulus, `test_persona_context.py` (12/12 OK), `test_mentions.py` (9 OK, 1 skipped butuh `HERMES_SOURCE`), `test_frozen_files.py` (12/12 OK), `test_evolution.py` (5/5 OK), `test_jobs.py` (12/14 non-upstream OK; 2 tes butuh `HERMES_SOURCE`), serta `npm test` exit 0 (317 Node pass, 1 skipped, module self-test, `scripts/test_runner.py`, 11 unittest `hermes_bridge`).
+- **Belum terverifikasi lokal:** `test_tag_members.py` dan 2 tes upstream di `test_jobs.py` (membutuhkan `HERMES_SOURCE`, akan terverifikasi penuh oleh gate VPS saat push `main`) serta pengujian chat WhatsApp live sesudah deploy.
+
 ## Evolusi JARVIS, Sensor Ambien & Perbaikan Guardian Approval — 2026-11-30 WIB
 
 - **Perbaikan `auxiliary.approval.model` (`native/scripts/owner_approvals.py`, `native/tests/test_owner_approvals.py`):** diganti dari `ag/gemini-3.8-flash-low` (502 mati) ke `cx/gpt-6-luna` (terverifikasi live di 9Router VPS dalam 6.69s mengembalikan `'APPROVE'`).

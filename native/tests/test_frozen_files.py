@@ -23,6 +23,11 @@ class FrozenFilesTests(unittest.TestCase):
         from john.frozen import is_frozen
         self.assertTrue(is_frozen('native/plugins/john/quick_lists.py'))
 
+    def test_reminder_formatters_are_frozen(self):
+        from john.frozen import is_frozen
+        self.assertTrue(is_frozen('native/plugins/john/jobs.py'))
+        self.assertTrue(is_frozen('native/plugins/john/agenda.py'))
+
     def test_windows_and_relative_paths_are_normalized(self):
         from john.frozen import is_frozen
         self.assertTrue(is_frozen(r'C:\repo\native\host\PERSONALITY.md'))

@@ -99,6 +99,8 @@ class TagMembersTests(unittest.TestCase):
         self.assertTrue(res['ok'])
         self.assertEqual(res['result']['tagged_count'], 2)
         self.assertEqual(res['result']['tagged_members'], ['111@s.whatsapp.net', '222@s.whatsapp.net'])
+        self.assertTrue(res['result']['already_delivered'])
+        self.assertIn('[NO_REPLY]', res['result']['instruction'])
 
         calls = mock_urlopen.call_args_list
         self.assertEqual(len(calls), 2)

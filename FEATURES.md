@@ -1,5 +1,11 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Perbaikan Persona Grup Teman, Anti-Dobel Tag, dan Format Pengingat Lama - 2026-11-30
+
+- **Persona grup teman vs grup keluarga (`native/plugins/john/persona.py`, `native/host/PERSONALITY.md`, `SOUL.md`):** `_is_family_group` membedakan grup keluarga (`HS2R`, `keluarga`, `family`, `mami`, `papi`, atau grup tanpa nama / pembicara Mami & Papi tetap `aku/kamu` santun) dengan grup teman/kampus bernama (misal `InformatIEEEon` memakai gaya Gen Z `gw/lu`, `wkwk`, sat-set). Persona inti juga melarang GPT-ism (`"You're right"`, `"Good catch"`, `"My bad"`, spam `😅`, maaf kaku).
+- **Anti-pesan ganda `john_tag_members` (`native/plugins/john/mentions.py`, `tools.py`, `schemas.py`):** `dispatch_tag_members` menandai `record_direct_tag_send(chat_id)` dan mengembalikan `already_delivered=True` dengan instruksi balas `[NO_REPLY]`. `WhatsAppAdapter._post_bridge_message` (`/send`) menekan pesan literal `[NO_REPLY]` dan mengonsumsi token one-shot `consume_direct_tag_suppression(chat_id)` (TTL 20 detik) bila gateway tetap mengirim balasan LLM kedua pada giliran yang sama.
+- **Format pengingat deadline tugas lama & pembekuan (`native/plugins/john/jobs.py`, `frozen.py`):** `emit_record` untuk todo H-1 & overdue dipulihkan ke format klasik `⏰ [Pengingat Deadline Tugas]` (`🟡 *[SEGERA] ...*` / `🔴 *[TERLEWAT] ...*`, `#tugas`, `_Tandai selesai: ketik #done <id>_`), dan `jobs.py` serta `agenda.py` ditambahkan ke `FROZEN_PATTERNS`.
+
 ## Evolusi JARVIS: Proposal Inti Beku, Draft Skill, Komitmen & Sensor Infra - 2026-11-30
 
 - **Model guardian approval aktif (`native/scripts/owner_approvals.py`):** `auxiliary.approval.model` diperbarui dari `ag/gemini-3.8-flash-low` yang mati ke `cx/gpt-6-luna` (tetap `max_tokens=16`, `temperature=0`, `reasoning_effort='low'`).

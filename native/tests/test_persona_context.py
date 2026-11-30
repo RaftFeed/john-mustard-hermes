@@ -148,3 +148,22 @@ class PersonaContextTests(unittest.TestCase):
             {'id': '90002', 'name': 'Mami'},
             {'id': '90003', 'name': None},
         ])
+
+    def test_friends_group_uses_casual_genz_tone_while_family_group_stays_polite(self):
+        friends_evt = self.event('90001@lid', raw={'chatName': 'InformatIEEEon'})
+        friends_prompt, friends_data = self.context(friends_evt)
+        self.assertEqual(friends_data['chat_name'], 'InformatIEEEon')
+        self.assertIn('gw/lu', friends_data['default_tone'])
+        self.assertNotIn('tanpa gw/lu', friends_data['default_tone'])
+        self.assertIn('grup teman', friends_prompt)
+
+        # Named family group stays polite
+        family_evt = self.event('90001@lid')
+        family_evt.source.chat_name = 'HS2R Keluarga'
+        _, family_data = self.context(family_evt)
+        self.assertIn('tanpa gw/lu', family_data['default_tone'])
+
+        # Mami/Papi inside a non-family group still stays polite
+        mami_evt = self.event('90002@lid', raw={'chatName': 'InformatIEEEon'})
+        _, mami_data = self.context(mami_evt)
+        self.assertIn('tanpa gw/lu', mami_data['default_tone'])

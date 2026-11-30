@@ -17,7 +17,9 @@ from john.inbound import pre_gateway_dispatch
 from john.mentions import (
     cache_group_participants,
     clear_memory,
+    consume_direct_tag_suppression,
     install_outbound_mentions,
+    record_direct_tag_send,
     remember_chat_participants,
     resolve_outbound_mentions,
 )
@@ -290,6 +292,73 @@ class MentionResolutionTests(unittest.TestCase):
         self.assertEqual(posted[0][1]['mentions'], ['58995838566582@lid'])
         self.assertEqual(standalone_calls[0][1], 'Halo @58995838566582')
         self.assertEqual(standalone_calls[0][3], ['58995838566582@lid'])
+
+    def test_suppresses_no_reply_and_one_shot_duplicate_after_direct_tag_send(self):
+        import asyncio
+
+        posted = []
+
+        class FakeAdapter:
+            def __init__(self):
+                self._profile_home = None
+                self._session_path = None
+                self._running = False
+                self._http_session = None
+
+            async def _post_bridge_message(self, path, payload, *, timeout):
+                posted.append((path, payload))
+                return SimpleNamespace(success=True, message_id='fake-next')
+
+        fake_mod = SimpleNamespace(
+            WhatsAppAdapter=FakeAdapter,
+            _standalone_send=None,
+            to_whatsapp_jid=lambda v: v,
+        )
+        fake_plugins = SimpleNamespace()
+        fake_platforms = SimpleNamespace()
+        fake_whatsapp = SimpleNamespace(adapter=fake_mod)
+        fake_plugins.platforms = fake_platforms
+        fake_platforms.whatsapp = fake_whatsapp
+
+        with patch.dict(sys.modules, {
+            'plugins': fake_plugins,
+            'plugins.platforms': fake_platforms,
+            'plugins.platforms.whatsapp': fake_whatsapp,
+            'plugins.platforms.whatsapp.adapter': fake_mod,
+        }), patch.dict(os.environ, self.config):
+            install_outbound_mentions()
+            adapter = FakeAdapter()
+
+            # Literal [NO_REPLY] is suppressed and drains any pending token.
+            record_direct_tag_send(self.group_id)
+            r_no_reply = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': ' [NO_REPLY] '},
+                timeout=30,
+            ))
+            self.assertTrue(r_no_reply.success)
+            self.assertEqual(posted, [])
+            self.assertFalse(consume_direct_tag_suppression(self.group_id))
+
+            # Duplicate assistant follow-up right after direct tag send is suppressed once.
+            record_direct_tag_send(self.group_id)
+            r_dup = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': 'Jawa, main yuk! @Jawa'},
+                timeout=30,
+            ))
+            self.assertTrue(r_dup.success)
+            self.assertEqual(posted, [])
+
+            # Subsequent next-turn message is NOT suppressed.
+            r_next = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': 'Gas mabar!'},
+                timeout=30,
+            ))
+            self.assertTrue(r_next.success)
+            self.assertEqual(len(posted), 1)
+            self.assertEqual(posted[0][1]['message'], 'Gas mabar!')
 
     @unittest.skipUnless(os.environ.get('HERMES_SOURCE'), 'Requires pinned HERMES_SOURCE')
     def test_whatsapp_adapter_post_bridge_message_attaches_mentions(self):

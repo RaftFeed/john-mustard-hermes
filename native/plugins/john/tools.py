@@ -332,6 +332,7 @@ def dispatch_tag_members(caller, action, args, read_config):
         normalize_jid,
         normalize_phone,
         phone_for_lid,
+        record_direct_tag_send,
         resolve_outbound_mentions,
     )
     database = read_config('JOHN_DB_PATH', '') or ''
@@ -486,13 +487,16 @@ def dispatch_tag_members(caller, action, args, read_config):
     except Exception as err:
         raise RuntimeError(f"Gagal mengirim pesan tag ke grup: {err}")
 
+    record_direct_tag_send(caller.chat_id)
     return {
         'success': True,
         'action': action,
         'group_name': chat_info.get('name', ''),
         'tagged_count': len(target_jids),
         'tagged_members': target_jids,
-        'message_sent': user_msg or full_message
+        'message_sent': user_msg or full_message,
+        'already_delivered': True,
+        'instruction': 'Pesan tag sudah terkirim langsung ke grup. Jangan ulangi pesan; balas hanya [NO_REPLY].',
     }
 
 
