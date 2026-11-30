@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Perbaikan Vision, Stiker Animasi, Video & GIF WhatsApp - 2026-11-30
+
+- **Sinkronisasi model vision/video (`native/scripts/media_models.py`):** `provision_host.py` dan `deploy_host.py` kini menyelaraskan `auxiliary.vision` dan `auxiliary.video` (dengan rollback byte-persis `config.yaml`) ke model aktif yang mendukung vision (`cx/gpt-6-luna` atau `model.default` aktif yang valid), menggantikan `ag/gemini-3.8-flash` yang mati (`502 no active connections for provider: antigravity`).
+- **Ketahanan `vision_analyze` (`native/plugins/john/attachments.py`, `__init__.py`):** `install_vision_resilience()` membungkus `vision_analyze_tool` secara idempoten untuk mencoba ulang sekali ke model utama / `qd/gmodel` saat terjadi error gateway/provider mati (`502` / `bad_gateway` / `no active connections`).
+- **Video, GIF, dan kutipan video (`native/plugins/john/attachments.py`, `inbound.py`):** `record_video` sekarang memindai semua lampiran (termasuk video/GIF yang di-reply/kutip maupun pesan multi-lampiran) serta fallback ke video grup teramati terbaru, dan menyuntikkan petunjuk `john_attached_video` ke `channel_prompt`. Untuk model non-`ag/` (seperti `cx/gpt-6-luna` yang menolak MP4 mentah), `analyze_video` mengekstrak storyboard JPEG kronologis + stempel `MM:SS` dan transkrip audio opsional (`JohnWhisper`) lalu mengirimkannya ke `vision_analyze_tool`.
+- **Stiker WebP animasi & kutipan (`native/plugins/john/inbound.py`):** `route_sticker_to_vision` memeriksa lampiran `.webp` baik langsung maupun yang dikutip di cache resmi/terkonfigurasi, merender storyboard 2x2 JPEG (`_frames.jpg`) di direktori cache yang sama untuk stiker WebP animasi, dan menjaga stiker statis tetap `image/webp`.
+- **Konteks pasif grup video (`native/plugins/john/group_context.py`):** merekam path video/GIF tervalidasi dari pesan grup yang tidak men-tag bot ke buffer 60 menit dan menyediakannya melalui `latest_observed_group_video`.
+
 ## Smart Heartbeat & Nightly Reflection (Living Agent Slice 1 & 2) - 2026-11-30
 
 - **Smart Heartbeat (`john_heartbeat`, DM owner saja):** `native/plugins/john/heartbeat.py` menjalankan 4 sensor deterministik tanpa token (todo lewat deadline / <=24 jam, acara 3-6 jam ke depan, `logbook_dirty`/`logbook_sync_error` & job `john_workflow` yang macet/blocked, serta kebersihan memori Layer 3) lewat cron native `no_agent=True` (default `0 8,11,14,17,20 * * *` WIB, jam senyap keras `21:00-08:00 WIB`). Jika tidak ada sinyal baru di luar cooldown, proses berhenti senyap (0 panggilan LLM). Jika ada sinyal segar, satu panggilan Flash Low loopback (`native/host/HEARTBEAT.md`) menentukan `HEARTBEAT_OK` atau 1 pesan WA ringkas lewat `shared_delivery.py` dengan claim-before-send anti-replay.

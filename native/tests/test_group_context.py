@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 from john.group_context import (
     clear_memory,
     install_group_observer,
+    latest_observed_group_video,
     observe_unmentioned_message,
     observed_group_prompt,
 )
@@ -184,6 +185,52 @@ class GroupContextTests(unittest.TestCase):
         prompt = observed_group_prompt(self._addressed_event(chat_id='12345@g.us'), read_config=self.config.get, now=t0)
         self.assertEqual(prompt.count('pesan baru'), 1)
         self.assertNotIn('pesan bot', prompt)
+
+    def test_unmentioned_group_video_captured_and_isolated(self):
+        vid = self.cache_dir / 'clip.mp4'
+        vid.write_bytes(b'fake-mp4')
+        outside = self.root / 'outside.mp4'
+        outside.write_bytes(b'nope')
+        t0 = 20000.0
+
+        self.assertTrue(observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us',
+            'isGroup': True,
+            'senderId': '90002@lid',
+            'botIds': ['90000@lid'],
+            'messageId': 'm-vid-1',
+            'timestamp': t0,
+            'body': 'nih videonya',
+            'hasMedia': True,
+            'mediaType': 'video',
+            'mediaUrls': [str(vid)],
+        }, read_config=self.config.get, now=t0))
+
+        # Outside cache rejected
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us',
+            'isGroup': True,
+            'senderId': '90002@lid',
+            'botIds': ['90000@lid'],
+            'messageId': 'm-vid-bad',
+            'timestamp': t0 + 10,
+            'body': 'video luar',
+            'hasMedia': True,
+            'mediaType': 'video',
+            'mediaUrls': [str(outside)],
+        }, read_config=self.config.get, now=t0 + 10)
+
+        self.assertEqual(
+            latest_observed_group_video('12345@g.us', database=self.db_path, now=t0 + 20),
+            str(vid.resolve()),
+        )
+        self.assertEqual(
+            latest_observed_group_video('67890@g.us', database=self.db_path, now=t0 + 20),
+            '',
+        )
+        prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get, now=t0 + 20)
+        self.assertIn('[Video, file:', prompt)
+        self.assertIn('john_attached_video', prompt)
 
     def test_pre_gateway_dispatch_composes_observed_group_history(self):
         import importlib.util

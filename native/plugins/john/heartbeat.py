@@ -32,7 +32,7 @@ QUIET_END_HOUR = 8     # Active starting 08:00 WIB
 QUIET_START_HOUR = 21  # Quiet starting 21:00 WIB
 
 DEFAULT_LLM_URL = 'http://localhost:20128/v1/chat/completions'
-DEFAULT_LLM_MODEL = 'ag/gemini-3.8-flash-low'
+DEFAULT_LLM_MODEL = 'cx/gpt-6-luna'
 LLM_TIMEOUT_SECONDS = 25
 MAX_BUBBLE_CHARS = 700
 WORKFLOW_STALE_SECONDS = 1800

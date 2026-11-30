@@ -121,13 +121,13 @@ def _resolve_contact_name(participant_id, *, database, session):
     return ''
 
 
-def _allowed_image_path(data, *, read_config=None):
-    media_type = str(data.get('mediaType') or '').strip().lower()
-    if media_type and 'image' not in media_type and media_type != 'sticker':
-        return ''
+_VIDEO_EXTENSIONS = frozenset({'.mp4', '.webm', '.mov', '.avi', '.wmv', '.3gp', '.mkv', '.gif'})
+
+
+def _allowed_cache_paths(data, *, read_config=None):
     urls = data.get('mediaUrls') or []
     if not isinstance(urls, list) or not urls:
-        return ''
+        return []
     try:
         from plugins.platforms.whatsapp.adapter import _is_allowed_bridge_path
     except ImportError:
@@ -137,6 +137,7 @@ def _allowed_image_path(data, *, read_config=None):
         for root in (read_config('JOHN_MEDIA_CACHE_ROOTS', '') or '').split(',')
         if root and root.strip()
     ] if read_config else []
+    accepted = []
     for raw in urls:
         if not isinstance(raw, str) or not os.path.isabs(raw):
             continue
@@ -148,9 +149,30 @@ def _allowed_image_path(data, *, read_config=None):
             continue
         in_bridge_cache = _is_allowed_bridge_path is not None and _is_allowed_bridge_path(raw)
         in_configured_roots = any(resolved.is_relative_to(root) for root in roots)
-        if not (in_bridge_cache or in_configured_roots):
-            continue
-        return str(resolved)
+        if in_bridge_cache or in_configured_roots:
+            accepted.append(resolved)
+    return accepted
+
+
+def _allowed_image_path(data, *, read_config=None):
+    media_type = str(data.get('mediaType') or '').strip().lower()
+    if media_type and 'image' not in media_type and media_type != 'sticker':
+        return ''
+    for resolved in _allowed_cache_paths(data, read_config=read_config):
+        if resolved.suffix.lower() not in _VIDEO_EXTENSIONS or resolved.suffix.lower() == '.gif':
+            if resolved.suffix.lower() == '.gif' and 'gif' in media_type:
+                continue
+            return str(resolved)
+    return ''
+
+
+def _allowed_video_path(data, *, read_config=None):
+    media_type = str(data.get('mediaType') or '').strip().lower()
+    if media_type and 'video' not in media_type and 'gif' not in media_type:
+        return ''
+    for resolved in _allowed_cache_paths(data, read_config=read_config):
+        if resolved.suffix.lower() in _VIDEO_EXTENSIONS:
+            return str(resolved)
     return ''
 
 
@@ -241,14 +263,22 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
     reader = read_config or _default_read_config(adapter)
     body = _clean_text(data.get('body') or '', limit=500)
     image_path = _allowed_image_path(data, read_config=reader)
+    video_path = _allowed_video_path(data, read_config=reader)
     raw_media_type = str(data.get('mediaType') or '').strip().lower()
     urls = data.get('mediaUrls') or []
-    media_type = '' if (urls and not image_path and ('image' in raw_media_type or raw_media_type == 'sticker')) else raw_media_type
+    if urls and not image_path and ('image' in raw_media_type or raw_media_type == 'sticker'):
+        media_type = ''
+    elif urls and not video_path and ('video' in raw_media_type or 'gif' in raw_media_type):
+        media_type = ''
+    else:
+        media_type = raw_media_type
     if not media_type and image_path:
         media_type = 'image'
-    if media_type and not data.get('hasMedia') and not image_path:
+    elif not media_type and video_path:
+        media_type = 'video'
+    if media_type and not data.get('hasMedia') and not image_path and not video_path:
         media_type = ''
-    if not body and not image_path and not media_type:
+    if not body and not image_path and not video_path and not media_type:
         return False
     database = reader('JOHN_DB_PATH', '') or ''
     session = reader('JOHN_WHATSAPP_SESSION', '') or ''
@@ -268,11 +298,23 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
         'body': body,
         'media_type': media_type,
         'image_path': image_path,
+        'video_path': video_path,
         'quote_author': quote_author,
         'quote_snippet': quote_snippet,
     }
     _write_entries(chat_id, entry, database=database, now=now)
     return True
+
+
+def latest_observed_group_video(chat_id, *, database='', now=None):
+    """Return the most recent non-expired cached video path in *chat_id*, or ''."""
+    if not chat_id:
+        return ''
+    for item in reversed(_read_entries(str(chat_id).strip(), database=database, now=now)):
+        path = str(item.get('video_path') or '').strip()
+        if path:
+            return path
+    return ''
 
 
 def observed_group_prompt(event, *, read_config, now=None):
@@ -293,6 +335,7 @@ def observed_group_prompt(event, *, read_config, now=None):
 
     lines = []
     has_photo_path = False
+    has_video_path = False
     for item in entries:
         parts = [f"- {_format_wib_hhmm(item.get('ts', 0))} {item.get('sender') or 'Anggota'}"]
         if item.get('quote_snippet') or item.get('quote_author'):
@@ -300,11 +343,15 @@ def observed_group_prompt(event, *, read_config, now=None):
             snippet = f': "{item["quote_snippet"]}"' if item.get('quote_snippet') else ''
             parts.append(f"(membalas{who}{snippet})")
         image_path = item.get('image_path') or ''
+        video_path = item.get('video_path') or ''
         media_type = item.get('media_type') or ''
         if image_path:
             has_photo_path = True
             label = 'Stiker' if media_type == 'sticker' else 'Foto'
             parts.append(f"[{label}, file: {image_path}]")
+        elif video_path:
+            has_video_path = True
+            parts.append(f"[Video, file: {video_path}]")
         elif media_type:
             parts.append(f"[Media: {media_type}]")
         body = item.get('body') or ''
@@ -327,6 +374,8 @@ def observed_group_prompt(event, *, read_config, now=None):
     )
     if has_photo_path:
         guidance += ' Jika obrolan merujuk ke foto terbaru di atas dan tidak ada gambar terlampir di pesan ini, panggil vision_analyze ke path file foto tersebut.'
+    if has_video_path:
+        guidance += ' Jika obrolan merujuk ke video terbaru di atas, panggil john_attached_video.'
     return '\n'.join([header, *kept, guidance])
 
 

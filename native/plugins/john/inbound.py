@@ -96,28 +96,111 @@ def check_plain_text_reset(event, *, read_config):
     return {'action': 'rewrite', 'text': '/reset'}
 
 
-def route_sticker_to_vision(event):
-    if (not event.source or getattr(event.source.platform, 'value', '') != 'whatsapp' or
-            getattr(event.message_type, 'value', '') != 'sticker'):
+def _is_allowed_sticker_path(url, *, read_config=None):
+    path = Path(str(url))
+    try:
+        if not path.is_absolute() or not path.is_file():
+            return False
+    except OSError:
+        return False
+    try:
+        from plugins.platforms.whatsapp.adapter import _is_allowed_bridge_path
+        if _is_allowed_bridge_path(str(url)):
+            return True
+    except ImportError:
+        pass
+    if read_config is not None:
+        roots = [
+            Path(r).resolve()
+            for r in (read_config('JOHN_MEDIA_CACHE_ROOTS', '') or '').split(',')
+            if r and r.strip()
+        ]
+        try:
+            resolved = path.resolve(strict=True)
+            if any(resolved.is_relative_to(root) for root in roots):
+                return True
+        except OSError:
+            return False
+    return False
+
+
+def _animated_webp_to_storyboard(webp_path):
+    """If *webp_path* is an animated WebP (>1 frame), render a 2x2 JPEG storyboard in the same cache dir."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    webp_path = Path(webp_path)
+    try:
+        with Image.open(webp_path) as img:
+            n_frames = int(getattr(img, 'n_frames', 1) or 1)
+            if not getattr(img, 'is_animated', False) or n_frames <= 1:
+                return None
+            count = min(4, n_frames)
+            indices = sorted({int(round(i * (n_frames - 1) / (count - 1))) for i in range(count)})
+            frames = []
+            for idx in indices:
+                img.seek(idx)
+                rgba = img.convert('RGBA')
+                bg = Image.new('RGBA', rgba.size, (245, 245, 245, 255))
+                bg.alpha_composite(rgba)
+                frame = bg.convert('RGB')
+                frame.thumbnail((380, 380), Image.Resampling.LANCZOS)
+                frames.append(frame)
+    except Exception:
+        return None
+    if not frames:
+        return None
+    cols = 2 if len(frames) > 1 else 1
+    rows = (len(frames) + cols - 1) // cols
+    cell_w = max(f.width for f in frames)
+    cell_h = max(f.height for f in frames)
+    pad = 4
+    canvas = Image.new('RGB', (min(768, cols * cell_w + (cols + 1) * pad), rows * cell_h + (rows + 1) * pad), (245, 245, 245))
+    for i, frame in enumerate(frames):
+        r, c = divmod(i, cols)
+        x = pad + c * (cell_w + pad)
+        y = pad + r * (cell_h + pad)
+        canvas.paste(frame, (x, y))
+    out_path = webp_path.with_name(webp_path.stem + '_frames.jpg')
+    try:
+        canvas.save(out_path, format='JPEG', quality=85)
+    except Exception:
+        return None
+    return out_path
+
+
+def route_sticker_to_vision(event, *, read_config=None):
+    if not event.source or getattr(event.source.platform, 'value', '') != 'whatsapp':
         return
-    from plugins.platforms.whatsapp.adapter import _is_allowed_bridge_path
+    media_urls = list(getattr(event, 'media_urls', None) or [])
+    if not media_urls:
+        return
+    media_types = list(getattr(event, 'media_types', None) or [])
+    msg_type = getattr(getattr(event, 'message_type', None), 'value', '')
 
     urls, types = [], []
-    for index, url in enumerate(event.media_urls):
-        mime = event.media_types[index]
-        # The pinned adapter labels direct stickers unknown. Quoted media
-        # already has a MIME and has passed the adapter's cache guard.
-        if mime == 'unknown':
-            path = Path(url)
-            try:
-                if (not path.is_absolute() or path.suffix.lower() != '.webp' or
-                        not _is_allowed_bridge_path(url) or not path.is_file()):
-                    continue
-            except OSError:
-                continue
-            mime = 'image/webp'
-        urls.append(url)
-        types.append(mime)
+    for index, url in enumerate(media_urls):
+        mime = str(media_types[index] if index < len(media_types) else '').strip()
+        path = Path(str(url))
+        is_webp = path.suffix.lower() == '.webp' or mime.lower() == 'image/webp'
+        is_sticker_turn = msg_type == 'sticker'
+        if not is_sticker_turn and not is_webp:
+            urls.append(url)
+            types.append(mime)
+            continue
+        if path.suffix.lower() != '.webp' or not _is_allowed_sticker_path(url, read_config=read_config):
+            if not is_sticker_turn and mime and mime != 'unknown':
+                urls.append(url)
+                types.append(mime)
+            continue
+        frames_path = _animated_webp_to_storyboard(path)
+        if frames_path is not None:
+            urls.append(str(frames_path))
+            types.append('image/jpeg')
+        else:
+            urls.append(url)
+            types.append('image/webp' if mime in ('', 'unknown', 'application/octet-stream') else mime)
     event.media_urls, event.media_types = urls, types
 
 
@@ -205,7 +288,7 @@ def pre_gateway_dispatch(event, **kwargs):
             raw.get('quotedParticipant'),
             *(raw.get('mentionedIds') or ()),
         ])
-    route_sticker_to_vision(event)
+    route_sticker_to_vision(event, read_config=get_secret)
     from .message_evidence import capture_message
     capture_message(event)
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
@@ -244,8 +327,21 @@ def pre_gateway_dispatch(event, **kwargs):
     except (OSError, ValueError, PermissionError, sqlite3.Error):
         # No invented speaker identity or cross-user preference on unavailable data.
         pass
+    fallback_video = None
+    if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_type == 'group':
+        try:
+            from .group_context import latest_observed_group_video
+            fallback_video = latest_observed_group_video(
+                source.chat_id, database=get_secret('JOHN_DB_PATH', '') or ''
+            ) or None
+        except Exception:
+            fallback_video = None
     try:
-        record_video(event, read_config=get_secret)
+        if record_video(event, read_config=get_secret, fallback_video_path=fallback_video):
+            event.channel_prompt = '\n\n'.join(filter(None, [
+                event.channel_prompt,
+                '[Lampiran video terdeteksi: panggil tool john_attached_video untuk melihat dan mendengar isi video sebelum menjawab.]',
+            ]))
     except (OSError, ValueError, PermissionError):
         pass  # A failed capture must never grant a replacement filesystem path.
     try:

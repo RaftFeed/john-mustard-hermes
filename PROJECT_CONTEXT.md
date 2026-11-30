@@ -1,5 +1,14 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Vision Gambar, Stiker Animasi, Video & GIF WhatsApp — 2026-11-30 WIB
+
+- **Akar masalah gambar gagal pada 19:14 WIB (`HTTP 502`):** Log live `journalctl --user -u john-native` menunjukkan `vision_tools.py` gagal dua kali karena `auxiliary.vision.model` dan `auxiliary.video.model` di kedua profil VPS masih tertinggal di `ag/gemini-3.8-flash` (provider Antigravity tanpa koneksi aktif), sementara `model.default` sudah `cx/gpt-6-luna`. Probe 9Router mengonfirmasi `cx/gpt-6-luna` mendukung JPG, WebP statis/animasi (frame 1), dan storyboard JPEG multi-frame (serta `qd/gmodel`/`qd/qmodel_latest` untuk JPG), sedangkan MP4 mentah gagal pada `cx/gpt-6-luna`.
+- **Perbaikan yang diterapkan:**
+  - `native/scripts/media_models.py`, `deploy_host.py`, `provision_host.py`, dan `native/plugins/john/heartbeat.py`: menyinkronkan `auxiliary.vision` & `auxiliary.video` saat deploy/provision (dengan rollback byte-persis `config.yaml`) ke model vision aktif (`cx/gpt-6-luna` / `model.default` aktif) serta mengganti default `heartbeat.py` dari `ag/gemini-3.8-flash-low` ke `cx/gpt-6-luna`. (`native/scripts/owner_approvals.py` tidak diubah).
+  - `native/plugins/john/attachments.py` & `__init__.py`: menambah `install_vision_resilience()` (retry sekali ke model utama/`qd/gmodel` pada error `502`/provider mati), memperluas `record_video` untuk kutipan video, `.gif`, dan pesan multi-lampiran, serta menambah jalur storyboard JPEG (`ffmpeg`/`PIL`) + transkrip opsional (`JohnWhisper`) untuk `analyze_video` pada model non-`ag/`.
+  - `native/plugins/john/inbound.py` & `group_context.py`: memperluas `route_sticker_to_vision` untuk stiker animasi `.webp` (merender grid 2x2 `_frames.jpg` di cache yang sama) dan kutipan stiker, menyuntikkan petunjuk `john_attached_video` saat lampiran video terdeteksi, serta menangkap video grup pasif (`latest_observed_group_video`).
+- **Verifikasi lokal:** `py_compile` semua file diubah lulus, 45 unit test (`test_media_models.py`, `test_group_context.py`, `test_frozen_files.py`, `test_heartbeat.py`, `test_reflection.py`, `test_knowledge.py`) lulus (1 skipped butuh `HERMES_SOURCE`), dan 5 tes standalone di `test_scoped_video.py` lulus.
+
 ## Smart Heartbeat & Nightly Reflection (Living Agent Slice 1 & 2) — 2026-11-30 WIB
 
 - Mengimplementasikan dua tahap Living Agent khusus DM owner dengan prinsip nol dependensi npm baru, file beku tidak disentuh, dan nol token saat idle:

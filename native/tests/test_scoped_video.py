@@ -85,3 +85,48 @@ class ScopedVideoTests(unittest.TestCase):
         part = options['messages'][0]['content'][1]
         self.assertEqual(part, {'type': 'image_url', 'image_url': {
             'url': 'data:video/mp4;base64,' + base64.b64encode(self.video.read_bytes()).decode('ascii')}})
+
+    def test_quoted_video_and_multi_attachment_recorded_by_record_video(self):
+        photo = self.root / 'pic.jpg'
+        photo.write_bytes(b'jpg')
+        quoted_event = SimpleNamespace(
+            source=self.source,
+            message_type=SimpleNamespace(value='text'),
+            media_urls=[str(photo), str(self.video)],
+            media_types=['image/jpeg', 'video/mp4'],
+            message_id='quoted-vid-msg',
+        )
+        self.assertTrue(record_video(quoted_event, read_config=self.config.get, clock=lambda: 100))
+        sess = {**self.session, 'HERMES_SESSION_MESSAGE_ID': 'quoted-vid-msg'}
+        self.assertEqual(current_video(sess.get, self.config.get, clock=lambda: 110), self.video)
+
+    def test_gif_storyboard_analysis_uses_vision_on_non_ag_model(self):
+        from PIL import Image
+
+        gif_path = self.root / 'anim.gif'
+        f1 = Image.new('RGB', (20, 20), (255, 0, 0))
+        f2 = Image.new('RGB', (20, 20), (0, 255, 0))
+        f1.save(gif_path, format='GIF', save_all=True, append_images=[f2], duration=100, loop=0)
+
+        captured = {}
+
+        async def fake_vision(image_url, prompt, model=None, **_kw):
+            captured['exists'] = Path(image_url).is_file()
+            captured['prompt'] = prompt
+            captured['model'] = model
+            return json.dumps({'success': True, 'analysis': 'GIF merah ke hijau.'})
+
+        vision_mod = SimpleNamespace(
+            _configured_aux_model=lambda *_args, **_kw: 'cx/gpt-6-luna',
+            _cfg_auxiliary=lambda *_args, **_kw: {'provider': 'custom', 'base_url': 'http://localhost:20128/v1'},
+            _detect_video_mime_type=lambda _p: None,
+            vision_analyze_tool=fake_vision,
+        )
+        tools_pkg = SimpleNamespace(vision_tools=vision_mod)
+        with patch.dict(sys.modules, {'tools': tools_pkg, 'tools.vision_tools': vision_mod}):
+            result = asyncio.run(analyze_video(gif_path, 'Apa isi GIF ini?'))
+
+        self.assertEqual(json.loads(result), {'success': True, 'analysis': 'GIF merah ke hijau.'})
+        self.assertTrue(captured['exists'])
+        self.assertEqual(captured['model'], 'cx/gpt-6-luna')
+        self.assertIn('Apa isi GIF ini?', captured['prompt'])
