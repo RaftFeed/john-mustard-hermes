@@ -250,6 +250,15 @@ async def analyze_video(path, question):
     base = str(route.get('base_url') or '').rstrip('/')
     mime = vision._detect_video_mime_type(Path(path))
 
+    if route.get('provider') != 'custom':
+        try:
+            direct = await vision._handle_video_analyze({'video_url': str(path), 'question': question})
+            parsed = json.loads(direct) if isinstance(direct, str) else direct
+            if isinstance(parsed, dict) and parsed.get('success'):
+                return direct
+        except Exception:
+            pass
+
     if (route.get('provider') == 'custom' and (model or '').startswith('ag/') and mime
             and base in {'http://localhost:20128/v1', 'http://127.0.0.1:20128/v1', 'https://ai.raftfeed.dev/v1'}):
         async def stage(prompt, _debug, _temporary_paths):

@@ -130,3 +130,19 @@ class ScopedVideoTests(unittest.TestCase):
         self.assertTrue(captured['exists'])
         self.assertEqual(captured['model'], 'cx/gpt-6-luna')
         self.assertIn('Apa isi GIF ini?', captured['prompt'])
+
+    def test_non_custom_provider_delegates_to_upstream_handle_video_analyze(self):
+        answer = {'success': True, 'analysis': 'Video via upstream handler.'}
+        vision_mod = SimpleNamespace(
+            _configured_aux_model=lambda *_args, **_kw: 'openai/gpt-4o',
+            _cfg_auxiliary=lambda *_args, **_kw: {},
+            _detect_video_mime_type=lambda _p: 'video/mp4',
+            _handle_video_analyze=AsyncMock(return_value=json.dumps(answer)),
+        )
+        tools_pkg = SimpleNamespace(vision_tools=vision_mod)
+        with patch.dict(sys.modules, {'tools': tools_pkg, 'tools.vision_tools': vision_mod}):
+            result = asyncio.run(analyze_video(self.video, 'Ada apa di video?'))
+        self.assertEqual(json.loads(result), answer)
+        vision_mod._handle_video_analyze.assert_awaited_once_with(
+            {'video_url': str(self.video), 'question': 'Ada apa di video?'}
+        )
