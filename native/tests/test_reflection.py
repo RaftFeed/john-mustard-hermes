@@ -1,0 +1,215 @@
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+
+WIB = timezone(timedelta(hours=7))
+
+
+def _init_business_db(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.executescript('''
+        CREATE TABLE todos (id INTEGER PRIMARY KEY, chat_id TEXT, task TEXT);
+        CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT, key TEXT, content TEXT, updated_at INTEGER);
+        CREATE TABLE reminders (id INTEGER PRIMARY KEY, chat_id TEXT, message TEXT);
+        CREATE TABLE contacts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phone TEXT, role TEXT, relationship TEXT, notes TEXT);
+        CREATE TABLE bot_settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER);
+        CREATE TABLE logbook_books (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE logbook_entries (id INTEGER PRIMARY KEY, book_id INTEGER);
+    ''')
+    conn.commit()
+    conn.close()
+
+
+def _init_state_db(state_path):
+    conn = sqlite3.connect(state_path)
+    conn.executescript('''
+        CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL);
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT, role TEXT, content TEXT, timestamp REAL
+        );
+    ''')
+    conn.commit()
+    conn.close()
+
+
+class ReflectionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.db = self.root / 'john.db'
+        self.state_db = self.root / 'state.db'
+        self.kroot = self.root / 'knowledge'
+        for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes'):
+            (self.kroot / sub).mkdir(parents=True)
+        _init_business_db(self.db)
+        _init_state_db(self.state_db)
+        self.owner_chat = '628111@s.whatsapp.net'
+        self.owner_aliases = (self.owner_chat, '628111')
+        self.now_dt = datetime(2026, 11, 30, 23, 30, tzinfo=WIB)
+        self.now_ms = int(self.now_dt.timestamp() * 1000)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_idle_day_spends_zero_llm_calls(self):
+        from john.reflection import run_reflection
+        llm_calls = []
+        res = run_reflection(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            llm_call=lambda payload: llm_calls.append(payload) or '{}',
+        )
+        self.assertEqual(res['status'], 'idle')
+        self.assertEqual(llm_calls, [])
+
+    def test_deterministic_hygiene_seeds_missing_only_and_dedupes_bullets(self):
+        from john.reflection import run_deterministic_hygiene
+        from john.store import Store
+
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO contacts(name,phone,role,relationship,notes) VALUES ('Rafid','628111','owner','self','Admin')")
+        conn.execute("INSERT INTO contacts(name,phone,role,relationship,notes) VALUES ('Karimah','628222','family','sister','')")
+        conn.execute("INSERT INTO notes(chat_id,key,content,updated_at) VALUES (?,'jadwal','Senin 08:00',10)", (self.owner_chat,))
+        conn.execute("INSERT INTO notes(chat_id,key,content,updated_at) VALUES ('other@c.us','rahasia','private',20)")
+        conn.commit()
+        conn.close()
+
+        # Pre-existing manual edit must be preserved
+        (self.kroot / 'people' / 'rafid.md').write_text('# Rafid manual\n- Jangan ditimpa\n', encoding='utf-8')
+        # Duplicate bullets in learned
+        (self.kroot / 'learned' / 'rafid_corrections.md').write_text(
+            '# Koreksi\n'
+            '- [2026-11-30 10:00 WIB] Jangan pakai em dash\n'
+            '- [2026-11-30 11:00 WIB] jangan pakai em dash\n'
+            '- [2026-11-30 12:00 WIB] Jawaban singkat aja\n',
+            encoding='utf-8',
+        )
+
+        store = Store(self.db)
+        try:
+            hygiene = run_deterministic_hygiene(store, self.kroot, owner_aliases_set=self.owner_aliases)
+        finally:
+            store.close()
+
+        self.assertEqual(hygiene['seeded_contacts'], 1)
+        self.assertEqual(hygiene['seeded_notes'], 1)
+        self.assertEqual(hygiene['deduped_bullets'], 1)
+        self.assertIn('Jangan ditimpa', (self.kroot / 'people' / 'rafid.md').read_text(encoding='utf-8'))
+        self.assertTrue((self.kroot / 'people' / 'karimah.md').is_file())
+        self.assertTrue((self.kroot / 'facts' / 'jadwal.md').is_file())
+        self.assertFalse((self.kroot / 'facts' / 'rahasia.md').exists())
+
+    def test_full_reflection_writes_episode_prunes_old_and_compacts_bloated(self):
+        from john.reflection import run_reflection
+
+        # Seed today's owner WhatsApp messages + yesterday's message + CLI message
+        today_ts = datetime(2026, 11, 30, 15, 0, tzinfo=WIB).timestamp()
+        yest_ts = datetime(2026, 11, 29, 15, 0, tzinfo=WIB).timestamp()
+        sconn = sqlite3.connect(self.state_db)
+        sconn.execute("INSERT INTO sessions(id,source,started_at) VALUES ('s1','whatsapp',?)", (today_ts,))
+        sconn.execute("INSERT INTO sessions(id,source,started_at) VALUES ('s2','cli',?)", (today_ts,))
+        sconn.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s1','user','Kita upgrade John jadi living agent',?)", (today_ts,))
+        sconn.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s1','assistant','Siap Lord, pakai heartbeat dan refleksi malam.',?)", (today_ts + 5,))
+        sconn.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s1','user','Pesan kemarin',?)", (yest_ts,))
+        sconn.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s2','user','CLI noise',?)", (today_ts,))
+        sconn.commit()
+        sconn.close()
+
+        # Seed 15 old episode files to verify 14-day retention pruning
+        for day in range(1, 16):
+            (self.kroot / 'episodes' / f'2026-11-{day:02d}.md').write_text(f'# Day {day}\n- old\n', encoding='utf-8')
+
+        # Seed oversized learned file (>25 unique bullets)
+        bloated = '# Koreksi - rafid\n' + '\n'.join(
+            f'- [2026-11-30 10:{i:02d} WIB] aturan koreksi unik nomor {i}' for i in range(28)
+        ) + '\n'
+        (self.kroot / 'learned' / 'rafid_corrections.md').write_text(bloated, encoding='utf-8')
+
+        captured = []
+
+        def fake_llm(payload):
+            captured.append(json.loads(payload))
+            return json.dumps({
+                'episode_bullets': [
+                    'Merancang upgrade Living Agent \u2014 Slice 1 Heartbeat & Slice 2 Reflection.',
+                    'Menetapkan jam aktif heartbeat 08:00-21:00 WIB setiap 3 jam.',
+                ],
+                'consolidated_corrections': ['Jawaban ringkas tanpa em dash', 'Cek fakta pakai web_search'],
+                'consolidated_preferences': [],
+            })
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, state_db=self.state_db, llm_call=fake_llm,
+        )
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(res['turns'], 2)
+        self.assertTrue(res['episode_written'])
+        self.assertEqual(res['pruned_episodes'], 2)  # 15 old + 1 new = 16 -> keep 14, prune 2
+        self.assertIn('learned/rafid_corrections.md', res['compacted_files'])
+
+        # Only today's WhatsApp turns reached LLM (no yesterday, no CLI)
+        sent_texts = [t['text'] for t in captured[0]['owner_turns']]
+        self.assertEqual(len(sent_texts), 2)
+        self.assertNotIn('Pesan kemarin', ' '.join(sent_texts))
+        self.assertNotIn('CLI noise', ' '.join(sent_texts))
+
+        ep_file = self.kroot / 'episodes' / '2026-11-30.md'
+        self.assertTrue(ep_file.is_file())
+        ep_text = ep_file.read_text(encoding='utf-8')
+        self.assertIn('Living Agent', ep_text)
+        self.assertNotIn('\u2014', ep_text)
+
+        compacted_text = (self.kroot / 'learned' / 'rafid_corrections.md').read_text(encoding='utf-8')
+        self.assertIn('Jawaban ringkas tanpa em dash', compacted_text)
+        self.assertEqual(len([l for l in compacted_text.splitlines() if l.startswith('- [')]), 2)
+
+    def test_safe_write_rejects_disallowed_categories_and_path_escape(self):
+        from john.reflection import _safe_write
+        with self.assertRaises(PermissionError):
+            _safe_write(self.kroot, 'people', 'rafid.md', 'hack')
+        with self.assertRaises(PermissionError):
+            _safe_write(self.kroot, 'facts', 'secret.md', 'hack')
+        with self.assertRaises(ValueError):
+            _safe_write(self.kroot, 'episodes', '../facts/escape.md', 'hack')
+
+    def test_tool_rejects_non_owner_and_groups(self):
+        from john.reflection import execute_reflection
+        from john.identity import Caller
+        cfg = lambda k, d='': str(self.db) if k == 'JOHN_DB_PATH' else (str(self.kroot) if k == 'JOHN_KNOWLEDGE_ROOT' else d)
+        non_owner = Caller(chat_id='628999@s.whatsapp.net', owner=False, aliases=('628999@s.whatsapp.net',))
+        with self.assertRaises(PermissionError):
+            execute_reflection('john_reflection', {'action': 'status'}, caller=non_owner, read_config=cfg)
+        owner_group = Caller(chat_id='12345@g.us', owner=True, aliases=self.owner_aliases)
+        with self.assertRaises(PermissionError):
+            execute_reflection('john_reflection', {'action': 'status'}, caller=owner_group, read_config=cfg)
+
+        from john.tools import execute as execute_tool
+        session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': self.owner_chat,
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+            'HERMES_SESSION_USER_ID': self.owner_chat,
+        }
+        cfg_full = lambda k, d='': (
+            str(self.db) if k == 'JOHN_DB_PATH'
+            else str(self.kroot) if k == 'JOHN_KNOWLEDGE_ROOT'
+            else self.owner_chat if k == 'JOHN_OWNER_IDS'
+            else d
+        )
+        raw = execute_tool('john_reflection', {'action': 'status'},
+                           read_session=session.get, read_config=cfg_full)
+        parsed = json.loads(raw)
+        self.assertTrue(parsed['ok'])
+        self.assertEqual(parsed['result']['time_wib'], '23:30')
+
+
+if __name__ == '__main__':
+    unittest.main()

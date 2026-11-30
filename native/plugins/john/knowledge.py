@@ -19,6 +19,8 @@ def default_knowledge_root(module_file=__file__):
 DEFAULT_ROOT = default_knowledge_root()
 MAX_CONTEXT_CHARS = 12000  # ~4000 tokens budget for knowledge
 MAX_FILE_CHARS = 3000
+MAX_EPISODE_CHARS = 1200
+RECENT_EPISODES_LIMIT = 2
 
 
 def _safe_stem(value):
@@ -35,19 +37,22 @@ def _read_safe(path, max_chars=MAX_FILE_CHARS):
     return text[:max_chars] if len(text) > max_chars else text
 
 
-def _keyword_match(filename, hints):
+def _keyword_match(filename, hints, content=''):
     name = filename.casefold().removesuffix('.md').replace('_', ' ')
-    return any(str(hint).casefold() in name for hint in hints if hint)
+    body = content.casefold() if content else ''
+    return any(str(hint).casefold() in name or (body and str(hint).casefold() in body)
+               for hint in hints if hint)
 
 
 def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                  include_facts=True, include_inventory=True, include_world=True,
-                 extra_sender_keys=None):
+                 include_episodes=False, extra_sender_keys=None):
     """Return a markdown context string of relevant knowledge files.
 
     Always loaded when enabled: ``people/{sender}.md``,
     ``preferences/{sender}_comm.md``, and ``tools/inventory.md``.
-    Loaded on demand: ``facts/``, ``world/``, and ``learned/`` matching hints.
+    Owner-DM recent continuity: latest 2 ``episodes/*.md`` when ``include_episodes=True``.
+    Loaded on demand: ``facts/``, ``world/``, and ``learned/`` matching filename or body hints.
     """
     root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
     if not root.is_dir():
@@ -84,6 +89,24 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
         inv_path = root / 'tools' / 'inventory.md'
         _add('TOOL INVENTORY', _read_safe(inv_path), inv_path)
 
+    if include_episodes:
+        ep_dir = root / 'episodes'
+        if ep_dir.is_dir():
+            ep_budget = 0
+            ep_files = sorted(
+                [p for p in ep_dir.glob('*.md') if re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.stem)],
+                key=lambda p: p.stem,
+                reverse=True,
+            )[:RECENT_EPISODES_LIMIT]
+            for ep_path in ep_files:
+                remaining = MAX_EPISODE_CHARS - ep_budget
+                if remaining <= 0:
+                    break
+                content = _read_safe(ep_path, max_chars=remaining)
+                if content:
+                    _add(f'EPISODE: {ep_path.stem}', content, ep_path)
+                    ep_budget += len(content)
+
     hints = [str(hint) for hint in (topic_hints or []) if hint]
     if hints:
         folders = []
@@ -96,8 +119,11 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
             if not directory.is_dir():
                 continue
             for path in sorted(directory.iterdir()):
-                if path.suffix == '.md' and _keyword_match(path.name, hints):
-                    _add(f'{label}: {path.stem}', _read_safe(path), path)
+                if path.suffix != '.md':
+                    continue
+                content = _read_safe(path)
+                if content and _keyword_match(path.name, hints, content):
+                    _add(f'{label}: {path.stem}', content, path)
 
     return '\n\n'.join(parts)
 

@@ -171,6 +171,9 @@ def prepare(root, legacy, *, live=False):
                             dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copyfile(Path(__file__).parents[1] / 'host/SOUL.md', profile / 'SOUL.md')
         if profile != home:
+            heartbeat_prompt = Path(__file__).parents[1] / 'host/HEARTBEAT.md'
+            if heartbeat_prompt.is_file():
+                shutil.copyfile(heartbeat_prompt, profile / 'HEARTBEAT.md')
             skills = root / 'imported-skills'
             if not skills.is_dir():
                 skills = legacy / 'data/agent-skills'

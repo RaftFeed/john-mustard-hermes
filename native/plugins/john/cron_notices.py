@@ -10,8 +10,15 @@ def install():
 
     @wraps(original)
     def summarize(job, error):
-        if job.get('name') != 'john.daily_briefing' or not job.get('no_agent'):
+        name = job.get('name')
+        if not job.get('no_agent') or name not in {'john.daily_briefing', 'john.heartbeat', 'john.nightly_reflection'}:
             return original(job, error)
+        if name == 'john.heartbeat':
+            if 'SEND_OUTCOME_UNKNOWN' in (error or ''):
+                return 'Pengiriman heartbeat belum terkonfirmasi, jadi tidak dikirim ulang.'
+            return 'Heartbeat gagal dijalankan. Cek detailnya lewat status heartbeat.'
+        if name == 'john.nightly_reflection':
+            return 'Refleksi memori malam gagal dijalankan. Cek detailnya lewat status refleksi.'
         if 'SEND_OUTCOME_UNKNOWN' in (error or ''):
             return ('Pengiriman briefing hari ini belum terkonfirmasi, jadi belum aku kirim ulang '
                     'supaya tidak dobel. Perlu cek status pengiriman dulu.')
@@ -24,7 +31,7 @@ def install():
 
     @wraps(nudge)
     def brief_nudge(job):
-        if job.get('name') == 'john.daily_briefing' and job.get('no_agent'):
+        if job.get('no_agent') and job.get('name') in {'john.daily_briefing', 'john.heartbeat', 'john.nightly_reflection'}:
             return ''
         return nudge(job)
 

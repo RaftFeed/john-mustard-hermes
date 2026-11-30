@@ -1,5 +1,14 @@
 # John Mustard Hermes — konteks proyek
 
+## Smart Heartbeat & Nightly Reflection (Living Agent Slice 1 & 2) — 2026-11-30 WIB
+
+- Mengimplementasikan dua tahap Living Agent khusus DM owner dengan prinsip nol dependensi npm baru, file beku tidak disentuh, dan nol token saat idle:
+  - **Slice 1 (`native/host/HEARTBEAT.md`, `native/plugins/john/heartbeat.py`):** tool `john_heartbeat` (`status`, `configure`, `pause`, `check_now`), jadwal default `0 8,11,14,17,20 * * *` WIB dengan jam senyap `21:00-08:00 WIB`, 4 sensor deterministik read-only (todo overdue/<=24j, acara 3-6j, logbook dirty/error + `john_workflow` stalled/blocked, kebersihan Layer 3), cooldown per fingerprint di `bot_settings`, triase Flash Low loopback (`HEARTBEAT_OK` vs 1 bubble WA), dan claim-before-send via `shared_delivery.py`.
+  - **Slice 2 (`native/plugins/john/reflection.py`, `knowledge/episodes/.gitkeep`, `native/plugins/john/knowledge.py`, `persona.py`):** tool `john_reflection` (`status`, `configure`, `pause`, `run_now`), jadwal default `23:30 WIB` senyap tanpa WA malam, pembersihan deterministik + baca `profiles/owner/state.db` (`source='whatsapp'`) hari ini -> tulis `knowledge/episodes/YYYY-MM-DD.md` (retensi 14 hari) & ringkas file `learned/`/`preferences/` >25 bullet dengan penjagaan `frozen.py`. `knowledge.py` memuat 2 episode terbaru khusus DM owner (`include_episodes=bool(owner and not group)`) dan mendukung pencarian kata kunci pada isi file.
+  - **Wiring & deploy:** `schemas.py`, `tools.py`, `cron_notices.py`, `knowledge/tools/inventory.md`, `native/scripts/provision_host.py`, dan `native/scripts/deploy_host.py` (salin `HEARTBEAT.md` ke profil owner dengan rollback byte-persis dan buat `knowledge/episodes/`). Aktivasi cron bersifat opt-in aman dari DM owner (`john_heartbeat configure` / `john_reflection configure`) setelah deploy.
+- Verifikasi lokal: `py_compile` semua file Python yang diubah lulus, 58/58 unit test Python (`test_heartbeat.py`, `test_reflection.py`, `test_knowledge.py`, `test_frozen_files.py`, `test_learning.py`, `test_persona_context.py`) lulus, dan `npm test` exit 0 (317 Node pass, 1 skipped, module self-test, runner, 11 unittest bridge).
+- Belum terverifikasi lokal: suite `native/scripts/test_runtime.py` penuh di VPS (`HERMES_SOURCE`) serta aktivasi live `john_heartbeat configure` / `john_reflection configure` lewat DM owner WhatsApp setelah deploy.
+
 ## Perbaikan tag / mention WhatsApp asli — 2026-11-30 WIB
 
 - Akar masalah: `WhatsAppAdapter.send` / `_send_media_to_bridge` di upstream

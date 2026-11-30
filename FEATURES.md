@@ -1,5 +1,11 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Smart Heartbeat & Nightly Reflection (Living Agent Slice 1 & 2) - 2026-11-30
+
+- **Smart Heartbeat (`john_heartbeat`, DM owner saja):** `native/plugins/john/heartbeat.py` menjalankan 4 sensor deterministik tanpa token (todo lewat deadline / <=24 jam, acara 3-6 jam ke depan, `logbook_dirty`/`logbook_sync_error` & job `john_workflow` yang macet/blocked, serta kebersihan memori Layer 3) lewat cron native `no_agent=True` (default `0 8,11,14,17,20 * * *` WIB, jam senyap keras `21:00-08:00 WIB`). Jika tidak ada sinyal baru di luar cooldown, proses berhenti senyap (0 panggilan LLM). Jika ada sinyal segar, satu panggilan Flash Low loopback (`native/host/HEARTBEAT.md`) menentukan `HEARTBEAT_OK` atau 1 pesan WA ringkas lewat `shared_delivery.py` dengan claim-before-send anti-replay.
+- **Nightly Memory Consolidation (`john_reflection`, DM owner saja):** `native/plugins/john/reflection.py` berjalan senyap lewat cron native `no_agent=True` (default `23:30 WIB`, tanpa mengirim pesan WA malam). Menjalankan pembersihan deterministik (seed kontak/catatan owner yang belum ada tanpa menimpa edit manual, dedupe bullet), lalu merangkum giliran DM owner hari itu dari `profiles/owner/state.db` (`source='whatsapp'`) menjadi `knowledge/episodes/YYYY-MM-DD.md` (retensi 14 hari) serta meringkas file `learned/`/`preferences/` yang >25 bullet secara atomik dengan penjagaan `frozen.py`.
+- **Layer 3 Retrieval Upgrade:** `native/plugins/john/knowledge.py` kini memuat maksimal 2 episode terbaru (`MAX_EPISODE_CHARS=1200`) khusus untuk DM owner (`include_episodes=bool(owner and not group)` di `persona.py`) dan mencocokkan kata kunci pada nama file maupun isi file. `provision_host.py` dan `deploy_host.py` menyalin `HEARTBEAT.md` ke profil owner (dengan rollback byte-persis) serta membuat direktori `knowledge/episodes/`. File beku (`PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `quick_lists.py`) tidak disentuh.
+
 ## Mention WhatsApp asli pada balasan & tag grup - 2026-11-30
 
 `native/plugins/john/mentions.py` menyelesaikan mention `@Nama`, `@telepon`,

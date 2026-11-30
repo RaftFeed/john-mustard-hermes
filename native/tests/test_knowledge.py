@@ -122,6 +122,29 @@ class KnowledgeLoadingTests(unittest.TestCase):
         self.assertTrue((self.knowledge / 'facts' / 'jadwal.md').is_file())
         self.assertFalse((self.knowledge / 'facts' / 'rahasia_lain.md').exists())
 
+    def test_episodes_loaded_only_when_enabled_and_latest_two_only(self):
+        ep_dir = self.knowledge / 'episodes'
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        (ep_dir / '2026-11-28.md').write_text('# Old\n- lama banget\n', encoding='utf-8')
+        (ep_dir / '2026-11-29.md').write_text('# Kemarin\n- refactor heartbeat\n', encoding='utf-8')
+        (ep_dir / '2026-11-30.md').write_text('# Hari ini\n- tes refleksi\n', encoding='utf-8')
+        from john.knowledge import load_context
+        owner_ctx = load_context('rafid', knowledge_root=self.knowledge, include_episodes=True)
+        self.assertIn('tes refleksi', owner_ctx)
+        self.assertIn('refactor heartbeat', owner_ctx)
+        self.assertNotIn('lama banget', owner_ctx)
+        group_ctx = load_context('mami', knowledge_root=self.knowledge, include_episodes=False)
+        self.assertNotIn('tes refleksi', group_ctx)
+
+    def test_body_keyword_match_finds_learned_without_filename_hit(self):
+        (self.knowledge / 'learned' / 'rafid_corrections.md').write_text(
+            '# Koreksi\n- [2026-11-30 10:00 WIB] Jangan pakai format tabel markdown di WhatsApp\n',
+            encoding='utf-8',
+        )
+        from john.knowledge import load_context
+        ctx = load_context('rafid', topic_hints=['tabel'], knowledge_root=self.knowledge)
+        self.assertIn('tabel markdown', ctx)
+
 
 if __name__ == '__main__':
     unittest.main()

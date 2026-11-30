@@ -33,16 +33,26 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
-        if name in {'john_contacts', 'john_vault', 'john_runtime'}:
+        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection'}:
             caller.require_owner()
         if name == 'john_runtime':
             from .runtime import inspect_runtime
             return json.dumps({'ok': True, 'result': inspect_runtime(caller, read_config)}, ensure_ascii=False)
-        # john_briefing manages its own store; return early before the shared store block.
+        # john_briefing, john_heartbeat, john_reflection manage their own stores and locks.
         if name == 'john_briefing':
             from .briefing import execute_briefing
             result = execute_briefing(name, args, caller=caller, read_config=read_config,
                                       dispatch_native=dispatch_native)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        if name == 'john_heartbeat':
+            from .heartbeat import execute_heartbeat
+            result = execute_heartbeat(name, args, caller=caller, read_config=read_config,
+                                       dispatch_native=dispatch_native)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        if name == 'john_reflection':
+            from .reflection import execute_reflection
+            result = execute_reflection(name, args, caller=caller, read_config=read_config,
+                                        dispatch_native=dispatch_native)
             return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         database = read_config('JOHN_DB_PATH', '')
         if not database:

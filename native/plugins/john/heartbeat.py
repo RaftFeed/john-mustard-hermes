@@ -1,0 +1,712 @@
+"""Owner-only smart heartbeat: zero-cost sensors -> bounded Flash Low triage -> WA nudge.
+
+Runs as a no_agent=True native cron job (default every 3h, 08:00-21:00 WIB).
+Zero LLM tokens are spent when no fresh (non-cooldown) signals exist.
+"""
+
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .identity import owner_aliases
+from .knowledge import default_knowledge_root
+from .locks import exclusive_lock
+from .store import Store, now_ms
+
+WIB = timezone(timedelta(hours=7))
+
+JOB_NAME = 'john.heartbeat'
+SCRIPT_NAME = 'john-heartbeat.py'
+DEFAULT_SCHEDULE = '0 8,11,14,17,20 * * *'
+
+QUIET_END_HOUR = 8     # Active starting 08:00 WIB
+QUIET_START_HOUR = 21  # Quiet starting 21:00 WIB
+
+DEFAULT_LLM_URL = 'http://localhost:20128/v1/chat/completions'
+DEFAULT_LLM_MODEL = 'ag/gemini-3.8-flash-low'
+LLM_TIMEOUT_SECONDS = 25
+MAX_BUBBLE_CHARS = 700
+WORKFLOW_STALE_SECONDS = 1800
+HYGIENE_BULLET_THRESHOLD = 30
+COOLDOWN_RETENTION_SECONDS = 7 * 86400
+
+COOLDOWN_SECONDS = {
+    'todo_overdue': 12 * 3600,
+    'todo_urgent': 12 * 3600,
+    'event_prep': 24 * 3600,
+    'logbook_dirty': 6 * 3600,
+    'workflow_stalled': 6 * 3600,
+    'memory_hygiene': 24 * 3600,
+}
+
+_KEY_CHAT = 'john_heartbeat_chat'
+_KEY_SCHEDULE = 'john_heartbeat_schedule'
+_KEY_JOB = 'john_heartbeat_job_id'
+_KEY_PAUSED = 'john_heartbeat_paused'
+_KEY_COOLDOWNS = 'john_heartbeat_cooldowns'
+_KEY_RESULT = 'john_heartbeat_result'
+
+_ERR_CRON_FAIL = 'CRON_CALL_FAILED'
+_ERR_STORE_FAIL = 'STORE_ERROR'
+_CRON_5FIELD_RE = re.compile(r'^\s*([0-9*/,-]+)\s+([0-9*/,-]+)\s+([0-9*/,-]+)\s+([0-9*/,-]+)\s+([0-9*/,-]+)\s*$')
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('Redirect tidak diizinkan untuk gateway lokal.')
+
+
+def _validate_loopback_url(url):
+    parsed = urllib.parse.urlsplit(str(url or '').strip())
+    if parsed.scheme != 'http' or parsed.hostname not in {'127.0.0.1', 'localhost'} or parsed.username:
+        raise ValueError('URL model heartbeat wajib menunjuk ke gateway loopback lokal.')
+    return parsed.geturl()
+
+
+def _redact(value, limit=180):
+    text = re.sub(r'\s+', ' ', str(value or '')).strip()
+    text = re.sub(r'https?://\S+|/(?:home|tmp|etc|var|root|mnt)/\S*', '[redacted]', text, flags=re.I)
+    text = re.sub(r'(?i)\b(?:token|password|secret|api[_ -]?key|credential)\s*[:=]\s*\S+', '[redacted]', text)
+    return text[:limit]
+
+
+def _safe_stem(value):
+    text = re.sub(r'[^\w\s-]', '', str(value or '').strip().casefold())
+    return re.sub(r'\s+', '_', text)
+
+
+def _format_wib(epoch_ms):
+    return datetime.fromtimestamp(epoch_ms / 1000, WIB).strftime('%Y-%m-%d %H:%M WIB')
+
+
+def is_quiet_hours(now_dt):
+    return now_dt.hour < QUIET_END_HOUR or now_dt.hour >= QUIET_START_HOUR
+
+
+def _validate_schedule(schedule):
+    value = str(schedule or '').strip()
+    if not _CRON_5FIELD_RE.match(value):
+        raise ValueError('Format jadwal cron heartbeat harus 5 kolom, misalnya "0 8,11,14,17,20 * * *".')
+    return ' '.join(value.split())
+
+
+def _scan_todos(store, aliases, now_ts):
+    if not aliases:
+        return []
+    placeholders = ','.join('?' for _ in aliases)
+    horizon = now_ts + 24 * 3600 * 1000
+    rows = store._rows(
+        f'SELECT id, task, deadline, category FROM todos '
+        f'WHERE chat_id IN ({placeholders}) AND done=0 AND deleted_at IS NULL '
+        f'AND deadline IS NOT NULL AND deadline <= ? '
+        f'ORDER BY deadline ASC, id ASC LIMIT 15',
+        (*aliases, horizon),
+    )
+    signals = []
+    for row in rows:
+        deadline = int(row['deadline'])
+        overdue = deadline < now_ts
+        kind = 'todo_overdue' if overdue else 'todo_urgent'
+        hours_delta = round((deadline - now_ts) / 3600000, 1)
+        signals.append({
+            'kind': kind,
+            'fingerprint': f"todo:{row['id']}:{'overdue' if overdue else 'urgent'}",
+            'id': row['id'],
+            'title': _redact(row.get('task'), 140),
+            'deadline_wib': _format_wib(deadline),
+            'hours_until_deadline': hours_delta,
+        })
+    return signals
+
+
+def _scan_events(store, aliases, now_ts):
+    if not aliases:
+        return []
+    placeholders = ','.join('?' for _ in aliases)
+    # 3h..6h prep window; events <3h are covered by mandatory H-1 cron.
+    start = now_ts + 3 * 3600 * 1000
+    end = now_ts + 6 * 3600 * 1000
+    rows = store._rows(
+        f"SELECT id, message, event_at FROM reminders "
+        f"WHERE chat_id IN ({placeholders}) AND deleted_at IS NULL AND status='pending' "
+        f"AND task_type='acara' AND event_at IS NOT NULL AND event_at > ? AND event_at <= ? "
+        f"ORDER BY event_at ASC, id ASC LIMIT 10",
+        (*aliases, start, end),
+    )
+    signals = []
+    for row in rows:
+        event_at = int(row['event_at'])
+        signals.append({
+            'kind': 'event_prep',
+            'fingerprint': f"event:{row['id']}:prep:{event_at}",
+            'id': row['id'],
+            'title': _redact(row.get('message'), 140),
+            'event_at_wib': _format_wib(event_at),
+            'hours_until_start': round((event_at - now_ts) / 3600000, 1),
+        })
+    return signals
+
+
+def _scan_ops(store, aliases, workflow_db, now_sec):
+    signals = []
+    dirty = store.get_setting('logbook_dirty', '') == '1'
+    sync_err = (store.get_setting('logbook_sync_error', '') or '').strip()
+    if dirty or sync_err:
+        err_hash = hashlib.sha256(sync_err.encode('utf-8')).hexdigest()[:8] if sync_err else 'dirty'
+        signals.append({
+            'kind': 'logbook_dirty',
+            'fingerprint': f'logbook:{err_hash}',
+            'sync_pending': dirty,
+            'sync_error': _redact(sync_err, 160) if sync_err else '',
+        })
+
+    if workflow_db and Path(workflow_db).is_file() and aliases:
+        try:
+            uri = Path(workflow_db).resolve().as_uri() + '?mode=ro'
+            with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
+                conn.row_factory = sqlite3.Row
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if 'john_workflow' in tables:
+                    placeholders = ','.join('?' for _ in aliases)
+                    has_tasks = 'tasks' in tables
+                    if has_tasks:
+                        sql = (
+                            f'SELECT w.task_id, w.state, w.stage, w.stagnant, w.updated, t.title '
+                            f'FROM john_workflow w LEFT JOIN tasks t ON t.id = w.task_id '
+                            f'WHERE w.origin IN ({placeholders}) '
+                            f"AND w.state NOT IN ('completed', 'cancelled') ORDER BY w.sequence"
+                        )
+                    else:
+                        sql = (
+                            f'SELECT task_id, state, stage, stagnant, updated, "" AS title '
+                            f'FROM john_workflow WHERE origin IN ({placeholders}) '
+                            f"AND state NOT IN ('completed', 'cancelled') ORDER BY sequence"
+                        )
+                    for row in conn.execute(sql, aliases):
+                        state = str(row['state'] or '')
+                        stagnant = int(row['stagnant'] or 0)
+                        updated = float(row['updated'] or 0)
+                        stale_running = state in {'starting', 'running'} and (now_sec - updated) > WORKFLOW_STALE_SECONDS
+                        if state in {'blocked', 'interrupted'} or stagnant > 0 or stale_running:
+                            signals.append({
+                                'kind': 'workflow_stalled',
+                                'fingerprint': f"workflow:{row['task_id']}:{state}",
+                                'task_id': str(row['task_id']),
+                                'title': _redact(row['title'], 120) or str(row['task_id']),
+                                'state': state,
+                                'stage': str(row['stage'] or ''),
+                                'stagnant': stagnant,
+                            })
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+    return signals
+
+
+def _scan_memory_hygiene(store, aliases, knowledge_root, now_dt):
+    if not knowledge_root:
+        return []
+    root = Path(knowledge_root)
+    if not root.is_dir():
+        return []
+
+    unsynced_contacts = 0
+    unsynced_notes = 0
+    bloated_files = []
+
+    try:
+        people_dir = root / 'people'
+        existing_people = {p.stem for p in people_dir.glob('*.md')} if people_dir.is_dir() else set()
+        tables = {r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'contacts' in tables:
+            for row in store.db.execute('SELECT name FROM contacts'):
+                stem = _safe_stem(row['name'])
+                if stem and stem not in existing_people:
+                    unsynced_contacts += 1
+        if 'notes' in tables and aliases:
+            facts_dir = root / 'facts'
+            existing_facts = {p.stem for p in facts_dir.glob('*.md')} if facts_dir.is_dir() else set()
+            placeholders = ','.join('?' for _ in aliases)
+            for row in store.db.execute(
+                f"SELECT DISTINCT key FROM notes WHERE chat_id IN ({placeholders}) AND key != 'preferensi_komunikasi_john'",
+                aliases,
+            ):
+                stem = _safe_stem(row['key'])
+                if stem and stem not in existing_facts:
+                    unsynced_notes += 1
+    except (OSError, sqlite3.Error):
+        pass
+
+    for folder in ('learned', 'preferences'):
+        directory = root / folder
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob('*.md')):
+            try:
+                bullets = sum(1 for line in path.read_text(encoding='utf-8').splitlines() if line.startswith('- ['))
+            except OSError:
+                continue
+            if bullets > HYGIENE_BULLET_THRESHOLD:
+                bloated_files.append({'file': f'{folder}/{path.name}', 'bullets': bullets})
+
+    if unsynced_contacts == 0 and unsynced_notes == 0 and not bloated_files:
+        return []
+
+    return [{
+        'kind': 'memory_hygiene',
+        'fingerprint': f"memory:hygiene:{now_dt.strftime('%Y-%m-%d')}",
+        'unsynced_contacts': unsynced_contacts,
+        'unsynced_notes': unsynced_notes,
+        'bloated_files': bloated_files[:5],
+    }]
+
+
+def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, knowledge_root=None):
+    """Run all 4 deterministic read-only sensors (0 LLM tokens)."""
+    now_ts = now_ms() if now is None else int(now)
+    now_sec = now_ts / 1000.0
+    now_dt = datetime.fromtimestamp(now_sec, WIB)
+    aliases = tuple(sorted({str(a) for a in (owner_aliases_set or ()) if a}))
+    signals = []
+    signals.extend(_scan_todos(store, aliases, now_ts))
+    signals.extend(_scan_events(store, aliases, now_ts))
+    signals.extend(_scan_ops(store, aliases, workflow_db, now_sec))
+    signals.extend(_scan_memory_hygiene(store, aliases, knowledge_root, now_dt))
+    return signals
+
+
+def filter_fresh_signals(signals, cooldowns, *, now_sec=None):
+    """Keep only signals outside their per-fingerprint cooldown; prune stale cooldowns."""
+    current = time.time() if now_sec is None else float(now_sec)
+    pruned = {
+        fp: float(ts) for fp, ts in (cooldowns or {}).items()
+        if isinstance(ts, (int, float)) and (current - float(ts)) < COOLDOWN_RETENTION_SECONDS
+    }
+    fresh = []
+    for item in signals:
+        fp = item.get('fingerprint', '')
+        kind = item.get('kind', '')
+        ttl = COOLDOWN_SECONDS.get(kind, 12 * 3600)
+        last_sent = pruned.get(fp)
+        if last_sent is None or (current - last_sent) >= ttl:
+            fresh.append(item)
+    return fresh, pruned
+
+
+def _load_heartbeat_prompt(home=None):
+    candidates = []
+    if home:
+        candidates.append(Path(home) / 'HEARTBEAT.md')
+    candidates.append(Path(__file__).resolve().parents[2] / 'host' / 'HEARTBEAT.md')
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path.read_text(encoding='utf-8').strip()
+        except OSError:
+            continue
+    return (
+        'Kamu John Mustard (DM owner). Evaluasi snapshot JSON berikut. '
+        'Jika tidak mendesak, balas persis HEARTBEAT_OK. '
+        'Jika penting, tulis 1 pesan WhatsApp singkat (<=600 karakter, tanpa em dash).'
+    )
+
+
+def _call_loopback_llm(prompt_text, user_payload, *, api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL):
+    target = _validate_loopback_url(api_url)
+    body = {
+        'model': model,
+        'messages': [
+            {'role': 'system', 'content': prompt_text},
+            {'role': 'user', 'content': user_payload},
+        ],
+        'max_tokens': 300,
+        'temperature': 0.3,
+        'reasoning_effort': 'low',
+    }
+    headers = {'Content-Type': 'application/json'}
+    if api_key:
+        headers['Authorization'] = f'Bearer {api_key}'
+    req = urllib.request.Request(target, data=json.dumps(body).encode('utf-8'), headers=headers, method='POST')
+    with urllib.request.build_opener(_NoRedirect()).open(req, timeout=LLM_TIMEOUT_SECONDS) as resp:
+        data = json.loads(resp.read(1024 * 1024).decode('utf-8'))
+    choices = data.get('choices') or []
+    if not choices:
+        return ''
+    return str(((choices[0].get('message') or {}).get('content')) or '').strip()
+
+
+def _sanitize_bubble(text):
+    cleaned = str(text or '').strip()
+    cleaned = cleaned.replace('\u2014', '-').replace('\u2013', '-')
+    if len(cleaned) > MAX_BUBBLE_CHARS:
+        cleaned = cleaned[:MAX_BUBBLE_CHARS - 3].rstrip() + '...'
+    return cleaned
+
+
+def triage_signals(fresh_signals, *, prompt_text, llm_call=None, api_url=DEFAULT_LLM_URL,
+                   api_key='', model=DEFAULT_LLM_MODEL, now_dt=None):
+    """Run one bounded LLM triage call over fresh signals. Returns decision dict."""
+    if not fresh_signals:
+        return {'decision': 'quiet', 'message': ''}
+    stamp = (now_dt or datetime.now(WIB)).strftime('%Y-%m-%d %H:%M WIB')
+    payload = json.dumps({'time_wib': stamp, 'signals': fresh_signals}, ensure_ascii=False)
+    caller_fn = llm_call or (lambda sys_p, usr_p: _call_loopback_llm(
+        sys_p, usr_p, api_url=api_url, api_key=api_key, model=model
+    ))
+    raw = str(caller_fn(prompt_text, payload) or '').strip()
+    if not raw or raw.upper() == 'HEARTBEAT_OK' or raw.upper().startswith('HEARTBEAT_OK'):
+        return {'decision': 'quiet', 'message': ''}
+    return {'decision': 'notify', 'message': _sanitize_bubble(raw)}
+
+
+def _resolve_db_path(database):
+    try:
+        from agent.secret_scope import get_secret
+        configured = (get_secret('JOHN_DB_PATH', '') or '').strip()
+        if configured and Path(configured).is_file():
+            return configured
+    except Exception:
+        pass
+    return database
+
+
+def _resolve_secret(key, default=''):
+    try:
+        from agent.secret_scope import get_secret
+        val = (get_secret(key, '') or '').strip()
+        if val:
+            return val
+    except Exception:
+        pass
+    return os.environ.get(key, default) or default
+
+
+def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=False,
+                  home=None, knowledge_root=None, workflow_db=None, llm_call=None, send_fn=None):
+    """Execute one heartbeat tick with lock, quiet-hours guard, cooldowns, and claim-before-send."""
+    database = _resolve_db_path(database)
+    now_ts = now_ms() if now is None else int(now)
+    now_sec = now_ts / 1000.0
+    now_dt = datetime.fromtimestamp(now_sec, WIB)
+
+    try:
+        store = Store(database)
+    except Exception:
+        return {'status': 'failed', 'error': _ERR_STORE_FAIL}
+
+    try:
+        lock_path = Path(database).with_suffix('.heartbeat.lock')
+        with exclusive_lock(lock_path):
+            def _record(payload):
+                store.set_setting(_KEY_RESULT, json.dumps({
+                    'at_wib': now_dt.strftime('%Y-%m-%d %H:%M WIB'),
+                    **payload,
+                }, ensure_ascii=False))
+                return payload
+
+            if store.get_setting(_KEY_PAUSED, '0') == '1':
+                return _record({'status': 'paused'})
+
+            if not force and is_quiet_hours(now_dt):
+                return _record({'status': 'quiet_hours'})
+
+            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '') or store.get_setting('owner_ids_cache', '')
+            curr_aliases = owner_aliases(owner_ids_str) if owner_ids_str else set(original_owner_aliases_tuple or ())
+            orig_aliases = set(original_owner_aliases_tuple or ())
+            saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
+            if not saved_chat or (curr_aliases and saved_chat not in curr_aliases) or (orig_aliases and saved_chat not in orig_aliases):
+                return _record({'status': 'failed', 'error': 'OWNER_NOT_AUTHORIZED'})
+
+            if home is None:
+                try:
+                    from hermes_constants import get_hermes_home
+                    home = Path(get_hermes_home())
+                except Exception:
+                    home = None
+
+            if workflow_db is None and home is not None:
+                workflow_db = Path(home) / 'kanban' / 'john-workflow.db'
+            if knowledge_root is None:
+                kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
+                knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
+
+            signals = collect_signals(
+                store, curr_aliases or orig_aliases, now=now_ts,
+                workflow_db=workflow_db, knowledge_root=knowledge_root,
+            )
+            try:
+                cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
+            except ValueError:
+                cooldowns = {}
+            fresh, pruned = filter_fresh_signals(signals, cooldowns, now_sec=now_sec)
+            if len(pruned) != len(cooldowns):
+                store.set_setting(_KEY_COOLDOWNS, json.dumps(pruned))
+
+            if not fresh:
+                return _record({'status': 'quiet', 'total_signals': len(signals), 'fresh_signals': 0})
+
+            slot_key = f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}"
+            try:
+                claim = json.loads(store.get_setting(slot_key, '{}') or '{}')
+            except ValueError:
+                claim = {}
+            if claim.get('sent'):
+                return _record({'status': 'already_sent'})
+            if claim.get('claiming'):
+                return _record({'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN'})
+
+            prompt_text = _load_heartbeat_prompt(home)
+            api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL)
+            api_key = _resolve_secret('OPENAI_API_KEY', '')
+            model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL)
+            try:
+                verdict = triage_signals(
+                    fresh, prompt_text=prompt_text, llm_call=llm_call,
+                    api_url=api_url, api_key=api_key, model=model, now_dt=now_dt,
+                )
+            except Exception:
+                return _record({'status': 'failed', 'error': 'TRIAGE_FAILED', 'fresh_signals': len(fresh)})
+
+            if verdict.get('decision') != 'notify' or not verdict.get('message'):
+                return _record({'status': 'suppressed', 'fresh_signals': len(fresh)})
+
+            claim['claiming'] = True
+            store.set_setting(slot_key, json.dumps(claim))
+
+            def _default_send(target, message):
+                from tools.send_message_tool import send_message_tool
+                raw = send_message_tool({'target': target, 'message': message})
+                res = json.loads(raw) if isinstance(raw, str) else raw
+                if isinstance(res, dict) and res.get('skipped'):
+                    return False
+                return bool(isinstance(res, dict) and res.get('success'))
+
+            sender = send_fn or _default_send
+            ok = False
+            try:
+                ok = bool(sender('whatsapp:' + saved_chat, verdict['message']))
+            except Exception:
+                ok = False
+
+            if not ok:
+                return _record({'status': 'failed', 'error': 'SEND_NOT_CONFIRMED', 'fresh_signals': len(fresh)})
+
+            claim['sent'] = True
+            claim.pop('claiming', None)
+            store.set_setting(slot_key, json.dumps(claim))
+            for item in fresh:
+                fp = item.get('fingerprint')
+                if fp:
+                    pruned[fp] = now_sec
+            store.set_setting(_KEY_COOLDOWNS, json.dumps(pruned))
+            return _record({
+                'status': 'sent',
+                'fresh_signals': len(fresh),
+                'signal_kinds': sorted({i['kind'] for i in fresh}),
+            })
+    finally:
+        store.close()
+
+
+def _heartbeat_main(database, original_owner_aliases_tuple):
+    """CLI entrypoint launched by native cron in a fresh process."""
+    try:
+        from john.shared_delivery import install
+        install()
+        result = run_heartbeat(database, original_owner_aliases_tuple)
+    except Exception:
+        raise RuntimeError('HEARTBEAT_RUN_FAILED') from None
+    if not isinstance(result, dict) or result.get('status') not in {
+        'sent', 'already_sent', 'quiet', 'quiet_hours', 'suppressed', 'paused',
+    }:
+        code = result.get('error', 'HEARTBEAT_RUN_FAILED') if isinstance(result, dict) else 'HEARTBEAT_RUN_FAILED'
+        raise RuntimeError(code) from None
+    return result
+
+
+def _install_heartbeat_script(home, database, aliases):
+    plugins_dir = Path(home) / 'plugins'
+    scripts_dir = Path(home) / 'scripts'
+    scripts_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = scripts_dir / SCRIPT_NAME
+    payload = (
+        'import sys\n'
+        f'sys.path.insert(0, {str(plugins_dir)!r})\n'
+        'from john.heartbeat import _heartbeat_main\n'
+        f'_heartbeat_main({str(database)!r}, {tuple(sorted(aliases))!r})\n'
+    )
+    tmp = path.with_suffix('.new')
+    tmp.write_text(payload, encoding='utf-8')
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    return SCRIPT_NAME
+
+
+def _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native):
+    if dispatch_native is None:
+        return ''
+    existing_id = old_job_id or ''
+    try:
+        raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
+        jobs = (json.loads(raw) if isinstance(raw, str) else raw).get('jobs', [])
+        matches = [j for j in jobs if j.get('name') == JOB_NAME]
+        if matches:
+            existing_id = matches[0].get('id') or matches[0].get('job_id') or existing_id
+            for dup in matches[1:]:
+                dup_id = dup.get('id') or dup.get('job_id')
+                if dup_id:
+                    dispatch_native('cronjob_manage', {'action': 'remove', 'job_id': dup_id})
+    except Exception:
+        pass
+
+    if existing_id:
+        try:
+            raw = dispatch_native('cronjob_manage', {
+                'action': 'edit', 'job_id': existing_id, 'schedule': schedule,
+                'script': script_name, 'deliver': 'local', 'no_agent': True,
+            })
+            res = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(res, dict) and res.get('success'):
+                dispatch_native('cronjob_manage', {'action': 'resume', 'job_id': existing_id})
+                return existing_id
+        except Exception:
+            pass
+
+    try:
+        raw = dispatch_native('cronjob_manage', {
+            'action': 'create', 'name': JOB_NAME, 'schedule': schedule,
+            'script': script_name, 'no_agent': True, 'deliver': 'local',
+        })
+        res = json.loads(raw) if isinstance(raw, str) else raw
+        if isinstance(res, dict) and res.get('success'):
+            job_obj = res.get('job') or {}
+            return job_obj.get('id') or job_obj.get('job_id') or res.get('job_id') or ''
+    except Exception:
+        pass
+    return ''
+
+
+def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
+    """Owner-DM-only tool handler for john_heartbeat."""
+    caller.require_owner()
+    if caller.chat_id.endswith('@g.us'):
+        raise PermissionError('john_heartbeat hanya tersedia di DM owner.')
+
+    database = read_config('JOHN_DB_PATH', '')
+    if not database:
+        raise ValueError('Database John belum dikonfigurasi.')
+
+    action = args.get('action')
+    store = Store(database)
+    try:
+        if action == 'status':
+            schedule = store.get_setting(_KEY_SCHEDULE, DEFAULT_SCHEDULE)
+            paused = store.get_setting(_KEY_PAUSED, '0') == '1'
+            job_id = store.get_setting(_KEY_JOB, '')
+            try:
+                last_result = json.loads(store.get_setting(_KEY_RESULT, '{}') or '{}')
+            except ValueError:
+                last_result = {}
+            try:
+                cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
+            except ValueError:
+                cooldowns = {}
+            job_enabled = None
+            if dispatch_native is not None:
+                try:
+                    raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
+                    jobs = (json.loads(raw) if isinstance(raw, str) else raw).get('jobs', [])
+                    match = next((j for j in jobs if j.get('name') == JOB_NAME), None)
+                    if match:
+                        job_id = match.get('id') or match.get('job_id') or job_id
+                        job_enabled = bool(match.get('enabled', True))
+                except Exception:
+                    pass
+            return {
+                'schedule': schedule,
+                'quiet_hours_wib': f'{QUIET_START_HOUR:02d}:00-{QUIET_END_HOUR:02d}:00',
+                'paused': paused,
+                'job_id': job_id or None,
+                'job_enabled': job_enabled,
+                'active_cooldowns': len(cooldowns),
+                'last_run': last_result or None,
+            }
+
+        if action == 'check_now':
+            try:
+                from hermes_constants import get_hermes_home
+                home = Path(get_hermes_home())
+            except Exception:
+                home = None
+            kroot_env = read_config('JOHN_KNOWLEDGE_ROOT', '') or ''
+            kroot = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
+            wf_db = (home / 'kanban' / 'john-workflow.db') if home else None
+            signals = collect_signals(store, caller.aliases, workflow_db=wf_db, knowledge_root=kroot)
+            try:
+                cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
+            except ValueError:
+                cooldowns = {}
+            fresh, _ = filter_fresh_signals(signals, cooldowns)
+            return {
+                'dry_run': True,
+                'quiet_hours_now': is_quiet_hours(datetime.now(WIB)),
+                'total_signals': len(signals),
+                'fresh_signals': len(fresh),
+                'signals': signals,
+            }
+
+        if action == 'configure':
+            schedule = _validate_schedule(args.get('schedule') or DEFAULT_SCHEDULE)
+            if dispatch_native is None:
+                raise RuntimeError('Native cron tidak terhubung dalam konteks ini.')
+            from hermes_constants import get_hermes_home
+            home = Path(get_hermes_home())
+            lock_path = Path(database).with_suffix('.heartbeat.lock')
+            with exclusive_lock(lock_path):
+                script_name = _install_heartbeat_script(home, database, caller.aliases)
+                old_job_id = store.get_setting(_KEY_JOB, '')
+                job_id = _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native)
+                store.set_setting(_KEY_SCHEDULE, schedule)
+                store.set_setting(_KEY_CHAT, caller.chat_id)
+                store.set_setting(_KEY_PAUSED, '0')
+                if job_id:
+                    store.set_setting(_KEY_JOB, job_id)
+                return {
+                    'saved': True,
+                    'active': bool(job_id),
+                    'schedule': schedule,
+                    'quiet_hours_wib': f'{QUIET_START_HOUR:02d}:00-{QUIET_END_HOUR:02d}:00',
+                    'job_id': job_id or None,
+                }
+
+        if action == 'pause':
+            store.set_setting(_KEY_PAUSED, '1')
+            job_id = store.get_setting(_KEY_JOB, '')
+            paused_cron = False
+            if dispatch_native is not None:
+                try:
+                    raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
+                    jobs = (json.loads(raw) if isinstance(raw, str) else raw).get('jobs', [])
+                    match = next((j for j in jobs if j.get('name') == JOB_NAME), None)
+                    target_id = (match.get('id') or match.get('job_id')) if match else job_id
+                    if target_id:
+                        res = dispatch_native('cronjob_manage', {
+                            'action': 'pause', 'job_id': target_id, 'reason': 'Owner paused john_heartbeat',
+                        })
+                        parsed = json.loads(res) if isinstance(res, str) else res
+                        paused_cron = bool(isinstance(parsed, dict) and parsed.get('success'))
+                except Exception:
+                    pass
+            return {'paused': True, 'cron_paused': paused_cron}
+
+        raise ValueError(f'Aksi john_heartbeat tidak dikenal: {action}')
+    finally:
+        store.close()

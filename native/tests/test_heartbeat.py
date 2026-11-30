@@ -1,0 +1,300 @@
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+
+WIB = timezone(timedelta(hours=7))
+
+
+def _init_business_db(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.executescript('''
+        CREATE TABLE todos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id TEXT, task TEXT, deadline INTEGER, tag TEXT,
+            category TEXT, assignee TEXT, description TEXT,
+            done INTEGER DEFAULT 0, reminded INTEGER DEFAULT 0,
+            deleted_at INTEGER, created_at INTEGER
+        );
+        CREATE TABLE notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id TEXT, key TEXT, content TEXT, updated_at INTEGER
+        );
+        CREATE TABLE reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id TEXT, message TEXT, remind_at INTEGER, event_at INTEGER,
+            task_type TEXT, status TEXT DEFAULT 'pending',
+            recurrence TEXT, deleted_at INTEGER
+        );
+        CREATE TABLE contacts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT, phone TEXT, role TEXT, relationship TEXT, notes TEXT
+        );
+        CREATE TABLE bot_settings (
+            key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER
+        );
+        CREATE TABLE logbook_books (id INTEGER PRIMARY KEY, name TEXT, spreadsheet_id TEXT);
+        CREATE TABLE logbook_entries (id INTEGER PRIMARY KEY, book_id INTEGER);
+    ''')
+    conn.commit()
+    conn.close()
+
+
+def _init_workflow_db(wf_path):
+    conn = sqlite3.connect(wf_path)
+    conn.executescript('''
+        CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, body TEXT);
+        CREATE TABLE john_workflow (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT, origin TEXT, request_key TEXT, state TEXT,
+            stage TEXT, token TEXT, unit TEXT, evidence TEXT,
+            steering TEXT, attempt INTEGER, fingerprint TEXT,
+            stagnant INTEGER, updated REAL
+        );
+    ''')
+    conn.commit()
+    conn.close()
+
+
+class HeartbeatTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.db = self.root / 'john.db'
+        self.wf_db = self.root / 'john-workflow.db'
+        self.kroot = self.root / 'knowledge'
+        for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes'):
+            (self.kroot / sub).mkdir(parents=True)
+        _init_business_db(self.db)
+        _init_workflow_db(self.wf_db)
+        self.owner_chat = '628111@s.whatsapp.net'
+        self.owner_aliases = (self.owner_chat, '628111', '628111@c.us')
+        # 2026-11-30 14:00 WIB (active hours)
+        self.now_dt = datetime(2026, 11, 30, 14, 0, tzinfo=WIB)
+        self.now_ms = int(self.now_dt.timestamp() * 1000)
+        self.now_sec = self.now_dt.timestamp()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_quiet_hours_boundaries(self):
+        from john.heartbeat import is_quiet_hours
+        self.assertTrue(is_quiet_hours(datetime(2026, 11, 30, 7, 59, tzinfo=WIB)))
+        self.assertFalse(is_quiet_hours(datetime(2026, 11, 30, 8, 0, tzinfo=WIB)))
+        self.assertFalse(is_quiet_hours(datetime(2026, 11, 30, 20, 59, tzinfo=WIB)))
+        self.assertTrue(is_quiet_hours(datetime(2026, 11, 30, 21, 0, tzinfo=WIB)))
+        self.assertTrue(is_quiet_hours(datetime(2026, 11, 30, 2, 0, tzinfo=WIB)))
+
+    def test_validate_loopback_url_blocks_external_hosts(self):
+        from john.heartbeat import _validate_loopback_url
+        self.assertTrue(_validate_loopback_url('http://localhost:20128/v1/chat/completions'))
+        self.assertTrue(_validate_loopback_url('http://127.0.0.1:20128/v1/chat/completions'))
+        with self.assertRaises(ValueError):
+            _validate_loopback_url('https://evil.example.com/v1/chat/completions')
+        with self.assertRaises(ValueError):
+            _validate_loopback_url('http://169.254.169.254/latest/meta-data/')
+
+    def test_all_four_sensors_collect_only_scoped_actionable_signals(self):
+        from john.heartbeat import collect_signals
+        from john.store import Store
+
+        conn = sqlite3.connect(self.db)
+        # 1. Overdue & urgent todos (plus noise: done, far future, other user)
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                     (self.owner_chat, 'Submit proposal', self.now_ms - 3600_000))
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                     (self.owner_chat, 'Review PR', self.now_ms + 10 * 3600_000))
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                     (self.owner_chat, 'Far task', self.now_ms + 48 * 3600_000))
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,1)',
+                     (self.owner_chat, 'Done task', self.now_ms - 1000))
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                     ('999@g.us', 'Group task', self.now_ms - 1000))
+        # 2. Events: 4.5h ahead (should match 3-6h prep), 1.5h ahead (H-1 territory, skip), plain reminder (skip)
+        conn.execute("INSERT INTO reminders(chat_id,message,event_at,task_type,status) VALUES (?,?,?,'acara','pending')",
+                     (self.owner_chat, 'Rapat lab', self.now_ms + int(4.5 * 3600_000)))
+        conn.execute("INSERT INTO reminders(chat_id,message,event_at,task_type,status) VALUES (?,?,?,'acara','pending')",
+                     (self.owner_chat, 'Imminent', self.now_ms + int(1.5 * 3600_000)))
+        conn.execute("INSERT INTO reminders(chat_id,message,event_at,task_type,status) VALUES (?,?,?,'reminder','pending')",
+                     (self.owner_chat, 'Plain', self.now_ms + int(4.5 * 3600_000)))
+        # 3. Logbook dirty + sync error
+        conn.execute("INSERT INTO bot_settings(key,value,updated_at) VALUES ('logbook_dirty','1',1)")
+        conn.execute("INSERT INTO bot_settings(key,value,updated_at) VALUES ('logbook_sync_error','Sheets 401',1)")
+        # 4. Hygiene: 1 unsynced contact + 1 unsynced owner note
+        conn.execute("INSERT INTO contacts(name,phone,role) VALUES ('Budi','628222','teman')")
+        conn.execute("INSERT INTO notes(chat_id,key,content,updated_at) VALUES (?,'catatan_skripsi','bab 3',1)",
+                     (self.owner_chat,))
+        conn.commit()
+        conn.close()
+
+        # Bloated learned file (>30 bullets)
+        bloated = '# Koreksi\n' + '\n'.join(f'- [2026-11-30 10:00 WIB] item {i}' for i in range(32)) + '\n'
+        (self.kroot / 'learned' / 'rafid_corrections.md').write_text(bloated, encoding='utf-8')
+
+        # Stalled workflow job
+        wconn = sqlite3.connect(self.wf_db)
+        wconn.execute("INSERT INTO tasks(id,title,body) VALUES ('t1','Fix deploy','body')")
+        wconn.execute(
+            "INSERT INTO john_workflow(task_id,origin,request_key,state,stage,stagnant,updated) "
+            "VALUES ('t1',?, 'k1','blocked','engineering',1,?)",
+            (self.owner_chat, self.now_sec - 100),
+        )
+        wconn.commit()
+        wconn.close()
+
+        store = Store(self.db)
+        try:
+            signals = collect_signals(store, self.owner_aliases, now=self.now_ms,
+                                      workflow_db=self.wf_db, knowledge_root=self.kroot)
+        finally:
+            store.close()
+
+        kinds = [s['kind'] for s in signals]
+        self.assertIn('todo_overdue', kinds)
+        self.assertIn('todo_urgent', kinds)
+        self.assertIn('event_prep', kinds)
+        self.assertIn('logbook_dirty', kinds)
+        self.assertIn('workflow_stalled', kinds)
+        self.assertIn('memory_hygiene', kinds)
+        # Group task & done task excluded
+        titles = [s.get('title', '') for s in signals]
+        self.assertNotIn('Group task', titles)
+        self.assertNotIn('Done task', titles)
+        self.assertNotIn('Imminent', titles)
+
+    def test_zero_signals_spends_zero_llm_calls(self):
+        from john.heartbeat import run_heartbeat
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO bot_settings(key,value,updated_at) VALUES ('john_heartbeat_chat',?,1)",
+                     (self.owner_chat,))
+        conn.commit()
+        conn.close()
+
+        llm_calls = []
+        sent = []
+        res = run_heartbeat(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, workflow_db=self.wf_db,
+            llm_call=lambda s, u: llm_calls.append(u) or 'ping',
+            send_fn=lambda t, m: sent.append((t, m)) or True,
+        )
+        self.assertEqual(res['status'], 'quiet')
+        self.assertEqual(llm_calls, [])
+        self.assertEqual(sent, [])
+
+    def test_heartbeat_ok_suppresses_send_and_leaves_cooldown_clean(self):
+        from john.heartbeat import run_heartbeat
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO bot_settings(key,value,updated_at) VALUES ('john_heartbeat_chat',?,1)",
+                     (self.owner_chat,))
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                     (self.owner_chat, 'Minor task', self.now_ms - 1000))
+        conn.commit()
+        conn.close()
+
+        sent = []
+        res = run_heartbeat(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, workflow_db=self.wf_db,
+            llm_call=lambda s, u: 'HEARTBEAT_OK',
+            send_fn=lambda t, m: sent.append((t, m)) or True,
+        )
+        self.assertEqual(res['status'], 'suppressed')
+        self.assertEqual(sent, [])
+
+    def test_send_updates_cooldown_sanitizes_em_dash_and_blocks_uncertain_replay(self):
+        from john.heartbeat import run_heartbeat
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO bot_settings(key,value,updated_at) VALUES ('john_heartbeat_chat',?,1)",
+                     (self.owner_chat,))
+        conn.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                     (self.owner_chat, 'Submit laporan', self.now_ms - 5000))
+        conn.commit()
+        conn.close()
+
+        sent = []
+        res1 = run_heartbeat(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, workflow_db=self.wf_db,
+            llm_call=lambda s, u: 'Lord \u2014 Submit laporan udah lewat deadline, mau reschedule?',
+            send_fn=lambda t, m: sent.append((t, m)) or True,
+        )
+        self.assertEqual(res1['status'], 'sent')
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn('\u2014', sent[0][1])
+
+        # 3 hours later: same overdue todo is still inside 12h cooldown -> 0 LLM calls
+        llm_calls = []
+        res2 = run_heartbeat(
+            self.db, self.owner_aliases, now=self.now_ms + 3 * 3600_000,
+            knowledge_root=self.kroot, workflow_db=self.wf_db,
+            llm_call=lambda s, u: llm_calls.append(u) or 'ping',
+            send_fn=lambda t, m: sent.append((t, m)) or True,
+        )
+        self.assertEqual(res2['status'], 'quiet')
+        self.assertEqual(llm_calls, [])
+
+        # Simulate failed/uncertain send on next day -> subsequent retry in same hour is blocked
+        next_day_ms = self.now_ms + 24 * 3600_000
+        res3 = run_heartbeat(
+            self.db, self.owner_aliases, now=next_day_ms,
+            knowledge_root=self.kroot, workflow_db=self.wf_db,
+            llm_call=lambda s, u: 'Lord, masih lewat deadline.',
+            send_fn=lambda t, m: False,
+        )
+        self.assertEqual(res3['status'], 'failed')
+        res4 = run_heartbeat(
+            self.db, self.owner_aliases, now=next_day_ms + 60_000,
+            knowledge_root=self.kroot, workflow_db=self.wf_db,
+            llm_call=lambda s, u: 'Lord, masih lewat deadline.',
+            send_fn=lambda t, m: True,
+        )
+        self.assertEqual(res4['status'], 'blocked')
+        self.assertEqual(res4['error'], 'SEND_OUTCOME_UNKNOWN')
+
+    def test_tool_rejects_non_owner_and_groups(self):
+        from john.heartbeat import execute_heartbeat
+        from john.identity import Caller
+
+        cfg = lambda k, d='': str(self.db) if k == 'JOHN_DB_PATH' else (str(self.kroot) if k == 'JOHN_KNOWLEDGE_ROOT' else d)
+        non_owner = Caller(chat_id='628999@s.whatsapp.net', owner=False, aliases=('628999@s.whatsapp.net',))
+        with self.assertRaises(PermissionError):
+            execute_heartbeat('john_heartbeat', {'action': 'status'}, caller=non_owner, read_config=cfg)
+
+        owner_in_group = Caller(chat_id='12345@g.us', owner=True, aliases=self.owner_aliases)
+        with self.assertRaises(PermissionError):
+            execute_heartbeat('john_heartbeat', {'action': 'check_now'}, caller=owner_in_group, read_config=cfg)
+
+        owner_dm = Caller(chat_id=self.owner_chat, owner=True, aliases=self.owner_aliases)
+        out = execute_heartbeat('john_heartbeat', {'action': 'check_now'}, caller=owner_dm, read_config=cfg)
+        self.assertTrue(out['dry_run'])
+        self.assertEqual(out['total_signals'], 0)
+
+        # Also verify end-to-end tools.execute schema validation & owner routing
+        from john.tools import execute as execute_tool
+        session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': self.owner_chat,
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+            'HERMES_SESSION_USER_ID': self.owner_chat,
+        }
+        cfg_full = lambda k, d='': (
+            str(self.db) if k == 'JOHN_DB_PATH'
+            else str(self.kroot) if k == 'JOHN_KNOWLEDGE_ROOT'
+            else self.owner_chat if k == 'JOHN_OWNER_IDS'
+            else d
+        )
+        raw = execute_tool('john_heartbeat', {'action': 'status'},
+                           read_session=session.get, read_config=cfg_full)
+        parsed = json.loads(raw)
+        self.assertTrue(parsed['ok'])
+        self.assertEqual(parsed['result']['schedule'], '0 8,11,14,17,20 * * *')
+
+
+if __name__ == '__main__':
+    unittest.main()

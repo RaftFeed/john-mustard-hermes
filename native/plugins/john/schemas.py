@@ -82,6 +82,24 @@ SCHEMAS = [
            'Never send test messages; call configure to set time, cron fires automatically.',
            ['status', 'configure', 'pause', 'reconcile_reminders'],
            {'time': {'type': 'string', 'description': 'Delivery time HH:MM WIB, e.g. 07:00.'}}),
+    schema('john_heartbeat', 'Owner-DM-only proactive heartbeat monitor (silent by default when quiet). '
+           'Watches overdue/urgent todos (<=24h), upcoming events (3-6h prep), dirty/failed Sheets logbook syncs, '
+           'stalled john_workflow jobs, and Layer 3 memory hygiene. '
+           'configure: enable/update 5-field WIB cron schedule (default "0 8,11,14,17,20 * * *", quiet 21:00-08:00 WIB). '
+           'status: show saved schedule, cron enabled state, cooldown count, and last run result. '
+           'pause: pause heartbeat without clearing settings. '
+           'check_now: read-only dry-run sensor snapshot (no WhatsApp ping, no LLM call).',
+           ['status', 'configure', 'pause', 'check_now'],
+           {'schedule': {'type': 'string', 'description': 'Optional 5-field WIB cron expression, default "0 8,11,14,17,20 * * *".'}}),
+    schema('john_reflection', 'Owner-DM-only silent nightly memory consolidation (Layer 3). '
+           'Distills today owner-DM chats into knowledge/episodes/YYYY-MM-DD.md (14-day retention), '
+           'deduplicates/compacts oversized learned/preferences bullets, and seeds missing SQLite contacts/notes without overwriting manual edits. '
+           'configure: set daily WIB HH:MM time (default 23:30); silent background job with no night WA message. '
+           'status: show schedule, recent episode dates, and last consolidation outcome. '
+           'pause: pause nightly reflection. '
+           'run_now: trigger one consolidation pass immediately.',
+           ['status', 'configure', 'pause', 'run_now'],
+           {'time': {'type': 'string', 'description': 'Daily WIB time HH:MM, e.g. 23:30.'}}),
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
            'Draft evidence before analysis. Sheets use message send time (WIB), original chat in chatlog and Drive photo URLs in File. '
            'No start/end/location/ID/status columns; never ask these for Sheets. Nominal stays in its own column, not chatlog. '

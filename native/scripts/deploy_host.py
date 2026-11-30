@@ -271,6 +271,10 @@ def activate_release(repo, sha, root):
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
             soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
+            if label == 'owner' and (release / 'native/host/HEARTBEAT.md').is_file():
+                hb_prompt = home / 'HEARTBEAT.md'
+                soul_backups.append((hb_prompt, hb_prompt.read_bytes() if hb_prompt.exists() else None))
+                hb_prompt.write_bytes((release / 'native/host/HEARTBEAT.md').read_bytes())
             ensure_learning_enabled(home, soul_backups)
             upgrade_briefing_script(home, soul_backups)
             for name in ['john', 'john_hour']:
@@ -281,7 +285,7 @@ def activate_release(repo, sha, root):
                 install_managed_link(plugin, target, root, label + '-' + name, plugin_backups)
         if (release / 'knowledge').is_dir():
             kroot = root / 'knowledge'
-            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned'):
+            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes'):
                 (kroot / sub).mkdir(parents=True, mode=0o700, exist_ok=True)
             inv = release / 'knowledge/tools/inventory.md'
             if inv.is_file():
