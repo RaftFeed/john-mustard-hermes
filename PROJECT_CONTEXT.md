@@ -1,5 +1,11 @@
 # John Mustard Hermes — konteks proyek
 
+## Pemulihan Format Pengingat Deadline & Guardrail Anti-Regresi — 2026-12-01 WIB
+
+- **Format pengingat deadline tugas (`native/plugins/john/jobs.py`, `native/tests/test_jobs.py`, `FEATURES.md`):** memulihkan `emit_record` dari regresi commit `bf179b0` kembali ke format terkunci `dbf69fb`/`c4beee6` (`_[H-1 DEADLINE]_` / `_[⚠️DEADLINE⚠️]_`, `*<judul>*`, `🔴 *TERLEWAT*` saat jatuh tempo, `Senin, DD-MM-YYYY • HH.MM WIB`, tanpa header legacy `⏰ [Pengingat Deadline Tugas]`, tanpa `#tugas`, tanpa `#done <id>`). `jobs.py` dan `agenda.py` tetap di `FROZEN_PATTERNS`.
+- **Guardrail anti-regresi (`AGENTS.md`):** menambahkan aturan wajib `git log -n 5 -p <file>` sebelum mengubah perilaku/format, pemisahan tegas `native/` vs legacy `src/`, larangan menulis ulang assertion tes eksisting tanpa izin eksplisit, dan daftar ringkas `Locked Decisions` yang selalu dimuat di setiap sesi.
+- **Verifikasi lokal:** `py_compile` (`jobs.py`, `test_jobs.py`), `test_frozen_files` (12/12 OK), `test_jobs` (12/12 non-upstream OK; 2 tes upstream butuh `HERMES_SOURCE` di gate VPS), dan `npm test` exit 0 (317 pass, 1 skipped, module self-tests, `scripts/test_runner.py`, 11 unittest `hermes_bridge`).
+
 ## Pembaruan Persona Joker Satiris Gen Z & Natural WA — 2026-11-30 WIB
 
 - **Kepribadian & nada (`native/host/PERSONALITY.md`, `native/host/SOUL.md`, `native/plugins/john/persona.py`):**

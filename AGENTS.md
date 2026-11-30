@@ -3,6 +3,19 @@
 Read `docs/AI_RULES.md` and `FEATURES.md` before making any changes.
 Read `PROJECT_CONTEXT.md` for current project context; refresh it at meaningful checkpoints and before each task commit, following the global `project-context` skill when available.
 
+## Core Rules
+
 - Zero npm dependencies (Node.js 22 built-ins only, ADR 001).
-- Fast commands `#` go to `src/commands.js` (no LLM).
-- Always verify with `npm test` before concluding tasks. Never weaken or delete existing tests.
+- Active production runtime is `native/` (Hermes). Legacy `src/` (`src/scheduler.js`, `src/db.js`, `src/commands.js`) is NOT the spec for `native/` — never copy legacy formatting or behavior from `src/` into `native/`.
+- Fast commands `#` (legacy Node layer) go to `src/commands.js` (no LLM).
+- **Before changing any existing behavior or output format**, run `git log -n 5 -p <file>` to check why it was written that way and avoid reverting prior fixes.
+- Always verify with `npm test` (and relevant `native/tests/` Python tests) before concluding tasks. Never weaken, delete, or rewrite existing test assertions unless the user explicitly asks to change that behavior.
+
+## Locked Decisions (Do Not Revert Without Explicit Owner Request)
+
+- **Todo deadline alerts (`native/plugins/john/jobs.py`):** `_[H-1 DEADLINE]_` (early) / `_[⚠️DEADLINE⚠️]_` (due), `*<title>*`, `🔴 *TERLEWAT*` when due, `Senin, DD-MM-YYYY • HH.MM WIB`, tree `├──`/`└──`. Never revert to legacy `⏰ [Pengingat Deadline Tugas]`, `#tugas`, or `_Tandai selesai: ketik #done <id>_`.
+- **Agenda reminders (`native/plugins/john/agenda.py`):** `⏰ H-1 Jam kegiatan!` for H-1 / exact 1-hour early; `⏰ _Waktunya jadwal kegiatan!_` for day-of / custom early.
+- **Quick lists (`native/plugins/john/quick_lists.py`):** `_1._` numbering, relative dates (`Hari ini`/`Besok`/`H-N`, never `Lusa`), `🔴`/`🟡`/`🟢`/`⚪` (`⚪` for no deadline), `[TERLEWAT]`, never show tags or assignees.
+- **Frozen files (`native/plugins/john/frozen.py`):** `PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, `quick_lists.py`.
+- **Models:** chat default `ag/gemini-4-hydrogen-medium`; `auxiliary.vision`/`video`/`approval` stay `cx/gpt-6-luna`.
+- **Persona:** no em dash (`—`) or en dash (`–`) in WhatsApp replies; family groups and Mami/Papi DM stay polite `aku/kamu` (no `gw/lu`, no brainrot); Rafid/Karimah/Razita DM and named friend groups use natural satirical Gen Z WA tone.

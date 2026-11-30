@@ -36,45 +36,15 @@ def emit_record(database, entity, ident, stage, aliases, *, now=None, expected_d
             description = plain(row['description']) if 'description' in row.keys() else ''
             local = datetime.fromtimestamp(row['deadline'] / 1000, timezone.utc).astimezone(
                 timezone(timedelta(hours=7)))
-            days = ('Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min')
-            months = ('Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des')
-            when = f'{days[local.weekday()]}, {local.day} {months[local.month - 1]} {local.year} {local:%H:%M}'
-            raw_tag = plain(row['tag']) if 'tag' in row.keys() and row['tag'] else ''
-            tag_base = raw_tag.strip() or '#tugas'
-            tag_tokens = []
-            for token in tag_base.split():
-                clean = token.strip('`')
-                if not clean:
-                    continue
-                tag_tokens.append(clean if clean.startswith(('#', '[')) else f'#{clean}')
-            if not tag_tokens:
-                tag_tokens.append('#tugas')
-            if stage == 'early':
-                diff_minutes = max(0, round((row['deadline'] - now) / 60000))
-                if diff_minutes >= 60:
-                    time_until = f'{round(diff_minutes / 60)} jam lagi'
-                elif diff_minutes > 0:
-                    time_until = f'{diff_minutes} menit lagi'
-                else:
-                    time_until = 'segera'
-                lines = [
-                    '⏰ [Pengingat Deadline Tugas]',
-                    '_Tenggat waktu 1 jam lagi!_\n',
-                    f'🟡 *[SEGERA] {title}*',
-                    f'├── Tenggat: {when} ({time_until})',
-                ]
-            else:
-                tag_tokens.append('[Terlewat]')
-                lines = [
-                    '⏰ [Pengingat Deadline Tugas]',
-                    '_Tenggat waktu sudah tiba!_\n',
-                    f'🔴 *[TERLEWAT] {title}*',
-                    f'├── Terlewat ({when})',
-                ]
+            weekdays = ('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu')
+            when = f'{weekdays[local.weekday()]}, {local.day:02d}-{local.month:02d}-{local.year} • {local:%H.%M} WIB'
+            label = '[⚠️DEADLINE⚠️]' if stage == 'due' else '[H-1 DEADLINE]'
+            lines = [f'_{label}_', f'*{title}*']
+            if stage == 'due':
+                lines.append('🔴 *TERLEWAT*')
+            lines.append(('├── ' if description else '└── ') + when)
             if description:
-                lines.append('├── ' + description[:90])
-            lines.append(f"└── `{' '.join(tag_tokens)}`\n")
-            lines.append(f'_Tandai selesai: ketik #done {ident}_')
+                lines.append('└── ' + description[:90])
             return '\n'.join(lines)
         if row['status'] == 'completed' or now < row['remind_at']:
             return ''
