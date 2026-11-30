@@ -68,7 +68,7 @@ class OwnerApprovalTests(unittest.TestCase):
                     patch('agent.auxiliary_client._relay_sync_completion', return_value=response) as wire:
                 self.assertEqual(approval_smart._smart_approve('python3 -c "print(1)"', 'script'), 'approve')
             request = wire.call_args.args[1]
-            self.assertEqual(request['model'], 'ag/gemini-3.8-flash-low')
+            self.assertEqual(request['model'], 'cx/gpt-6-luna')
             self.assertEqual(request['reasoning_effort'], 'low')
             self.assertEqual(request['extra_body']['max_tokens'], 16)
             self.assertEqual(request['timeout'], 20)

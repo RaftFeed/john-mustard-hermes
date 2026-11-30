@@ -73,6 +73,18 @@ class LearningTests(unittest.TestCase):
         self.assertEqual([path.parent.name for path in written], ['learned'])
         self.assertEqual(written[0].name, 'rafid_corrections.md')
 
+    def test_hook_records_commitment_only_when_owner_dm_enabled(self):
+        from john.evolution import list_commitments
+        from john.learning import apply_hook
+
+        event = SimpleNamespace(text='nanti malam gw kirim laporan ke Budi', source=SimpleNamespace(user_id='628111'))
+        apply_hook(event, enabled=True, knowledge_root=self.root, allow_commitments=False)
+        self.assertEqual(list_commitments(self.root, status='open'), [])
+
+        written = apply_hook(event, enabled=True, knowledge_root=self.root, allow_commitments=True)
+        self.assertTrue(any(p.name == 'commitments.json' for p in written))
+        self.assertEqual(len(list_commitments(self.root, status='open')), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -295,6 +295,71 @@ class HeartbeatTests(unittest.TestCase):
         self.assertTrue(parsed['ok'])
         self.assertEqual(parsed['result']['schedule'], '0 8,11,14,17,20 * * *')
 
+    def test_ambient_infra_deploy_commitments_and_evolution_sensors(self):
+        from john.evolution import create_core_proposal, record_commitment, save_skill_draft
+        from john.heartbeat import collect_signals
+        from john.store import Store
+
+        fake_home = self.root / 'install' / 'home' / 'profiles' / 'owner'
+        fake_home.mkdir(parents=True)
+        (fake_home / 'config.yaml').write_text(
+            'model:\n  default: cx/gpt-6-luna\nauxiliary:\n  vision:\n    model: ag/gemini-3.8-flash\n',
+            encoding='utf-8',
+        )
+        install_root = self.root / 'install'
+        rel_file = install_root / 'active-release.json'
+        rel_file.write_text(json.dumps({'sha': 'a' * 40}), encoding='utf-8')
+        failed_log = install_root / f"tests-{'b' * 40}.log"
+        failed_log.write_text('...\nFAIL: test_broken\nFAILED (failures=1)\n', encoding='utf-8')
+        # Ensure log mtime is strictly newer than active-release.json
+        import os
+        os.utime(rel_file, (1000, 1000))
+        os.utime(failed_log, (2000, 2000))
+
+        # Due commitment (>18h old) + pending core proposal + skill draft
+        record_commitment(
+            self.kroot,
+            'nanti malam gw kirim invoice ke vendor',
+            now=int((self.now_dt - timedelta(hours=24)).timestamp() * 1000),
+        )
+        create_core_proposal(
+            self.kroot,
+            target_file='native/host/SOUL.md',
+            slug='jarvis-tone',
+            evidence='e', rationale='r', suggested_change='s',
+            now=self.now_ms,
+        )
+        save_skill_draft(self.kroot, slug='auto-audit', description='audit', instructions='step 1', now=self.now_ms)
+
+        def fake_get(url, **_kw):
+            if url.endswith('/v1/models'):
+                return 200, {'data': [{'id': 'cx/gpt-6-luna'}]}  # ag/gemini-3.8-flash missing!
+            if url.endswith('/health'):
+                return 200, {'connected': True}
+            return 404, {}
+
+        fake_disk = lambda _p: type('Disk', (), {'total': 100, 'used': 90, 'free': 10})()
+
+        store = Store(self.db)
+        try:
+            signals = collect_signals(
+                store, self.owner_aliases, now=self.now_ms,
+                workflow_db=self.wf_db, knowledge_root=self.kroot,
+                home=fake_home, install_root=install_root,
+                http_get=fake_get, disk_usage_fn=fake_disk,
+            )
+        finally:
+            store.close()
+
+        by_kind = {s['kind']: s for s in signals}
+        self.assertIn('infra_health', by_kind)
+        self.assertTrue(any('ag/gemini-3.8-flash' in i for i in by_kind['infra_health']['issues']))
+        self.assertTrue(any('disk terpakai 90%' in i for i in by_kind['infra_health']['issues']))
+        self.assertIn('deploy_failed', by_kind)
+        self.assertEqual(by_kind['deploy_failed']['failed_sha'], 'bbbbbbb')
+        self.assertIn('commitment_due', by_kind)
+        self.assertIn('evolution_ready', by_kind)
+
 
 if __name__ == '__main__':
     unittest.main()

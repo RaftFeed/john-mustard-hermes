@@ -81,7 +81,7 @@ def record_world(topic, note, *, knowledge_root=None, now=None):
 
 
 def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=None,
-               sender=None, allow_preferences=True):
+               sender=None, allow_preferences=True, allow_commitments=False):
     """Deterministically learn from one turn. Returns paths written."""
     if not enabled:
         return []
@@ -97,6 +97,11 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
             written.append(record_correction(sender, text, knowledge_root=knowledge_root, now=now))
         if allow_preferences and any(marker in lowered for marker in PREFERENCE_MARKERS):
             written.append(record_preference(sender, text, knowledge_root=knowledge_root, now=now))
+        if allow_commitments:
+            from .evolution import COMMITMENT_MARKERS, record_commitment
+            if any(marker in lowered for marker in COMMITMENT_MARKERS):
+                root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
+                written.append(record_commitment(root, text, now=now))
         for url in URL_RE.findall(text):
             host = url.split('//', 1)[-1].split('/', 1)[0] or 'tautan'
             written.append(record_world(host, url, knowledge_root=knowledge_root, now=now))

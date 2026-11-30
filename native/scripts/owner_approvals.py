@@ -29,7 +29,7 @@ SETTINGS = {
     'approvals.mode': 'smart',
     'approvals.smart_policy': SMART_POLICY,
     'auxiliary.approval': {
-        'provider': 'custom', 'model': 'ag/gemini-3.8-flash-low',
+        'provider': 'custom', 'model': 'cx/gpt-6-luna',
         'base_url': 'http://localhost:20128/v1',
         'key_env': 'OPENAI_API_KEY', 'timeout': 20,
         # Flash rejects the guardian's default "none"/MINIMAL reasoning level.

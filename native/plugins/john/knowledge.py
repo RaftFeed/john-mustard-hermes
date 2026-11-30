@@ -46,12 +46,13 @@ def _keyword_match(filename, hints, content=''):
 
 def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                  include_facts=True, include_inventory=True, include_world=True,
-                 include_episodes=False, extra_sender_keys=None):
+                 include_episodes=False, include_evolution=False, extra_sender_keys=None):
     """Return a markdown context string of relevant knowledge files.
 
     Always loaded when enabled: ``people/{sender}.md``,
     ``preferences/{sender}_comm.md``, and ``tools/inventory.md``.
-    Owner-DM recent continuity: latest 2 ``episodes/*.md`` when ``include_episodes=True``.
+    Owner-DM recent continuity: latest 2 ``episodes/*.md`` when ``include_episodes=True``,
+    and compact pending proposals/drafts/commitments summary when ``include_evolution=True``.
     Loaded on demand: ``facts/``, ``world/``, and ``learned/`` matching filename or body hints.
     """
     root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
@@ -124,6 +125,14 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 content = _read_safe(path)
                 if content and _keyword_match(path.name, hints, content):
                     _add(f'{label}: {path.stem}', content, path)
+
+    if include_evolution:
+        try:
+            from .evolution import evolution_context_summary
+            summary = evolution_context_summary(root)
+            _add('EVOLUSI & KOMITMEN', summary)
+        except Exception:
+            pass
 
     return '\n\n'.join(parts)
 

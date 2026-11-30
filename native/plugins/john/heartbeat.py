@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import time
 import urllib.error
@@ -46,6 +47,10 @@ COOLDOWN_SECONDS = {
     'logbook_dirty': 6 * 3600,
     'workflow_stalled': 6 * 3600,
     'memory_hygiene': 24 * 3600,
+    'infra_health': 6 * 3600,
+    'deploy_failed': 12 * 3600,
+    'commitment_due': 24 * 3600,
+    'evolution_ready': 24 * 3600,
 }
 
 _KEY_CHAT = 'john_heartbeat_chat'
@@ -269,8 +274,194 @@ def _scan_memory_hygiene(store, aliases, knowledge_root, now_dt):
     }]
 
 
-def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, knowledge_root=None):
-    """Run all 4 deterministic read-only sensors (0 LLM tokens)."""
+def _extract_configured_models(config_path):
+    """Read model.default, auxiliary.vision.model, auxiliary.approval.model from config.yaml."""
+    if not config_path or not Path(config_path).is_file():
+        return {}
+    raw_text = Path(config_path).read_text(encoding='utf-8')
+    try:
+        import yaml
+        data = yaml.safe_load(raw_text) or {}
+        aux = data.get('auxiliary') or {}
+        found = {}
+        if (data.get('model') or {}).get('default'):
+            found['model.default'] = str(data['model']['default']).strip()
+        for key in ('vision', 'video', 'approval'):
+            m = ((aux.get(key) or {}).get('model'))
+            if m:
+                found[f'auxiliary.{key}.model'] = str(m).strip()
+        return found
+    except Exception:
+        pass
+    found = {}
+    section = ''
+    subsection = ''
+    for ln in raw_text.splitlines():
+        if not ln.strip() or ln.lstrip().startswith('#'):
+            continue
+        indent = len(ln) - len(ln.lstrip())
+        stripped = ln.strip()
+        if indent == 0 and stripped.endswith(':'):
+            section = stripped[:-1]
+            subsection = ''
+        elif indent == 2 and section == 'auxiliary' and stripped.endswith(':'):
+            subsection = stripped[:-1]
+        elif ':' in stripped:
+            k, v = [p.strip() for p in stripped.split(':', 1)]
+            val = v.strip('"').strip("'")
+            if section == 'model' and k == 'default' and val:
+                found['model.default'] = val
+            elif section == 'auxiliary' and subsection in {'vision', 'video', 'approval'} and k == 'model' and val:
+                found[f'auxiliary.{subsection}.model'] = val
+    return found
+
+
+def _default_loopback_get(url, *, headers=None, timeout=3):
+    target = _validate_loopback_url(url)
+    req = urllib.request.Request(target, headers=headers or {}, method='GET')
+    with urllib.request.build_opener(_NoRedirect()).open(req, timeout=timeout) as resp:
+        return resp.status, json.loads(resp.read(1024 * 1024).decode('utf-8'))
+
+
+def _scan_infra_health(home, *, api_key='', http_get=None, disk_usage_fn=None):
+    if not home:
+        return []
+    home_path = Path(home)
+    cfg_path = home_path / 'config.yaml'
+    if not cfg_path.is_file() and http_get is None and disk_usage_fn is None:
+        return []
+
+    issues = []
+    getter = http_get or _default_loopback_get
+    configured = _extract_configured_models(cfg_path) if cfg_path.is_file() else {}
+    if configured or http_get is not None:
+        headers = {'Authorization': f'Bearer {api_key}'} if api_key else {}
+        try:
+            status, payload = getter('http://127.0.0.1:20128/v1/models', headers=headers, timeout=3)
+            if status != 200 or not isinstance(payload, dict):
+                issues.append('9Router loopback error')
+            else:
+                available = {str(item.get('id') or '') for item in (payload.get('data') or []) if isinstance(item, dict)}
+                if available and configured:
+                    missing = [f'{k}={v}' for k, v in configured.items() if v not in available]
+                    if missing:
+                        issues.append('model tidak tersedia: ' + ', '.join(missing[:3]))
+        except Exception:
+            issues.append('9Router loopback tidak dapat dijangkau')
+
+    du_fn = disk_usage_fn or shutil.disk_usage
+    try:
+        target_disk = home_path if home_path.exists() else home_path.parent
+        usage = du_fn(target_disk)
+        pct = (usage.used / usage.total * 100.0) if usage.total else 0.0
+        if pct >= 85.0:
+            issues.append(f'disk terpakai {pct:.0f}%')
+    except Exception:
+        pass
+
+    if cfg_path.is_file() or http_get is not None:
+        try:
+            status, bridge = getter('http://127.0.0.1:3010/health', headers={}, timeout=3)
+            if status >= 500:
+                issues.append(f'WhatsApp bridge HTTP {status}')
+            elif isinstance(bridge, dict):
+                if bridge.get('connected') is False or bridge.get('ready') is False or str(bridge.get('status', '')).lower() in {'disconnected', 'error', 'down'}:
+                    issues.append('WhatsApp bridge tidak terhubung')
+        except urllib.error.HTTPError as err:
+            if err.code >= 500:
+                issues.append(f'WhatsApp bridge HTTP {err.code}')
+        except Exception:
+            pass
+
+    if not issues:
+        return []
+    digest = hashlib.sha256('|'.join(sorted(issues)).encode('utf-8')).hexdigest()[:10]
+    return [{
+        'kind': 'infra_health',
+        'fingerprint': f'infra:{digest}',
+        'issues': issues[:5],
+    }]
+
+
+def _scan_deploy_health(install_root):
+    if not install_root:
+        return []
+    root = Path(install_root)
+    release_file = root / 'active-release.json'
+    if not release_file.is_file():
+        return []
+    try:
+        active_sha = str(json.loads(release_file.read_text(encoding='utf-8')).get('sha') or '').strip()
+        release_mtime = release_file.stat().st_mtime
+    except (OSError, ValueError):
+        return []
+
+    logs = sorted(root.glob('tests-*.log'), key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+    if not logs:
+        return []
+    newest = logs[0]
+    try:
+        st = newest.stat()
+        if st.st_mtime <= release_mtime:
+            return []
+        log_sha = newest.stem.removeprefix('tests-')
+        if not log_sha or log_sha == active_sha:
+            return []
+        tail = newest.read_text(encoding='utf-8', errors='ignore')[-4000:]
+    except OSError:
+        return []
+    if 'FAILED' not in tail and 'ERROR:' not in tail:
+        return []
+    fail_lines = [ln.strip() for ln in tail.splitlines() if ln.strip().startswith(('FAIL:', 'ERROR:'))]
+    summary = _redact(fail_lines[0], 160) if fail_lines else 'Release test gate gagal.'
+    return [{
+        'kind': 'deploy_failed',
+        'fingerprint': f'deploy:failed:{log_sha[:12]}',
+        'failed_sha': log_sha[:7],
+        'active_sha': active_sha[:7],
+        'summary': summary,
+    }]
+
+
+def _scan_commitments(knowledge_root, now_sec):
+    if not knowledge_root:
+        return []
+    try:
+        from .evolution import due_commitments
+        due = due_commitments(knowledge_root, now_sec=now_sec)
+    except Exception:
+        return []
+    return [{
+        'kind': 'commitment_due',
+        'fingerprint': f"commitment:{item['id']}",
+        'id': item['id'],
+        'text': _redact(item.get('text'), 140),
+        'created_wib': item.get('created_wib', ''),
+    } for item in due]
+
+
+def _scan_evolution_ready(knowledge_root, now_dt):
+    if not knowledge_root:
+        return []
+    try:
+        from .evolution import list_proposals, list_skill_drafts
+        proposals = list_proposals(knowledge_root, status='pending')
+        drafts = list_skill_drafts(knowledge_root, status='draft')
+    except Exception:
+        return []
+    if not proposals and not drafts:
+        return []
+    return [{
+        'kind': 'evolution_ready',
+        'fingerprint': f"evolution:{len(proposals)}:{len(drafts)}:{now_dt.strftime('%Y-%m-%d')}",
+        'pending_proposals': [{'id': p['id'], 'target_file': p['target_file']} for p in proposals[:3]],
+        'skill_drafts': [{'slug': d['slug'], 'description': d['description']} for d in drafts[:3]],
+    }]
+
+
+def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, knowledge_root=None,
+                    home=None, install_root=None, http_get=None, disk_usage_fn=None, api_key=''):
+    """Run all deterministic read-only sensors (0 LLM tokens)."""
     now_ts = now_ms() if now is None else int(now)
     now_sec = now_ts / 1000.0
     now_dt = datetime.fromtimestamp(now_sec, WIB)
@@ -280,6 +471,10 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     signals.extend(_scan_events(store, aliases, now_ts))
     signals.extend(_scan_ops(store, aliases, workflow_db, now_sec))
     signals.extend(_scan_memory_hygiene(store, aliases, knowledge_root, now_dt))
+    signals.extend(_scan_infra_health(home, api_key=api_key, http_get=http_get, disk_usage_fn=disk_usage_fn))
+    signals.extend(_scan_deploy_health(install_root))
+    signals.extend(_scan_commitments(knowledge_root, now_sec))
+    signals.extend(_scan_evolution_ready(knowledge_root, now_dt))
     return signals
 
 
@@ -438,9 +633,15 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
                 knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
 
+            install_root = None
+            if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
+                install_root = Path(home).parents[2]
+            api_key = _resolve_secret('OPENAI_API_KEY', '')
+
             signals = collect_signals(
                 store, curr_aliases or orig_aliases, now=now_ts,
                 workflow_db=workflow_db, knowledge_root=knowledge_root,
+                home=home, install_root=install_root, api_key=api_key,
             )
             try:
                 cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
@@ -649,7 +850,11 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
             kroot_env = read_config('JOHN_KNOWLEDGE_ROOT', '') or ''
             kroot = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
             wf_db = (home / 'kanban' / 'john-workflow.db') if home else None
-            signals = collect_signals(store, caller.aliases, workflow_db=wf_db, knowledge_root=kroot)
+            install_root = (home.parents[2] if home and home.name == 'owner' and home.parent.name == 'profiles' else None)
+            signals = collect_signals(
+                store, caller.aliases, workflow_db=wf_db, knowledge_root=kroot,
+                home=home, install_root=install_root, api_key=read_config('OPENAI_API_KEY', '') or '',
+            )
             try:
                 cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
             except ValueError:

@@ -353,7 +353,8 @@ def pre_gateway_dispatch(event, **kwargs):
                        enabled=True,
                        knowledge_root=get_secret('JOHN_KNOWLEDGE_ROOT', '') or None,
                        sender=verified_sender_name(event, read_config=get_secret) or None,
-                       allow_preferences=(chat_type == 'dm'))
+                       allow_preferences=(chat_type == 'dm'),
+                       allow_commitments=bool(chat_type == 'dm' and is_owner_sender(event, read_config=get_secret)))
     except (OSError, ValueError, TypeError):
         pass  # Learning is best-effort and never blocks the turn.
     photo_result = capture_photo(event, read_config=get_secret)

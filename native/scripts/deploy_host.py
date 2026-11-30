@@ -287,7 +287,7 @@ def activate_release(repo, sha, root):
                 install_managed_link(plugin, target, root, label + '-' + name, plugin_backups)
         if (release / 'knowledge').is_dir():
             kroot = root / 'knowledge'
-            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes'):
+            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'proposals', 'skill_drafts'):
                 (kroot / sub).mkdir(parents=True, mode=0o700, exist_ok=True)
             inv = release / 'knowledge/tools/inventory.md'
             if inv.is_file():

@@ -210,6 +210,54 @@ class ReflectionTests(unittest.TestCase):
         self.assertTrue(parsed['ok'])
         self.assertEqual(parsed['result']['time_wib'], '23:30')
 
+    def test_reflection_saves_skill_draft_frozen_proposal_and_sunday_weekly_review(self):
+        from john.evolution import list_proposals, list_skill_drafts
+        from john.reflection import run_reflection
+
+        # 2026-11-29 is Sunday -> triggers weekly review too
+        sunday_dt = datetime(2026, 11, 29, 23, 30, tzinfo=WIB)
+        sunday_ms = int(sunday_dt.timestamp() * 1000)
+        sconn = sqlite3.connect(self.state_db)
+        sconn.execute("INSERT INTO sessions(id,source,started_at) VALUES ('s-sun','whatsapp',?)",
+                      (sunday_dt.timestamp() - 3600,))
+        sconn.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s-sun','user','rekap mingguan ya',?)",
+                      (sunday_dt.timestamp() - 1800,))
+        sconn.commit()
+        sconn.close()
+
+        def fake_reflect(_payload):
+            return json.dumps({
+                'episode_bullets': ['Menutup minggu dengan evaluasi deploy.'],
+                'consolidated_corrections': [],
+                'consolidated_preferences': [],
+                'skill_draft': {
+                    'slug': 'deploy-check',
+                    'description': 'Cek status rilis VPS',
+                    'instructions': '1. Panggil john_runtime inspect',
+                },
+                'core_proposal': {
+                    'target_file': 'native/host/SECRETARY_RULES.md',
+                    'slug': 'brief-ack',
+                    'evidence': 'Owner minta konfirmasi lebih ringkas',
+                    'rationale': 'Kurangi noise di WA',
+                    'suggested_change': 'Batasi konfirmasi menjadi 1 kalimat',
+                },
+            })
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=sunday_ms,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            llm_call=fake_reflect,
+            weekly_llm_call=lambda _p: '- Minggu produktif, 1 proposal menunggu review owner.',
+        )
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(res['skill_draft_saved'], 'deploy-check')
+        self.assertTrue(res['core_proposal_saved'])
+        self.assertEqual(res['weekly_review_status'], 'completed')
+        self.assertEqual(len(list_skill_drafts(self.kroot, status='draft')), 1)
+        self.assertEqual(len(list_proposals(self.kroot, status='pending')), 1)
+        self.assertTrue((self.kroot / 'episodes' / 'weekly-2026-W48.md').is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

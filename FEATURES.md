@@ -1,5 +1,16 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Evolusi JARVIS: Proposal Inti Beku, Draft Skill, Komitmen & Sensor Infra - 2026-11-30
+
+- **Model guardian approval aktif (`native/scripts/owner_approvals.py`):** `auxiliary.approval.model` diperbarui dari `ag/gemini-3.8-flash-low` yang mati ke `cx/gpt-6-luna` (tetap `max_tokens=16`, `temperature=0`, `reasoning_effort='low'`).
+- **Lapisan evolusi khusus DM owner (`native/plugins/john/evolution.py`, `john_evolve`):**
+  - **Proposal Perubahan Inti Beku (`knowledge/proposals/`):** `create_core_proposal` hanya menerima target file beku (`PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `quick_lists.py`) dan menolak target lain. John tidak pernah menyentuh file beku secara langsung; owner meninjau proposal dan mengubah inti secara manual di repository lalu menandainya (`applied_by_owner` / `dismissed`).
+  - **Draft Skill Otonom (`knowledge/skill_drafts/`):** refleksi malam atau `john_evolve` menyimpan draft skill ke `knowledge/skill_drafts/<slug>/SKILL.md`; baru masuk ke direktori skill aktif owner saat dipromosikan via `promote_draft`.
+  - **Pelacak Komitmen (`knowledge/commitments.json`):** `learning.py` (khusus DM owner melalui `allow_commitments`) merekam janji seperti *"nanti malam gw..."* / *"besok gw..."* secara dedup; heartbeat mengingatkan komitmen terbuka setelah 18 jam (`commitment_due`).
+  - **Review Mingguan (`knowledge/episodes/weekly-YYYY-Www.md`):** berjalan otomatis setiap hari Minggu saat refleksi malam atau on-demand via `john_evolve weekly_review`.
+- **Sensor Ambien Heartbeat (`native/plugins/john/heartbeat.py`, `HEARTBEAT.md`):** menambah sensor read-only untuk kesehatan infra (`infra_health`: model aktif vs 9Router `/v1/models`, disk >=85%, bridge `/health`), kegagalan deploy rilis terbaru (`deploy_failed`: `tests-<sha>.log` lebih baru dari `active-release.json`), komitmen jatuh tempo, dan proposal/draft siap tinjau.
+- **Konteks DM owner (`knowledge.py`, `persona.py`):** menyuntikkan ringkasan `[EVOLUSI & KOMITMEN]` khusus DM owner (`include_evolution=bool(owner and not group)`), tidak pernah masuk ke grup maupun DM non-owner.
+
 ## Perbaikan Vision, Stiker Animasi, Video & GIF WhatsApp - 2026-11-30
 
 - **Sinkronisasi model vision/video (`native/scripts/media_models.py`):** `provision_host.py` dan `deploy_host.py` kini menyelaraskan `auxiliary.vision` dan `auxiliary.video` (dengan rollback byte-persis `config.yaml`) ke model aktif yang mendukung vision (`cx/gpt-6-luna` atau `model.default` aktif yang valid), menggantikan `ag/gemini-3.8-flash` yang mati (`502 no active connections for provider: antigravity`).

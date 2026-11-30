@@ -145,6 +145,26 @@ class KnowledgeLoadingTests(unittest.TestCase):
         ctx = load_context('rafid', topic_hints=['tabel'], knowledge_root=self.knowledge)
         self.assertIn('tabel markdown', ctx)
 
+    def test_evolution_summary_injected_only_when_enabled(self):
+        from john.evolution import create_core_proposal, record_commitment, save_skill_draft
+        from john.knowledge import load_context
+
+        create_core_proposal(
+            self.knowledge, target_file='native/host/SOUL.md', slug='tone-check',
+            evidence='e', rationale='r', suggested_change='s',
+        )
+        save_skill_draft(self.knowledge, slug='daily-audit', description='d', instructions='i')
+        record_commitment(self.knowledge, 'besok gw cek logbook')
+
+        owner_ctx = load_context('rafid', knowledge_root=self.knowledge, include_evolution=True)
+        self.assertIn('EVOLUSI & KOMITMEN', owner_ctx)
+        self.assertIn('daily-audit', owner_ctx)
+        self.assertIn('john_evolve', owner_ctx)
+
+        group_ctx = load_context('mami', knowledge_root=self.knowledge, include_evolution=False)
+        self.assertNotIn('EVOLUSI & KOMITMEN', group_ctx)
+        self.assertNotIn('daily-audit', group_ctx)
+
 
 if __name__ == '__main__':
     unittest.main()

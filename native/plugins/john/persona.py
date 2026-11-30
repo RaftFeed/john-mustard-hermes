@@ -215,6 +215,7 @@ def _knowledge_context(event, sender_name, read_config, *, owner=False, group=Fa
                             include_inventory=bool(owner and not group),
                             include_world=not group,
                             include_episodes=bool(owner and not group),
+                            include_evolution=bool(owner and not group),
                             extra_sender_keys=extra_keys)
     except (OSError, ValueError, TypeError):
         return ''

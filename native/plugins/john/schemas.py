@@ -100,6 +100,19 @@ SCHEMAS = [
            'run_now: trigger one consolidation pass immediately.',
            ['status', 'configure', 'pause', 'run_now'],
            {'time': {'type': 'string', 'description': 'Daily WIB time HH:MM, e.g. 23:30.'}}),
+    schema('john_evolve', 'Owner-DM-only JARVIS evolution tools: frozen-core change proposals (for owner to review and edit core directly), '
+           'autonomous skill drafts, open commitment tracker, and weekly review synthesis. '
+           'status: summarize pending proposals, skill drafts, and open commitments. '
+           'propose_core_change: write a proposal for a frozen file (PERSONALITY.md, SECRETARY_RULES.md, SOUL.md, quick_lists.py) without modifying it. '
+           'list_proposals / mark_proposal: review or mark applied_by_owner/dismissed. '
+           'list_drafts / promote_draft / dismiss_draft: promote reviewed drafts into owner skills. '
+           'commitments / close_commitment: view or close open commitments. '
+           'weekly_review: synthesize 7-day episodes, overdue todos, and open commitments.',
+           ['status', 'list_proposals', 'propose_core_change', 'mark_proposal',
+            'list_drafts', 'promote_draft', 'dismiss_draft',
+            'commitments', 'close_commitment', 'weekly_review'],
+           {'id': STRING, 'slug': STRING, 'status': STRING, 'target_file': STRING,
+            'evidence': STRING, 'rationale': STRING, 'suggested_change': STRING}),
     schema('john_logbook', 'Activity and finance logbooks, original evidence, and Google Sheets sync. '
            'Draft evidence before analysis. Sheets use message send time (WIB), original chat in chatlog and Drive photo URLs in File. '
            'No start/end/location/ID/status columns; never ask these for Sheets. Nominal stays in its own column, not chatlog. '

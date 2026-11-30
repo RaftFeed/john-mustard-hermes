@@ -1,5 +1,17 @@
 # John Mustard Hermes — konteks proyek
 
+## Evolusi JARVIS, Sensor Ambien & Perbaikan Guardian Approval — 2026-11-30 WIB
+
+- **Perbaikan `auxiliary.approval.model` (`native/scripts/owner_approvals.py`, `native/tests/test_owner_approvals.py`):** diganti dari `ag/gemini-3.8-flash-low` (502 mati) ke `cx/gpt-6-luna` (terverifikasi live di 9Router VPS dalam 6.69s mengembalikan `'APPROVE'`).
+- **Modul evolusi JARVIS (`native/plugins/john/evolution.py`, `john_evolve`, `knowledge/proposals/.gitkeep`, `knowledge/skill_drafts/.gitkeep`):**
+  - Proposal perubahan file inti beku (`PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `quick_lists.py`) disimpan di `knowledge/proposals/` dengan status `pending`/`applied_by_owner`/`dismissed`; file beku sendiri tidak disentuh.
+  - Draft skill otonom disimpan di `knowledge/skill_drafts/<slug>/SKILL.md` dan dipromosikan ke skill owner hanya lewat `promote_draft`.
+  - Pelacak komitmen (`knowledge/commitments.json`) menangkap janji owner DM lewat `learning.py` (`allow_commitments` hanya aktif untuk DM owner di `inbound.py`), diingatkan oleh heartbeat setelah 18 jam.
+  - Review mingguan (`knowledge/episodes/weekly-YYYY-Www.md`) berjalan otomatis di refleksi Minggu atau via `john_evolve weekly_review`.
+- **Sensor ambien & konteks (`heartbeat.py`, `HEARTBEAT.md`, `reflection.py`, `knowledge.py`, `persona.py`, `deploy_host.py`):** heartbeat memantau `infra_health` (`/v1/models`, disk >=85%, bridge `/health`), `deploy_failed`, `commitment_due`, dan `evolution_ready`; refleksi malam dapat mengeluarkan `skill_draft` dan `core_proposal` beku; DM owner memuat ringkasan `[EVOLUSI & KOMITMEN]` secara terisolasi.
+- **Verifikasi lokal:** `py_compile` semua file Python yang diubah lulus, 75 unit test Python (`test_evolution.py`, `test_heartbeat.py`, `test_reflection.py`, `test_knowledge.py`, `test_learning.py`, `test_frozen_files.py`, `test_media_models.py`, `test_group_context.py`, `test_persona_context.py`) lulus (1 skipped butuh `HERMES_SOURCE`).
+- **Belum terverifikasi lokal:** tes `test_owner_approvals.py` dan suite `native/scripts/test_runtime.py` penuh (memerlukan `HERMES_SOURCE`, akan terverifikasi oleh gate VPS saat push `main`) serta aktivasi live DM owner.
+
 ## Perbaikan Vision Gambar, Stiker Animasi, Video & GIF WhatsApp — 2026-11-30 WIB
 
 - **Akar masalah gambar gagal pada 19:14 WIB (`HTTP 502`):** Log live `journalctl --user -u john-native` menunjukkan `vision_tools.py` gagal dua kali karena `auxiliary.vision.model` dan `auxiliary.video.model` di kedua profil VPS masih tertinggal di `ag/gemini-3.8-flash` (provider Antigravity tanpa koneksi aktif), sementara `model.default` sudah `cx/gpt-6-luna`. Probe 9Router mengonfirmasi `cx/gpt-6-luna` mendukung JPG, WebP statis/animasi (frame 1), dan storyboard JPEG multi-frame (serta `qd/gmodel`/`qd/qmodel_latest` untuk JPG), sedangkan MP4 mentah gagal pada `cx/gpt-6-luna`.
