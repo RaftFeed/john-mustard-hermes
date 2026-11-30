@@ -1,5 +1,12 @@
 # John Mustard Hermes — konteks proyek
 
+## Pembaruan Persona Joker Satiris Gen Z & Natural WA — 2026-11-30 WIB
+
+- **Kepribadian & nada (`native/host/PERSONALITY.md`, `native/host/SOUL.md`, `native/plugins/john/persona.py`):**
+  - Memperbarui gaya bicara untuk DM Rafid, Karimah, Razita, dan grup teman agar terasa seperti ngobrol dengan manusia beneran di WhatsApp: joker, satiris, boleh roasting ringan situasi maupun lawan bicara, punya opini sendiri (melarang sikap netral kaku ala bot), tekstur WA natural (`ga`, `yg`, `bgt`, `brp`, `jir`, `lah`, `sih`; huruf kapital awal normal), dan brainrot/meme Gen Z tipis (`cooked`, `locked in`, `aura minus`, `delulu`, `npc`, `🥀`, `💀`, `😭`) hanya pas cocok (maksimal satu per kalimat).
+  - Menjaga dinding sopan khusus DM Mami/Papi dan grup keluarga (`aku/kamu`, hangat, manusiawi, tanpa `gw/lu` maupun brainrot) serta mode empati/jelas untuk kabar duka, curhat serius, pengingat, dan konfirmasi tugas.
+- **Verifikasi lokal:** `py_compile native/plugins/john/persona.py` lulus, `test_persona_context.py` + `test_frozen_files.py` (24/24 OK), dan `npm test` exit 0 (317 pass, 1 skipped, module self-tests, `scripts/test_runner.py`, 11 unittest `hermes_bridge`). Belum di-commit/push/deploy ke VPS.
+
 ## Penggantian Model Default ke `ag/gemini-4-hydrogen-medium` & Klarifikasi `john_runtime` — 2026-11-30 WIB
 
 - **Diagnosis "commit lama `afbc8c19`" & status CI/VPS:** pengecekan langsung ke VPS mengonfirmasi `Deploy John Native` sudah mengaktifkan rilis `bf179b0` (`/home/ubuntu/.local/share/john-native/code -> .../releases/bf179b0ad722067a60f873650a7068bf50eb5c9c`, `active-release.json` mutakhir, `john-native.service` aktif). John keliru membaca checkout workspace lama di `business_checkout_head` (`afbc8c19`) alih-alih `source_revision` dari `john_runtime(action='inspect')`.

@@ -121,14 +121,16 @@ def speaker_prompt(event, *, read_config):
         address = 'Karimah'
     if group:
         if family_group:
-            tone = 'aku/kamu, santun dan hangat, singkat; tanpa gw/lu'
+            tone = 'aku/kamu, santun, hangat dan manusiawi, singkat; tanpa gw/lu atau brainrot'
         else:
-            tone = ('Gen Z akrab, ceplas-ceplos dan sat-set kayak temen tongkrongan; '
-                    'pakai gw/lu, wkwk dan santuy; jangan kaku, jangan spam emoji 😅 atau kalimat Inggris sycophantic')
+            tone = ('Gen Z akrab kayak temen tongkrongan beneran; pakai gw/lu, bahasa WA natural, '
+                    'satiris/joker dan boleh roasting ringan, brainrot tipis hanya pas cocok, punya opini; '
+                    'jangan kaku, jangan spam emoji 😅 atau kalimat Inggris sycophantic')
     elif owner or lower == 'karimah' or lower.startswith('razita'):
-        tone = 'Gen Z akrab, ceplas-ceplos dan sat-set; pakai gw/lu, wkwk dan santuy'
+        tone = ('Gen Z akrab kayak temen deket beneran; pakai gw/lu, bahasa WA natural, '
+                'satiris/joker dan boleh roasting ringan, brainrot tipis hanya pas cocok, punya opini')
     elif lower.startswith(('mami', 'papi')):
-        tone = 'aku/kamu, hangat dan luwes; tanpa gw/lu'
+        tone = 'aku/kamu, hangat, luwes dan manusiawi; tanpa gw/lu atau brainrot'
     data = {'speaker_name': name or 'belum terverifikasi', 'relationship': role,
             'address': address or 'netral, jangan menebak nama', 'chat_type': source.chat_type,
             'owner_privilege': caller.owner, 'default_tone': tone,
