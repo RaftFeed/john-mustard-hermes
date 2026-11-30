@@ -1,5 +1,12 @@
 # John Mustard Hermes — konteks proyek
 
+## Penggantian Model Default ke `ag/gemini-4-hydrogen-medium` & Klarifikasi `john_runtime` — 2026-11-30 WIB
+
+- **Diagnosis "commit lama `afbc8c19`" & status CI/VPS:** pengecekan langsung ke VPS mengonfirmasi `Deploy John Native` sudah mengaktifkan rilis `bf179b0` (`/home/ubuntu/.local/share/john-native/code -> .../releases/bf179b0ad722067a60f873650a7068bf50eb5c9c`, `active-release.json` mutakhir, `john-native.service` aktif). John keliru membaca checkout workspace lama di `business_checkout_head` (`afbc8c19`) alih-alih `source_revision` dari `john_runtime(action='inspect')`.
+- **Model default (`native/scripts/default_model.py`, `native/scripts/deploy_host.py`, `native/tests/test_default_model.py`):** menambahkan helper deploy `default_model.apply` (dengan rollback byte-persis `config.yaml`) yang menyetel `model.default` ke `ag/gemini-4-hydrogen-medium` pada profil `default` dan `owner` setiap deploy tanpa menyentuh `auxiliary.vision`/`video`/`approval` (`cx/gpt-6-luna` dipertahankan karena probe `ag/gemini-4-hydrogen-medium` pada `max_tokens` rendah menghabiskan budget untuk reasoning).
+- **Skema `john_runtime` (`native/plugins/john/schemas.py`):** memperjelas agar pertanyaan commit/versi aktif selalu memanggil `john_runtime(action='inspect')` dan melaporkan `source_revision`.
+- **Verifikasi lokal:** `py_compile` (`default_model.py`, `deploy_host.py`, `schemas.py`) lulus, `test_default_model.py` (3/3 OK), `test_media_models.py` (3/3 OK), `test_frozen_files.py` (12/12 OK), dan `npm test` exit 0 (317 pass, 1 skipped, module self-test, `scripts/test_runner.py`, 11 unittest `hermes_bridge`).
+
 ## Perbaikan Persona Grup Teman, Anti-Dobel Tag & Format Pengingat Lama — 2026-11-30 WIB
 
 - **Persona grup teman vs keluarga (`native/plugins/john/persona.py`, `native/host/PERSONALITY.md`, `native/host/SOUL.md`, `native/tests/test_persona_context.py`):**

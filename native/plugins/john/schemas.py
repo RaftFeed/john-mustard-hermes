@@ -16,6 +16,9 @@ TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {
                'category': STRING, 'assignee': STRING, 'done': {'type': 'boolean'}}
 SCHEMAS = [
     schema('john_runtime', 'Read-only diagnostics for authenticated owner DM self-repair. '
+           'When asked which commit, version, or release John is running ("cek commit", "versi sekarang"), '
+           'ALWAYS call action="inspect" and report source_revision (the live running release from releases/<sha>), '
+           'NOT git log in a local workspace checkout (business_checkout_head is only the legacy DB checkout). '
            'Inspect before diagnosing John failures: current profile secret presence (no values), '
            'active source revision versus business checkout, execution budget, and generated briefing '
            'script database/owner binding. This is not delivery proof or permission to mutate. '

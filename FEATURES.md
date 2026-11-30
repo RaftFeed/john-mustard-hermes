@@ -1,5 +1,10 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Model Default `ag/gemini-4-hydrogen-medium` & Inspeksi Commit Rilis - 2026-11-30
+
+- **Model chat utama (`native/scripts/default_model.py`, `deploy_host.py`):** saat deploy native ke profil `default` dan `owner`, `apply_default_model` (dengan rollback byte-persis `config.yaml`) menyetel `model.provider='custom'`, `model.default='ag/gemini-4-hydrogen-medium'`, `model.api_mode='chat_completions'`, sambil mempertahankan `model.base_url`. `auxiliary.vision`/`video` (`media_models.py`) dan `auxiliary.approval` (`owner_approvals.py`) tetap di `cx/gpt-6-luna` agar panggilan `max_tokens` rendah tidak habis terpakai token penalaran.
+- **Akurasi laporan rilis (`native/plugins/john/schemas.py`):** deskripsi `john_runtime` kini menginstruksikan secara eksplisit agar pertanyaan versi/commit rilis menjawab dari `source_revision` (`releases/<sha>`), bukan `git log` di checkout workspace lama (`business_checkout_head`).
+
 ## Perbaikan Persona Grup Teman, Anti-Dobel Tag, dan Format Pengingat Lama - 2026-11-30
 
 - **Persona grup teman vs grup keluarga (`native/plugins/john/persona.py`, `native/host/PERSONALITY.md`, `SOUL.md`):** `_is_family_group` membedakan grup keluarga (`HS2R`, `keluarga`, `family`, `mami`, `papi`, atau grup tanpa nama / pembicara Mami & Papi tetap `aku/kamu` santun) dengan grup teman/kampus bernama (misal `InformatIEEEon` memakai gaya Gen Z `gw/lu`, `wkwk`, sat-set). Persona inti juga melarang GPT-ism (`"You're right"`, `"Good catch"`, `"My bad"`, spam `😅`, maaf kaku).
