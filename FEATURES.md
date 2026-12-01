@@ -3,6 +3,7 @@
 ## Ketahanan Bridge WhatsApp (Versi WA Web Live & Retry Media/Stiker) - 2026-12-01
 
 - **Resolver versi WA Web live (`native/scripts/bridge_resilience.py`, `deploy_host.py`):** saat deploy native, `bridge_resilience.apply` (idempoten dengan rollback byte-persis) memperbarui `hermes-source/scripts/whatsapp-bridge/bridge.js` agar memprioritaskan `fetchLatestWaWebVersion()` (fallback ke `fetchLatestBaileysVersion()`), mencegah loop `Connection closed (reason: 405)` saat versi default Baileys kedaluwarsa.
+- **Video+audio native (`native/scripts/media_models.py`, `native/plugins/john/attachments.py`):** `auxiliary.video.model` disetel ke `ag/gemini-4-hydrogen-medium` agar `john_attached_video` mengirim MP4 mentah ke Gemini inlineData (mendengar musik/backsound, vokal, dan visual sekaligus); bila `ag/` gagal, otomatis fallback ke storyboard JPEG + transkrip Whisper via `auxiliary.vision` (`cx/gpt-6-luna`).
 - **Retry unduh media/stiker masuk:** `downloadMediaMessage` dibungkus 3 percobaan dengan jeda 400ms/1000ms untuk menekan gagal unduh transien `fetch failed` (`[sticker could not be downloaded]`).
 
 ## Model Default `ag/gemini-4-hydrogen-medium` & Inspeksi Commit Rilis - 2026-11-30

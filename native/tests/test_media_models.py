@@ -23,6 +23,13 @@ class MediaModelsAndStickerTests(unittest.TestCase):
         self.assertEqual(resolve_media_model({'model': {'default': 'ag/gemini-3.8-flash-high'}}), 'cx/gpt-6-luna')
         self.assertEqual(resolve_media_model({}), 'cx/gpt-6-luna')
 
+    def test_resolve_video_model_selects_native_gemini_for_video_audio(self):
+        from media_models import resolve_video_model
+
+        self.assertEqual(resolve_video_model({'model': {'default': 'ag/gemini-4-hydrogen-medium'}}), 'ag/gemini-4-hydrogen-medium')
+        self.assertEqual(resolve_video_model({'model': {'default': 'cx/gpt-6-luna'}}), 'ag/gemini-4-hydrogen-medium')
+        self.assertEqual(resolve_video_model({}), 'ag/gemini-4-hydrogen-medium')
+
     def test_animated_webp_renders_storyboard_in_cache_while_static_stays_webp(self):
         from john.inbound import route_sticker_to_vision
 

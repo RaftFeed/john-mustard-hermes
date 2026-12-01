@@ -17,5 +17,5 @@ Read `PROJECT_CONTEXT.md` for current project context; refresh it at meaningful 
 - **Agenda reminders (`native/plugins/john/agenda.py`):** `⏰ H-1 Jam kegiatan!` for H-1 / exact 1-hour early; `⏰ _Waktunya jadwal kegiatan!_` for day-of / custom early.
 - **Quick lists (`native/plugins/john/quick_lists.py`):** `_1._` numbering, relative dates (`Hari ini`/`Besok`/`H-N`, never `Lusa`), `🔴`/`🟡`/`🟢`/`⚪` (`⚪` for no deadline), `[TERLEWAT]`, never show tags or assignees.
 - **Frozen files (`native/plugins/john/frozen.py`):** `PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, `quick_lists.py`.
-- **Models:** chat default `ag/gemini-4-hydrogen-medium`; `auxiliary.vision`/`video`/`approval` stay `cx/gpt-6-luna`.
+- **Models:** chat default and `auxiliary.video` (native MP4 video+audio) use `ag/gemini-4-hydrogen-medium`; `auxiliary.vision` and `auxiliary.approval` stay `cx/gpt-6-luna` (with automatic storyboard fallback in `attachments.py` if `ag/` is unavailable).
 - **Persona:** no em dash (`—`) or en dash (`–`) in WhatsApp replies; family groups and Mami/Papi DM stay polite `aku/kamu` (no `gw/lu`, no brainrot); Rafid/Karimah/Razita DM and named friend groups use natural satirical Gen Z WA tone.

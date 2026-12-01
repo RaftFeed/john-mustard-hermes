@@ -1,5 +1,11 @@
 # John Mustard Hermes — konteks proyek
 
+## Pemulihan Audio Video Native via `ag/gemini-4-hydrogen-medium` — 2026-12-01 WIB
+
+- **Akar masalah John tidak bisa mendengar audio/backsound video:** `auxiliary.video.model` masih tertahan di `cx/gpt-6-luna` (tidak menerima MP4 mentah), sehingga `attachments.py` jatuh ke jalur storyboard JPEG tanpa audio (dan Whisper hanya mentranskrip ucapan, bukan musik/backsound).
+- **Probe live VPS:** mengirim `vid_ff729d8e44bd.mp4` langsung ke `ag/gemini-4-hydrogen-medium` via 9Router berhasil (HTTP 200) mengidentifikasi genre musik, instrumen, vokal, dan lirik secara akurat.
+- **Perbaikan (`native/scripts/media_models.py`, `native/plugins/john/attachments.py`, `native/tests/test_media_models.py`, `AGENTS.md`, `FEATURES.md`):** menyetel `auxiliary.video.model` ke `ag/gemini-4-hydrogen-medium` (tetap menjaga `auxiliary.vision` & `auxiliary.approval` di `cx/gpt-6-luna` serta mempertahankan fallback storyboard JPEG otomatis jika `ag/` gangguan), memperbarui prompt analisis video agar eksplisit mencakup audio/backsound/musik.
+
 ## Perbaikan Bridge WA 405 (Offline) & Retry Unduh Stiker/Media — 2026-12-01 WIB
 
 - **Akar masalah offline sejak 07:21 WIB:** `bridge.log` menunjukkan loop `Connection closed (reason: 405)` karena `bridge.js` memakai `fetchLatestBaileysVersion()` (`2.3000.1043857760`, sudah ditolak WhatsApp) alih-alih versi live `fetchLatestWaWebVersion()` (`2.3000.1056616254`).

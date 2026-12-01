@@ -246,7 +246,7 @@ async def analyze_video(path, question):
     from tools import vision_tools as vision
 
     model = vision._configured_aux_model(('video', 'vision'), ('AUXILIARY_VIDEO_MODEL', 'AUXILIARY_VISION_MODEL'))
-    route = vision._cfg_auxiliary('vision', default={}) or {}
+    route = vision._cfg_auxiliary('video', default={}) or vision._cfg_auxiliary('vision', default={}) or {}
     base = str(route.get('base_url') or '').rstrip('/')
     mime = vision._detect_video_mime_type(Path(path))
 
@@ -274,8 +274,8 @@ async def analyze_video(path, question):
                 raise ValueError('Model video tidak mengembalikan hasil analisis.')
             return analysis, None
 
-        prompt = ('Jelaskan isi video yang benar-benar terlihat atau terdengar, termasuk gerak, suara, '
-                  'dan teks bila relevan. Jawab pertanyaan pengguna berdasarkan video.\n\n' + question)
+        prompt = ('Jelaskan isi video yang benar-benar terlihat dan terdengar, termasuk gerak, audio/backsound/musik, '
+                  'suara/vokal, dan teks bila relevan. Jawab pertanyaan pengguna berdasarkan video.\n\n' + question)
         try:
             native_result = await vision._run_analysis('video', str(path), prompt, model, stage)
             parsed = json.loads(native_result) if isinstance(native_result, str) else native_result
