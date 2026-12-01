@@ -1,5 +1,12 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Bridge WA 405 (Offline) & Retry Unduh Stiker/Media — 2026-12-01 WIB
+
+- **Akar masalah offline sejak 07:21 WIB:** `bridge.log` menunjukkan loop `Connection closed (reason: 405)` karena `bridge.js` memakai `fetchLatestBaileysVersion()` (`2.3000.1043857760`, sudah ditolak WhatsApp) alih-alih versi live `fetchLatestWaWebVersion()` (`2.3000.1056616254`).
+- **Akar masalah stiker gagal (`[sticker could not be downloaded]`):** `bridge.log` mencatat `[bridge] failed to download inbound sticker: fetch failed` pada `downloadMediaMessage` sekali jalan tanpa retry.
+- **Perbaikan (`native/scripts/bridge_resilience.py`, `native/scripts/deploy_host.py`, `native/tests/test_bridge_resilience.py`):** menambah helper deploy idempoten (dengan rollback byte-persis) yang memprioritaskan `fetchLatestWaWebVersion()` (fallback `fetchLatestBaileysVersion()`) dan membungkus `downloadMediaMessage` dengan 3 percobaan (backoff 400ms/1000ms).
+- **Verifikasi:** patch diterapkan langsung di VPS + restart `john-native` -> `/health` kembali `status: connected`; `py_compile`, `test_bridge_resilience.py` (2/2 OK termasuk `node --check`), dan `npm test` exit 0 (317 pass, 1 skipped, runner + 11 bridge).
+
 ## Pemulihan Format Pengingat Deadline & Guardrail Anti-Regresi — 2026-12-01 WIB
 
 - **Format pengingat deadline tugas (`native/plugins/john/jobs.py`, `native/tests/test_jobs.py`, `FEATURES.md`):** memulihkan `emit_record` dari regresi commit `bf179b0` kembali ke format terkunci `dbf69fb`/`c4beee6` (`_[H-1 DEADLINE]_` / `_[⚠️DEADLINE⚠️]_`, `*<judul>*`, `🔴 *TERLEWAT*` saat jatuh tempo, `Senin, DD-MM-YYYY • HH.MM WIB`, tanpa header legacy `⏰ [Pengingat Deadline Tugas]`, tanpa `#tugas`, tanpa `#done <id>`). `jobs.py` dan `agenda.py` tetap di `FROZEN_PATTERNS`.

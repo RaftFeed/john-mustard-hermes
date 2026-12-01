@@ -1,5 +1,10 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Ketahanan Bridge WhatsApp (Versi WA Web Live & Retry Media/Stiker) - 2026-12-01
+
+- **Resolver versi WA Web live (`native/scripts/bridge_resilience.py`, `deploy_host.py`):** saat deploy native, `bridge_resilience.apply` (idempoten dengan rollback byte-persis) memperbarui `hermes-source/scripts/whatsapp-bridge/bridge.js` agar memprioritaskan `fetchLatestWaWebVersion()` (fallback ke `fetchLatestBaileysVersion()`), mencegah loop `Connection closed (reason: 405)` saat versi default Baileys kedaluwarsa.
+- **Retry unduh media/stiker masuk:** `downloadMediaMessage` dibungkus 3 percobaan dengan jeda 400ms/1000ms untuk menekan gagal unduh transien `fetch failed` (`[sticker could not be downloaded]`).
+
 ## Model Default `ag/gemini-4-hydrogen-medium` & Inspeksi Commit Rilis - 2026-11-30
 
 - **Model chat utama (`native/scripts/default_model.py`, `deploy_host.py`):** saat deploy native ke profil `default` dan `owner`, `apply_default_model` (dengan rollback byte-persis `config.yaml`) menyetel `model.provider='custom'`, `model.default='ag/gemini-4-hydrogen-medium'`, `model.api_mode='chat_completions'`, sambil mempertahankan `model.base_url`. `auxiliary.vision`/`video` (`media_models.py`) dan `auxiliary.approval` (`owner_approvals.py`) tetap di `cx/gpt-6-luna` agar panggilan `max_tokens` rendah tidak habis terpakai token penalaran.

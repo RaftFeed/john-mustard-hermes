@@ -263,6 +263,8 @@ def activate_release(repo, sha, root):
         # Settings are owner-only and share exact-byte rollback with SOUL/scripts.
         from owner_approvals import apply as apply_owner_approvals
         apply_owner_approvals(root / 'home/profiles/owner', root / 'hermes-source', soul_backups)
+        from bridge_resilience import apply as apply_bridge_resilience
+        apply_bridge_resilience(root / 'hermes-source', soul_backups)
         for label, home in [('default', root / 'home'), ('owner', root / 'home/profiles/owner')]:
             from natural_reminders import apply as apply_natural_reminders
             apply_natural_reminders(home, root / 'hermes-source', soul_backups)
