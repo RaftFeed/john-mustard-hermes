@@ -260,12 +260,13 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
     if data.get('fromMe'):
         return False
     sender_id = str(data.get('senderId') or data.get('from') or '').strip()
-    from .mentions import remember_chat_participants
+    from .mentions import remember_chat_member_name, remember_chat_participants
     remember_chat_participants(chat_id, [
         sender_id,
         data.get('quotedParticipant'),
         *(data.get('mentionedIds') or ()),
     ])
+    remember_chat_member_name(chat_id, sender_id, data.get('senderName'))
     bot_ids = {normalize(item) for item in (data.get('botIds') or []) if isinstance(item, str) and item}
     if sender_id and normalize(sender_id) in bot_ids:
         return False
@@ -311,8 +312,19 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
         'quote_author': quote_author,
         'quote_snippet': quote_snippet,
     }
+    _persist_observed_entry(
+        chat_id, entry,
+        chat_name=str(data.get('chatName') or ''),
+        database=database, now=now,
+    )
+    return True
+
+
+def _persist_observed_entry(chat_id, entry, *, chat_name='', database='', now=None):
     _write_entries(chat_id, entry, database=database, now=now)
     if database:
+        body = entry.get('body') or ''
+        media_type = entry.get('media_type') or ''
         log_body = body or (f'[{media_type}]' if media_type else '')
         if log_body:
             try:
@@ -320,17 +332,64 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
                 try:
                     store.append_chat_log(
                         chat_id,
-                        chat_name=str(data.get('chatName') or ''),
+                        chat_name=chat_name,
                         chat_type='group',
                         ts=entry['ts'],
-                        sender=sender_label,
+                        sender=entry.get('sender') or 'Anggota',
                         body=log_body,
-                        message_id=entry['message_id'],
+                        message_id=entry.get('message_id') or '',
                     )
                 finally:
                     store.close()
             except (OSError, ValueError, sqlite3.Error):
                 pass
+
+
+def observe_skipped_group_event(event, *, read_config=None, now=None):
+    """Record a group message rejected by Stage 2 classifier into passive buffer + daily log."""
+    source = getattr(event, 'source', None)
+    if not source or getattr(source.platform, 'value', '') != 'whatsapp' or source.chat_type != 'group':
+        return False
+    chat_id = str(getattr(source, 'chat_id', '') or '').strip()
+    if not chat_id:
+        return False
+    raw = event.raw_message if isinstance(event.raw_message, dict) else {}
+    if raw.get('fromMe'):
+        return False
+    reader = read_config or _default_read_config()
+    sender_id = str(getattr(source, 'user_id', '') or raw.get('senderId') or raw.get('from') or '').strip()
+    from .mentions import remember_chat_member_name, remember_chat_participants
+    remember_chat_participants(chat_id, [
+        sender_id,
+        getattr(event, 'reply_to_author_id', None),
+        raw.get('quotedParticipant'),
+        *(raw.get('mentionedIds') or ()),
+    ])
+    remember_chat_member_name(chat_id, sender_id, getattr(source, 'user_name', None) or raw.get('senderName'))
+    body = _clean_text(raw.get('body') or getattr(event, 'text', '') or '', limit=500)
+    if not body:
+        return False
+    database = reader('JOHN_DB_PATH', '') or ''
+    session = reader('JOHN_WHATSAPP_SESSION', '') or ''
+    sender_label = _resolve_contact_name(sender_id, database=database, session=session)
+    if not sender_label:
+        sender_label = _clean_display_name(getattr(source, 'user_name', None) or raw.get('senderName')) or 'Anggota'
+    quoted_who = str(getattr(event, 'reply_to_author_id', None) or raw.get('quotedParticipant') or '').strip()
+    quote_author = _resolve_contact_name(quoted_who, database=database, session=session) if quoted_who else ''
+    quote_snippet = _clean_text(raw.get('quotedText') or '', limit=160) if raw.get('hasQuotedMessage') else ''
+    entry = {
+        'message_id': str(getattr(event, 'message_id', '') or raw.get('messageId') or ''),
+        'ts': _resolve_epoch(raw.get('timestamp'), now=now),
+        'sender': sender_label,
+        'body': body,
+        'media_type': '',
+        'image_path': '',
+        'video_path': '',
+        'quote_author': quote_author,
+        'quote_snippet': quote_snippet,
+    }
+    chat_name = str(getattr(source, 'chat_name', '') or raw.get('chatName') or '').strip()
+    _persist_observed_entry(chat_id, entry, chat_name=chat_name, database=database, now=now)
     return True
 
 

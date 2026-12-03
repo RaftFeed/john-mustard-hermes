@@ -58,6 +58,63 @@ class BridgeResilienceTests(unittest.TestCase):
             self.assertFalse(br.apply(Path(tmp), backups))
             self.assertEqual(backups, [])
 
+    def test_patches_send_mentions_alignment_idempotently_and_executes_in_node(self):
+        send_sample = (
+            SAMPLE_BRIDGE
+            + "\nconst app = { post() {} };\n"
+            + "const connectionState = 'connected';\n"
+            + "let sock = null;\n"
+            + "const messageStore = { remember() {} };\n"
+            + "function splitLongMessage(m) { return [m]; }\n"
+            + "function formatOutgoingMessage(m) { return m; }\n"
+            + "function buildTextSendPayload(text, opts) { return { content: { text, mentions: opts.mentions }, options: {} }; }\n"
+            + "function sendWithTimeout() {}\n"
+            + "function trackSentMessageId() {}\n"
+            + "function sleep() {}\n"
+            + br._OLD_SEND_BLOCK
+            + "\n      const sent = await sendWithTimeout(chatId, payload, options);\n"
+            + "    }\n    res.json({ success: true });\n  } catch (err) { res.status(500).json({ error: err.message }); }\n});\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            bridge = source / 'scripts/whatsapp-bridge/bridge.js'
+            bridge.parent.mkdir(parents=True)
+            bridge.write_bytes(send_sample.encode('utf-8'))
+            backups = []
+            self.assertTrue(br.apply(source, backups))
+            patched = bridge.read_text(encoding='utf-8')
+            self.assertIn('alignGroupMentions', patched)
+            self.assertIn('const aligned = await alignGroupMentions', patched)
+            self.assertFalse(br.apply(source, backups))
+
+            node = shutil.which('node')
+            if node:
+                check = subprocess.run([node, '--check', str(bridge)], capture_output=True, text=True)
+                self.assertEqual(check.returncode, 0, check.stderr)
+
+                # Extract injected helpers and exercise alignGroupMentions against mock sock.groupMetadata
+                start = patched.index('const groupParticipantsCache')
+                end = patched.index("app.post('/send'")
+                helper_js = patched[start:end]
+                harness = (
+                    "const assert = require('node:assert');\n"
+                    "const sock = { async groupMetadata() { return { participants: [\n"
+                    "  { id: '262783346155697@lid', phoneNumber: '6281111111111@s.whatsapp.net' },\n"
+                    "  { id: '6282222222222@s.whatsapp.net', lid: '999888777666555@lid' },\n"
+                    "] }; } };\n"
+                    + helper_js
+                    + "\n(async () => {\n"
+                    "  const r1 = await alignGroupMentions('12345@g.us', '@6281111111111 batu', ['6281111111111@s.whatsapp.net']);\n"
+                    "  assert.strictEqual(r1.text, '@262783346155697 batu');\n"
+                    "  assert.deepStrictEqual(r1.mentions, ['262783346155697@lid']);\n"
+                    "  const r2 = await alignGroupMentions('12345@g.us', '@999888777666555 cek', []);\n"
+                    "  assert.strictEqual(r2.text, '@6282222222222 cek');\n"
+                    "  assert.deepStrictEqual(r2.mentions, ['6282222222222@s.whatsapp.net']);\n"
+                    "})().catch((e) => { console.error(e); process.exit(1); });\n"
+                )
+                run = subprocess.run([node, '--input-type=commonjs', '-e', harness], capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

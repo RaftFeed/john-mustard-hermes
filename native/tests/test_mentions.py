@@ -20,6 +20,7 @@ from john.mentions import (
     consume_direct_tag_suppression,
     install_outbound_mentions,
     record_direct_tag_send,
+    remember_chat_member_name,
     remember_chat_participants,
     resolve_outbound_mentions,
 )
@@ -403,6 +404,28 @@ class MentionResolutionTests(unittest.TestCase):
         self.assertEqual(posted[0][0], 'send')
         self.assertEqual(posted[0][1]['message'], '@58995838566582 tolong lihat ini')
         self.assertEqual(posted[0][1]['mentions'], ['58995838566582@lid'])
+
+    def test_unknown_15_digit_lid_in_group_resolves_as_lid_and_cached_member_name_resolves(self):
+        # Even without cached participants, a 15-digit non-62/0 ID in a group is a LID, not @s.whatsapp.net.
+        text_raw, mentions_raw = resolve_outbound_mentions(
+            '@262783346155697 batu banget emang',
+            chat_id=self.group_id,
+            database=str(self.db_path),
+            session_dir=str(self.session_dir),
+        )
+        self.assertEqual(text_raw, '@262783346155697 batu banget emang')
+        self.assertEqual(mentions_raw, ['262783346155697@lid'])
+
+        # Observed group member display names (@Ponal Jawa / @Ponal) also resolve cleanly.
+        remember_chat_member_name(self.group_id, '262783346155697@lid', 'Ponal Jawa')
+        text_named, mentions_named = resolve_outbound_mentions(
+            'Satirin @Ponal dulu, @Ponal Jawa!',
+            chat_id=self.group_id,
+            database=str(self.db_path),
+            session_dir=str(self.session_dir),
+        )
+        self.assertEqual(text_named, 'Satirin @262783346155697 dulu, @262783346155697!')
+        self.assertEqual(mentions_named, ['262783346155697@lid'])
 
 
 if __name__ == '__main__':

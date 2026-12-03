@@ -7,9 +7,7 @@ import subprocess
 import sys
 
 DEFAULT_MENTION_PATTERNS = [
-    r'(?i)^\s*(?:(?:eh|oi|oy|hey|hei|hai|halo|woi|woy|bang|mas|bro|tolong|coba)[,\s]+)+(?:jhon|john|jon)(?:\s+mustard)?\b',
-    r'(?i)^\s*(?:jhon|john|jon)(?:\s+mustard)?(?:\s*[,:?!]|\s*$)',
-    r'(?i)(?:^|[\s,])(?:jhon|john|jon)(?:\s+mustard)?[?!.\s]*$',
+    r'(?i)\b(?:j[o0]h?n|jh[o0]n|j[o0]gn|j[o0]hm|mustard)\b',
 ]
 
 

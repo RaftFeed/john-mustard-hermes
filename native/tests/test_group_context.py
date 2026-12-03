@@ -16,6 +16,7 @@ from john.group_context import (
     clear_memory,
     install_group_observer,
     latest_observed_group_video,
+    observe_skipped_group_event,
     observe_unmentioned_message,
     observed_group_prompt,
 )
@@ -289,6 +290,56 @@ class GroupContextTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertIn('biru kocak stangnya', event.channel_prompt)
         self.assertIn('[KONTEKS JOHN UNTUK PENGIRIM PESAN SAAT INI]', event.channel_prompt)
+
+    def test_stage2_skipped_group_event_still_persists_to_passive_buffer_and_daily_log(self):
+        import importlib.util
+        from datetime import datetime, timedelta, timezone
+        from john.store import Store
+
+        source = SimpleNamespace(
+            platform=SimpleNamespace(value='whatsapp'),
+            chat_id='12345@g.us',
+            user_id='90002@lid',
+            chat_type='group',
+            user_name='Mami',
+            chat_name='HS2R',
+        )
+        skipped_event = SimpleNamespace(
+            source=source,
+            text='brrti jon bisa baca chat kita dong',
+            message_id='m-skip-1',
+            channel_prompt='',
+            media_urls=[],
+            media_types=[],
+            message_type=SimpleNamespace(value='text'),
+            raw_message={
+                'botIds': ['90000@lid'],
+                'mentionedIds': [],
+                'body': 'brrti jon bisa baca chat kita dong',
+                'chatName': 'HS2R',
+            },
+        )
+        if importlib.util.find_spec('agent') is None:
+            agent_pkg = SimpleNamespace()
+            secret_mod = SimpleNamespace(get_secret=lambda k, d='': self.config.get(k, d))
+            agent_pkg.secret_scope = secret_mod
+            ctx_mgr = patch.dict(sys.modules, {'agent': agent_pkg, 'agent.secret_scope': secret_mod})
+        else:
+            ctx_mgr = patch('agent.secret_scope.get_secret', side_effect=lambda k, d='': self.config.get(k, d))
+        with ctx_mgr, patch('john.persona.classify_group_addressing', return_value=False):
+            result = pre_gateway_dispatch(skipped_event)
+        self.assertEqual(result, {'action': 'skip'})
+        prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get)
+        self.assertIn('brrti jon bisa baca chat kita dong', prompt)
+
+        today_wib = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+        store = Store(self.db_path)
+        try:
+            logs = store.read_chat_logs_for_date(today_wib)
+        finally:
+            store.close()
+        self.assertIn('12345@g.us', logs)
+        self.assertTrue(any('brrti jon bisa baca chat kita dong' in m['body'] for m in logs['12345@g.us']['messages']))
 
     @unittest.skipUnless(os.environ.get('HERMES_SOURCE'), 'Requires pinned HERMES_SOURCE')
     def test_adapter_hook_observes_unmentioned_without_dispatching(self):

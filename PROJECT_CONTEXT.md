@@ -1,5 +1,14 @@
 # John Mustard Hermes — konteks proyek
 
+## Gate Hibrida 2-Tahap Panggilan Grup & Perbaikan Mention Grup WA — 2026-12-03 WIB
+
+- **Gate hibrida 2-tahap (`native/plugins/john/persona.py`, `inbound.py`, `group_context.py`, `native/scripts/mention_patterns.py`):**
+  - `whatsapp.mention_patterns` memakai pra-filter longgar `CANDIDATE_CALL_PATTERN` (`john`/`jon`/`jhon`/`jogn`/`johm`/`mustard`), sementara `classify_group_addressing()` di `pre_gateway_dispatch` membagi 3 jalur: `@mention`/reply & vokatif langsung (`"Oi John"`, `"Oi oi john"`, `"john?"`) = 0 LLM; non-kandidat = 0 LLM; kandidat ambigu (`"Ngetes doang jogn"`, `"brrti jon bisa baca chat kita dong"`) = triase `YES`/`NO` loopback cepat (`cx/gpt-6-luna`, timeout 5s, fail-closed `NO`). Pesan yang ditolak Tahap 2 tetap masuk ke buffer pasif dan `chat_daily_log` via `observe_skipped_group_event`.
+- **Perbaikan tag anggota grup (`native/plugins/john/mentions.py`, `persona.py`, `inbound.py`, `group_context.py`, `native/scripts/bridge_resilience.py`):**
+  - Akar masalah `@262783346155697` tampil putih tanpa biru/notifikasi: LID 15 digit yang belum ada di cache partisipan/mapping terjebak cabang fallback `9 <= len(phone) <= 15` menjadi `262783346155697@s.whatsapp.net`, dan anggota grup di luar `contacts` belum punya nama di `mentioned_people`.
+  - Perbaikan: cache nama tampilan anggota grup (`remember_chat_member_name` / `lookup_chat_member_name` / `chat_member_name_aliases`), deteksi LID mentah 14–20 digit non-`62`/`0` ke `@lid`, serta patch idempoten `alignGroupMentions` pada `bridge.js POST /send` untuk menyelaraskan `@<id>` dan `mentions` terhadap `sock.groupMetadata(chatId)` (`p.id`, `p.lid`, `p.phoneNumber`).
+- **Verifikasi lokal:** `py_compile` lulus, 83 unit test Python (`test_persona_context`, `test_mention_patterns`, `test_mentions`, `test_group_context`, `test_bridge_resilience` termasuk `node --check` + uji `alignGroupMentions` di Node, `test_frozen_files`, `test_reflection`, `test_knowledge`, `test_hour_context`) lulus (77 pass, 6 skipped butuh `HERMES_SOURCE`), dan `npm test` exit 0.
+
 ## Pemicu Panggilan Nama Grup, Reset Konteks 00:00 WIB & Ringkasan Harian Per Chat — 2026-12-03 WIB
 
 - **Pemicu vokatif di grup (`native/plugins/john/persona.py`, `native/scripts/mention_patterns.py`, `deploy_host.py`, `provision_host.py`, `native/tests/test_persona_context.py`, `test_mention_patterns.py`):** menambah `VOCATIVE_MENTION_PATTERNS` + `is_vocative_call` pada `addressed_group()` dan sinkron ke `whatsapp.mention_patterns` saat deploy/provision (dengan rollback byte-persis `config.yaml`). Panggilan langsung (`"oi john ..."`, `"john, ..."`, `"john?"`, `"..., john"`, `"John"`) kini memicu balasan, sedangkan sebutan orang ketiga (`"John lucu ya"`, `"tadi si john error"`) tetap hanya masuk pengamatan pasif.

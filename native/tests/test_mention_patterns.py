@@ -9,19 +9,18 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
-from john.persona import VOCATIVE_MENTION_PATTERNS
+from john.persona import CANDIDATE_CALL_PATTERN
 from mention_patterns import DEFAULT_MENTION_PATTERNS, apply
 
 
 class MentionPatternTests(unittest.TestCase):
     def test_script_and_plugin_patterns_stay_in_sync(self):
-        self.assertEqual(tuple(DEFAULT_MENTION_PATTERNS), VOCATIVE_MENTION_PATTERNS)
+        self.assertEqual(DEFAULT_MENTION_PATTERNS, [CANDIDATE_CALL_PATTERN])
         compiled = [re.compile(p) for p in DEFAULT_MENTION_PATTERNS]
-        for text in ('oi john cek ini', 'Oi oi john', 'oi jon cek ini', 'John, tolong', 'john?',
-                     'John', 'jon', 'jhon', 'Ngetes doang john', 'cek dong jhon?', 'cek dong, jon!'):
+        for text in ('oi john cek ini', 'Oi oi john', 'Ngetes doang jogn', 'brrti jon bisa baca',
+                     'John, tolong', 'jhon', 'mustard'):
             self.assertTrue(any(p.search(text) for p in compiled), msg=text)
-        for text in ('John lucu ya', 'tadi john error', 'kata jon gitu deh', 'si jhon lagi sibuk',
-                     'johnathan', 'jonathan', '🤣🤣🤣'):
+        for text in ('wkwk', 'cek dulu guys', 'johnathan', '🤣🤣🤣'):
             self.assertFalse(any(p.search(text) for p in compiled), msg=text)
 
     @unittest.skipUnless(os.environ.get('HERMES_SOURCE'), 'Requires pinned HERMES_SOURCE')

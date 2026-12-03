@@ -275,9 +275,14 @@ def remember_instruction(event, store):
 def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
     from .attachments import record_video
-    from .mentions import remember_chat_participants
-    from .persona import addressed_group, speaker_prompt, verified_sender_name
-    if not addressed_group(event):
+    from .mentions import remember_chat_member_name, remember_chat_participants
+    from .persona import classify_group_addressing, speaker_prompt, verified_sender_name
+    if not classify_group_addressing(event, read_config=get_secret):
+        try:
+            from .group_context import observe_skipped_group_event
+            observe_skipped_group_event(event, read_config=get_secret)
+        except Exception:
+            pass
         return {'action': 'skip'}
     source = getattr(event, 'source', None)
     if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_id:
@@ -288,6 +293,11 @@ def pre_gateway_dispatch(event, **kwargs):
             raw.get('quotedParticipant'),
             *(raw.get('mentionedIds') or ()),
         ])
+        remember_chat_member_name(
+            source.chat_id,
+            source.user_id,
+            getattr(source, 'user_name', None) or raw.get('senderName'),
+        )
     route_sticker_to_vision(event, read_config=get_secret)
     from .message_evidence import capture_message
     capture_message(event)

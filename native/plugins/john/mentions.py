@@ -13,6 +13,7 @@ import time
 _LOCK = threading.RLock()
 _CHAT_PARTICIPANTS = {}  # chat_id -> {'jids': tuple[str, ...], 'authoritative': bool, 'at': float}
 _SEEN_PARTICIPANTS = {}  # chat_id -> list[str]
+_SEEN_MEMBER_NAMES = {}  # chat_id -> dict[jid, display_name]
 _RECENT_DIRECT_TAG_SENDS = {}  # chat_id -> float timestamp
 _CACHE_TTL_SECONDS = 60.0
 _DIRECT_TAG_SUPPRESS_TTL = 20.0
@@ -217,6 +218,76 @@ def remember_chat_participants(chat_id, jids):
             _SEEN_PARTICIPANTS.pop(next(iter(_SEEN_PARTICIPANTS)))
 
 
+def remember_chat_member_name(chat_id, jid, display_name):
+    """Cache an observed WhatsApp display name for a participant JID in this chat."""
+    chat_key = normalize_jid(chat_id)
+    member_jid = normalize_jid(jid)
+    if not chat_key or not _JID_MENTION_RE.match(member_jid):
+        return
+    clean = re.sub(r'[\r\n\t\[\]]+', ' ', str(display_name or '')).replace('@', '').strip()
+    clean = re.sub(r'\s+', ' ', clean)[:80]
+    if len(clean) < 2 or not any(ch.isalpha() for ch in clean):
+        return
+    with _LOCK:
+        bucket = _SEEN_MEMBER_NAMES.pop(chat_key, {})
+        bucket.pop(member_jid, None)
+        bucket[member_jid] = clean
+        while len(bucket) > _MAX_SEEN_PER_CHAT:
+            bucket.pop(next(iter(bucket)))
+        _SEEN_MEMBER_NAMES[chat_key] = bucket
+        while len(_SEEN_MEMBER_NAMES) > _MAX_CACHED_CHATS:
+            _SEEN_MEMBER_NAMES.pop(next(iter(_SEEN_MEMBER_NAMES)))
+
+
+def lookup_chat_member_name(chat_id, jid):
+    """Return the cached display name for a participant JID in this chat, or ''."""
+    chat_key = normalize_jid(chat_id)
+    member_jid = normalize_jid(jid)
+    if not chat_key or not member_jid:
+        return ''
+    with _LOCK:
+        bucket = _SEEN_MEMBER_NAMES.get(chat_key) or {}
+        if member_jid in bucket:
+            return bucket[member_jid]
+        bare = member_jid.split('@', 1)[0]
+        matches = [name for key_jid, name in bucket.items() if key_jid.split('@', 1)[0] == bare]
+        return matches[0] if len(matches) == 1 else ''
+
+
+def chat_member_name_aliases(chat_id, *, exclude_aliases=()):
+    """Return unique [(alias, jid), ...] for cached group member display names."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return []
+    excluded = {str(a).casefold() for a in (exclude_aliases or ()) if a}
+    with _LOCK:
+        items = list((_SEEN_MEMBER_NAMES.get(chat_key) or {}).items())
+    full_counts = {}
+    first_counts = {}
+    parsed = []
+    for jid, name in items:
+        clean = ' '.join(str(name or '').split()).strip()
+        if not clean:
+            continue
+        full_cf = clean.casefold()
+        full_counts[full_cf] = full_counts.get(full_cf, 0) + 1
+        words = clean.split()
+        first = words[0] if len(words) > 1 and len(words[0]) >= 3 and words[0].isalpha() and words[0].casefold() not in _DOMAIN_WORDS else ''
+        if first:
+            first_cf = first.casefold()
+            first_counts[first_cf] = first_counts.get(first_cf, 0) + 1
+        parsed.append((clean, first, jid))
+
+    pairs = []
+    for full_name, first, jid in parsed:
+        if full_name.casefold() not in excluded and full_counts.get(full_name.casefold()) == 1:
+            pairs.append((full_name, jid))
+        if first and first.casefold() not in excluded and first_counts.get(first.casefold()) == 1:
+            pairs.append((first, jid))
+    pairs.sort(key=lambda item: (-len(item[0]), item[0].casefold()))
+    return pairs
+
+
 def cache_group_participants(chat_id, participants, *, authoritative=True, now=None):
     chat_key = normalize_jid(chat_id)
     if not chat_key:
@@ -348,6 +419,42 @@ def resolve_outbound_mentions(
     is_group = str(chat_id).endswith('@g.us')
     group_has_lids = any(p.endswith('@lid') for p in all_participants)
 
+    if is_group or all_participants:
+        member_aliases = chat_member_name_aliases(
+            chat_id,
+            exclude_aliases={alias for alias, _ in alias_pairs},
+        )
+        if member_aliases:
+            member_map = {alias.casefold(): jid for alias, jid in member_aliases}
+            member_pattern = re.compile(
+                r'(?<![A-Za-z0-9._%+/-])@(' + '|'.join(re.escape(a) for a, _ in member_aliases) +
+                r')(?=$|[\s,.;:!?)\]}"\'~*_])',
+                re.IGNORECASE,
+            )
+
+            def _replace_member_name(match):
+                target_jid = member_map.get(match.group(1).casefold(), '')
+                if not target_jid:
+                    return match.group(0)
+                if target_jid.endswith('@s.whatsapp.net'):
+                    phone = target_jid.split('@', 1)[0]
+                    lid = lid_for_phone(phone, session_dir=session_dir, database=database)
+                    jid, token = _pick_target(
+                        phone, lid, chat_id=chat_id,
+                        participants=all_participants, authoritative=authoritative,
+                    )
+                else:
+                    if all_participants and authoritative and target_jid not in all_participants:
+                        return match.group(0)
+                    jid = target_jid
+                    token = target_jid.split('@', 1)[0]
+                if not jid or not token:
+                    return match.group(0)
+                _add_mention(jid)
+                return f'@{token}'
+
+            working = member_pattern.sub(_replace_member_name, working)
+
     def _replace_numeric(match):
         digits = match.group(1)
         lid_jid = f'{digits}@lid'
@@ -365,9 +472,17 @@ def resolve_outbound_mentions(
             ):
                 _add_mention(f'{lid}@lid')
                 return f'@{lid}'
-            if f'{phone}@s.whatsapp.net' in all_participants or (
-                not authoritative and (phone in contact_phones or 9 <= len(phone) <= 15)
+            if f'{phone}@s.whatsapp.net' in all_participants:
+                _add_mention(f'{phone}@s.whatsapp.net')
+                return f'@{phone}'
+            # Unmapped 14-20 digit IDs that don't look like local 62/0 phone numbers are WhatsApp LIDs.
+            if not authoritative and (
+                (14 <= len(digits) <= 20 and not digits.startswith(('62', '0')) and phone not in contact_phones)
+                or (group_has_lids and phone not in contact_phones and not digits.startswith(('62', '0')))
             ):
+                _add_mention(lid_jid)
+                return f'@{digits}'
+            if not authoritative and (phone in contact_phones or 9 <= len(phone) <= 15):
                 _add_mention(f'{phone}@s.whatsapp.net')
                 return f'@{phone}'
         else:
@@ -538,4 +653,5 @@ def clear_memory():
     with _LOCK:
         _CHAT_PARTICIPANTS.clear()
         _SEEN_PARTICIPANTS.clear()
+        _SEEN_MEMBER_NAMES.clear()
         _RECENT_DIRECT_TAG_SENDS.clear()

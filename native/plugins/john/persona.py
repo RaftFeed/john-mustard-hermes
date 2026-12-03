@@ -17,9 +17,19 @@ _FAMILY_GROUP_KEYWORDS = (
 VOCATIVE_MENTION_PATTERNS = (
     r'(?i)^\s*(?:(?:eh|oi|oy|hey|hei|hai|halo|woi|woy|bang|mas|bro|tolong|coba)[,\s]+)+(?:jhon|john|jon)(?:\s+mustard)?\b',
     r'(?i)^\s*(?:jhon|john|jon)(?:\s+mustard)?(?:\s*[,:?!]|\s*$)',
-    r'(?i)(?:^|[\s,])(?:jhon|john|jon)(?:\s+mustard)?[?!.\s]*$',
+    r'(?i),\s*(?:jhon|john|jon)(?:\s+mustard)?[?!.\s]*$',
 )
 _VOCATIVE_MENTION_RES = tuple(re.compile(pattern) for pattern in VOCATIVE_MENTION_PATTERNS)
+
+CANDIDATE_CALL_PATTERN = r'(?i)\b(?:j[o0]h?n|jh[o0]n|j[o0]gn|j[o0]hm|mustard)\b'
+_CANDIDATE_CALL_RE = re.compile(CANDIDATE_CALL_PATTERN)
+
+_ADDRESS_CLASSIFIER_PROMPT = (
+    'Tentukan apakah pesan terakhir di grup WhatsApp ini ditujukan LANGSUNG ke bot bernama John Mustard '
+    '(memanggil, menyapa, bertanya, menyuruh, atau mengetes John), atau hanya membicarakan John sebagai '
+    'orang ketiga / bicara ke orang lain. Balas HANYA YES atau NO.'
+)
+_CLASSIFIER_TIMEOUT_SECONDS = 5
 
 
 def is_vocative_call(text):
@@ -28,6 +38,14 @@ def is_vocative_call(text):
     if not body or body.startswith(('/', '#')):
         return False
     return any(pattern.search(body) for pattern in _VOCATIVE_MENTION_RES)
+
+
+def has_candidate_call(text):
+    """True when text contains a loose John/typo token worth classifying."""
+    body = str(text or '').strip()
+    if not body or body.startswith(('/', '#')):
+        return False
+    return bool(_CANDIDATE_CALL_RE.search(body))
 
 
 def _is_family_group(chat_name, speaker_name=''):
@@ -74,8 +92,9 @@ def transport_aliases(sender, session):
     return aliases
 
 
-def addressed_group(event):
-    source = event.source
+def direct_group_address(event):
+    """True for non-group chats, or group messages with bot @mention or reply-to-bot."""
+    source = getattr(event, 'source', None)
     if not source or getattr(source.platform, 'value', '') != 'whatsapp' or source.chat_type != 'group':
         return True
     raw = event.raw_message if isinstance(event.raw_message, dict) else {}
@@ -85,11 +104,100 @@ def addressed_group(event):
     bots = {normalize(item) for item in raw_bots if isinstance(item, str) and item}
     mentions = {normalize(item) for item in raw_mentions if isinstance(item, str) and item}
     quoted = normalize(raw.get('quotedParticipant'))
+    return bool(bots and (bots & mentions or quoted in bots))
+
+
+def addressed_group(event):
+    if direct_group_address(event):
+        return True
+    raw = event.raw_message if isinstance(event.raw_message, dict) else {}
+    raw_bots, raw_mentions = raw.get('botIds', []), raw.get('mentionedIds', [])
+    if not isinstance(raw_bots, list) or not isinstance(raw_mentions, list):
+        return False
+    bots = {normalize(item) for item in raw_bots if isinstance(item, str) and item}
     if not bots:
         return False
-    if bots & mentions or quoted in bots:
-        return True
     return is_vocative_call(raw.get('body')) or is_vocative_call(getattr(event, 'text', None))
+
+
+def _call_address_classifier_llm(user_payload, *, api_url, api_key='', model):
+    import urllib.request
+    from .heartbeat import _NoRedirect, _validate_loopback_url
+    target = _validate_loopback_url(api_url)
+    body = {
+        'model': model,
+        'messages': [
+            {'role': 'system', 'content': _ADDRESS_CLASSIFIER_PROMPT},
+            {'role': 'user', 'content': user_payload},
+        ],
+        'max_tokens': 8,
+        'temperature': 0,
+        'reasoning_effort': 'low',
+    }
+    headers = {'Content-Type': 'application/json'}
+    if api_key:
+        headers['Authorization'] = f'Bearer {api_key}'
+    req = urllib.request.Request(target, data=json.dumps(body).encode('utf-8'), headers=headers, method='POST')
+    with urllib.request.build_opener(_NoRedirect()).open(req, timeout=_CLASSIFIER_TIMEOUT_SECONDS) as resp:
+        data = json.loads(resp.read(256 * 1024).decode('utf-8'))
+    choices = data.get('choices') or []
+    if not choices:
+        return ''
+    return str(((choices[0].get('message') or {}).get('content')) or '').strip()
+
+
+def classify_group_addressing(event, *, read_config=None, llm_call=None):
+    """2-stage hybrid gate: @mention/reply/vocative fast-path -> tiny YES/NO classifier."""
+    if direct_group_address(event):
+        return True
+    raw = event.raw_message if isinstance(event.raw_message, dict) else {}
+    raw_bots, raw_mentions = raw.get('botIds', []), raw.get('mentionedIds', [])
+    if not isinstance(raw_bots, list) or not isinstance(raw_mentions, list):
+        return False
+    bots = {normalize(item) for item in raw_bots if isinstance(item, str) and item}
+    if not bots:
+        return False
+    raw_body = str(raw.get('body') or '').strip()
+    evt_text = str(getattr(event, 'text', '') or '').strip()
+    candidate = raw_body if has_candidate_call(raw_body) else evt_text
+    if not has_candidate_call(candidate):
+        return False
+    if is_vocative_call(raw_body) or is_vocative_call(evt_text):
+        return True
+
+    reader = read_config or (lambda _k, d='': d)
+    source = getattr(event, 'source', None)
+    recent_lines = []
+    try:
+        from .group_context import _format_wib_hhmm, _read_entries
+        database = reader('JOHN_DB_PATH', '') or ''
+        chat_id = str(getattr(source, 'chat_id', '') or '').strip()
+        if chat_id:
+            for item in _read_entries(chat_id, database=database)[-4:]:
+                msg = str(item.get('body') or '').strip()
+                if msg:
+                    recent_lines.append(f"{_format_wib_hhmm(item.get('ts', 0))} {item.get('sender') or 'Anggota'}: {msg[:200]}")
+    except Exception:
+        recent_lines = []
+
+    speaker = str(getattr(source, 'user_name', '') or raw.get('senderName') or 'Anggota').strip()[:60] or 'Anggota'
+    payload = json.dumps({
+        'recent_messages': recent_lines,
+        'speaker': speaker,
+        'message': candidate[:400],
+    }, ensure_ascii=False)
+    try:
+        if llm_call is not None:
+            answer = llm_call(payload)
+        else:
+            from .heartbeat import DEFAULT_LLM_MODEL, DEFAULT_LLM_URL
+            api_url = reader('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL) or DEFAULT_LLM_URL
+            api_key = reader('OPENAI_API_KEY', '') or ''
+            model = reader('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL) or DEFAULT_LLM_MODEL
+            answer = _call_address_classifier_llm(payload, api_url=api_url, api_key=api_key, model=model)
+    except Exception:
+        return False
+    return str(answer or '').strip().upper().startswith('YES')
 
 
 def speaker_prompt(event, *, read_config):
@@ -195,6 +303,12 @@ def speaker_prompt(event, *, read_config):
                                                      (m_phone, '+' + m_phone)).fetchall()
                         if len(matches) == 1:
                             m_name = str(matches[0][0] or '')[:100] or None
+                if not m_name:
+                    try:
+                        from .mentions import lookup_chat_member_name
+                        m_name = lookup_chat_member_name(source.chat_id, norm_item) or None
+                    except Exception:
+                        pass
                 mentioned_people.append({'id': bare, 'name': m_name})
         if mentioned_people:
             data['mentioned_people'] = mentioned_people
