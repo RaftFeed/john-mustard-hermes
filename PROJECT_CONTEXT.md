@@ -1,5 +1,14 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Hook Live `WhatsAppAdapter` (`[NO_REPLY]`, Pengamatan Pasif Grup) & Pemicu `"john"` — 2026-12-03 WIB
+
+- **Akar masalah `[NO_REPLY]` bocor & konteks pasif grup kosong:** Hermes memuat plugin platform WhatsApp dengan namespace dinamis `hermes_plugins.whatsapp_platform.adapter` (`_NS_PARENT = "hermes_plugins"`) dan mendaftarkannya ke `gateway.platform_registry.platform_registry`. Karena `mentions.py` (`install_outbound_mentions`) dan `group_context.py` (`install_group_observer`) sebelumnya mengimpor `plugins.platforms.whatsapp.adapter`, kedua patch menempel pada salinan kelas `WhatsAppAdapter` kedua yang tidak dipakai gateway live.
+- **Perbaikan (`native/plugins/john/wa_hooks.py`, `mentions.py`, `group_context.py`, `native/scripts/bridge_resilience.py`, `native/plugins/john/persona.py`, `inbound.py`, `native/scripts/mention_patterns.py`):**
+  - `wa_hooks.py` menyediakan `register_whatsapp_adapter_patch()` yang memindai `sys.modules` (`hermes_plugins.*` maupun `plugins.platforms.whatsapp.adapter`) dan membungkus `platform_registry.get/register/create_adapter` agar `mentions.py` dan `group_context.py` selalu menempel ke `WhatsAppAdapter` live (termasuk `standalone_sender_fn`).
+  - `bridge_resilience.py` menambah guard defense-in-depth di `bridge.js POST /send` (baik fresh maupun upgrade dari patch sebelumnya) untuk menekan pesan literal `[NO_REPLY]`/`NO_REPLY` (`200 { success: true, messageId: 'suppressed', suppressed: true }`).
+  - `persona.py`, `inbound.py`, dan `mention_patterns.py` menyederhanakan pemicu grup menjadi `NAME_MENTION_PATTERN = r'(?i)\bjohn\b'` (`is_name_mention` + `addressed_group`) sebagai alternatif langsung `@mention`/reply tanpa pengklasifikasi LLM atau varian `jon`/`jhon`/`mustard`.
+- **Verifikasi lokal:** `py_compile`, 87 unit test Python (`test_bridge_resilience`, `test_mentions`, `test_persona_context`, `test_group_context`, `test_mention_patterns`, `test_frozen_files`, `test_reflection`, `test_knowledge`, `test_hour_context`) lulus (81 pass, 6 skipped butuh `HERMES_SOURCE`), dan `npm test` exit 0 (317 Node pass, 1 skipped, runner + 11 bridge).
+
 ## Perbaikan Bug Mention Baileys `7.0.0-rc13` & Sinkronisasi Nama Kontak WA — 2026-12-03 WIB
 
 - **Akar masalah tag WhatsApp masih tampil putih (`@94721745653901`, `@262783346155697`):** inspeksi langsung `WhiskeySockets/Baileys` pada pin upstream `4e724cc` (`@whiskeysockets/baileys@7.0.0-rc13`) membuktikan `generateWAMessageContent` memeriksa `if (key && 'contextInfo' in key)` tanpa cabang `else` (baru diperbaiki di Baileys commit `802d5f6`). Karena `extContent = { text }` tidak punya properti `contextInfo`, `payload.mentions` diabaikan total oleh Baileys!

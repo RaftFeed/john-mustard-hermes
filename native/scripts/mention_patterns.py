@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 DEFAULT_MENTION_PATTERNS = [
-    r'(?i)\b(?:j[o0]h?n|jh[o0]n|j[o0]gn|j[o0]hm|mustard)\b',
+    r'(?i)\bjohn\b',
 ]
 
 

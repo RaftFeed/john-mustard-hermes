@@ -442,6 +442,73 @@ class MentionResolutionTests(unittest.TestCase):
         self.assertEqual(text, 'Tanya @94721745653901 dulu!')
         self.assertEqual(mentions, ['94721745653901@lid'])
 
+    def test_install_outbound_mentions_patches_hermes_plugins_and_registry(self):
+        import asyncio
+        from john.wa_hooks import clear_hooks
+
+        posted = []
+
+        class HermesWhatsAppAdapter:
+            def __init__(self):
+                self._profile_home = None
+                self._session_path = None
+                self._running = False
+                self._http_session = None
+
+            async def _post_bridge_message(self, path, payload, *, timeout):
+                posted.append((path, payload))
+                return SimpleNamespace(success=True, message_id='hermes-1')
+
+        class RegistryRegistry:
+            def __init__(self, entry):
+                self.entries = {'whatsapp': entry}
+
+            def get(self, name):
+                return self.entries.get(name)
+
+            def register(self, entry, **_kwargs):
+                self.entries[entry.name] = entry
+
+            def create_adapter(self, name, _config):
+                entry = self.entries.get(name)
+                return entry.adapter_factory() if entry else None
+
+        fake_mod = SimpleNamespace(WhatsAppAdapter=HermesWhatsAppAdapter, _standalone_send=None)
+        registry = RegistryRegistry(SimpleNamespace(name='whatsapp', adapter_factory=HermesWhatsAppAdapter))
+        fake_gateway = SimpleNamespace(platform_registry=SimpleNamespace(platform_registry=registry))
+
+        clear_hooks()
+        self.addCleanup(clear_hooks)
+        with patch.dict(sys.modules, {
+            'hermes_plugins.whatsapp_platform.adapter': fake_mod,
+            'gateway': fake_gateway,
+            'gateway.platform_registry': fake_gateway.platform_registry,
+        }), patch.dict(os.environ, self.config):
+            install_outbound_mentions()
+            adapter = registry.create_adapter('whatsapp', None)
+            r1 = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': '[NO_REPLY]'},
+                timeout=30,
+            ))
+            record_direct_tag_send(self.group_id)
+            r2 = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': 'Duplicate follow-up'},
+                timeout=30,
+            ))
+            r3 = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': 'Pesan normal'},
+                timeout=30,
+            ))
+
+        self.assertTrue(r1.success)
+        self.assertTrue(r2.success)
+        self.assertTrue(r3.success)
+        self.assertEqual(len(posted), 1)
+        self.assertEqual(posted[0][1]['message'], 'Pesan normal')
+
 
 if __name__ == '__main__':
     unittest.main()

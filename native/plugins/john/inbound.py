@@ -276,8 +276,8 @@ def pre_gateway_dispatch(event, **kwargs):
     from agent.secret_scope import get_secret
     from .attachments import record_video
     from .mentions import remember_chat_member_name, remember_chat_participants
-    from .persona import classify_group_addressing, speaker_prompt, verified_sender_name
-    if not classify_group_addressing(event, read_config=get_secret):
+    from .persona import addressed_group, speaker_prompt, verified_sender_name
+    if not addressed_group(event):
         try:
             from .group_context import observe_skipped_group_event
             observe_skipped_group_event(event, read_config=get_secret)

@@ -326,7 +326,7 @@ class GroupContextTests(unittest.TestCase):
             ctx_mgr = patch.dict(sys.modules, {'agent': agent_pkg, 'agent.secret_scope': secret_mod})
         else:
             ctx_mgr = patch('agent.secret_scope.get_secret', side_effect=lambda k, d='': self.config.get(k, d))
-        with ctx_mgr, patch('john.persona.classify_group_addressing', return_value=False):
+        with ctx_mgr, patch('john.persona.addressed_group', return_value=False):
             result = pre_gateway_dispatch(skipped_event)
         self.assertEqual(result, {'action': 'skip'})
         prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get)
@@ -371,6 +371,71 @@ class GroupContextTests(unittest.TestCase):
             self.assertIn('produk gagal katanya', prompt)
 
         asyncio.run(run())
+
+    def test_install_group_observer_patches_hermes_plugins_and_platform_registry(self):
+        import asyncio
+        from john.wa_hooks import clear_hooks
+
+        class HermesWhatsAppAdapter:
+            def __init__(self, allowed_groups):
+                self.allowed_groups = set(allowed_groups)
+
+            @staticmethod
+            def _is_broadcast_chat(chat_id):
+                return chat_id.endswith('@broadcast') or chat_id == 'status@broadcast'
+
+            def _is_group_allowed(self, chat_id):
+                return chat_id in self.allowed_groups
+
+            async def _build_message_event(self, _data):
+                return None
+
+        class LateWhatsAppAdapter(HermesWhatsAppAdapter):
+            pass
+
+        class FakeRegistry:
+            def __init__(self, pre_entry):
+                self.entries = {'whatsapp': pre_entry}
+
+            def get(self, name):
+                return self.entries.get(name)
+
+            def register(self, entry, **_kwargs):
+                self.entries[entry.name] = entry
+
+            def create_adapter(self, name, _config):
+                entry = self.entries.get(name)
+                return entry.adapter_factory(['12345@g.us']) if entry else None
+
+        pre_mod = SimpleNamespace(WhatsAppAdapter=HermesWhatsAppAdapter)
+        pre_entry = SimpleNamespace(name='whatsapp', adapter_factory=HermesWhatsAppAdapter)
+        late_entry = SimpleNamespace(name='whatsapp', adapter_factory=LateWhatsAppAdapter)
+        registry = FakeRegistry(pre_entry)
+        fake_gateway = SimpleNamespace(platform_registry=SimpleNamespace(platform_registry=registry))
+
+        clear_hooks()
+        self.addCleanup(clear_hooks)
+        with patch.dict(sys.modules, {
+            'hermes_plugins.whatsapp_platform.adapter': pre_mod,
+            'gateway': fake_gateway,
+            'gateway.platform_registry': fake_gateway.platform_registry,
+        }), patch.dict(os.environ, self.config):
+            install_group_observer()
+            pre_adapter = HermesWhatsAppAdapter(['12345@g.us'])
+            asyncio.run(pre_adapter._build_message_event({
+                'chatId': '12345@g.us', 'senderId': '90002@lid', 'isGroup': True,
+                'botIds': ['90000@lid'], 'messageId': 'obs-pre', 'body': 'Inget co',
+            }))
+            registry.register(late_entry)
+            late_adapter = registry.create_adapter('whatsapp', None)
+            asyncio.run(late_adapter._build_message_event({
+                'chatId': '12345@g.us', 'senderId': '90002@lid', 'isGroup': True,
+                'botIds': ['90000@lid'], 'messageId': 'obs-late', 'body': 'Tiap Jam 00.00 update knowledge',
+            }))
+
+        prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get)
+        self.assertIn('Inget co', prompt)
+        self.assertIn('Tiap Jam 00.00 update knowledge', prompt)
 
 
 if __name__ == '__main__':

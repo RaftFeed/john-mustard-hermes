@@ -472,15 +472,10 @@ def clear_memory():
         _GROUPS.clear()
 
 
-def install_group_observer():
-    """Idempotently capture unmentioned WhatsApp group messages before adapter drops them."""
-    try:
-        from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
-    except ImportError:
-        return
-
-    original = WhatsAppAdapter._build_message_event
-    if getattr(original, '_john_group_observer', False):
+def _patch_whatsapp_adapter(WhatsAppAdapter, _wa_mod=None):
+    """Idempotently wrap *_build_message_event* on *WhatsAppAdapter*."""
+    original = getattr(WhatsAppAdapter, '_build_message_event', None)
+    if original is None or getattr(original, '_john_group_observer', False):
         return
 
     @wraps(original)
@@ -495,3 +490,9 @@ def install_group_observer():
 
     build_message_event._john_group_observer = True
     WhatsAppAdapter._build_message_event = build_message_event
+
+
+def install_group_observer():
+    """Idempotently capture unmentioned WhatsApp group messages before adapter drops them."""
+    from .wa_hooks import register_whatsapp_adapter_patch
+    register_whatsapp_adapter_patch(_patch_whatsapp_adapter)

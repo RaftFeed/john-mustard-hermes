@@ -620,16 +620,10 @@ def _suppressed_send_result(wa_mod, reason=''):
     return SimpleNamespace(success=True, message_id='suppressed', suppressed=True, reason=reason, error=None)
 
 
-def install_outbound_mentions():
-    """Idempotently resolve @Name/@phone/@lid into native WhatsApp mentions on outbound sends."""
-    try:
-        import plugins.platforms.whatsapp.adapter as wa_mod
-    except ImportError:
-        return
-
-    WhatsAppAdapter = wa_mod.WhatsAppAdapter
-    original_post = WhatsAppAdapter._post_bridge_message
-    if not getattr(original_post, '_john_outbound_mentions', False):
+def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
+    """Patch *WhatsAppAdapter* (and optional *wa_mod*) idempotently."""
+    original_post = getattr(WhatsAppAdapter, '_post_bridge_message', None)
+    if original_post is not None and not getattr(original_post, '_john_outbound_mentions', False):
 
         @wraps(original_post)
         async def post_bridge_message(self, path, payload, *, timeout):
@@ -685,7 +679,7 @@ def install_outbound_mentions():
         post_bridge_message._john_outbound_mentions = True
         WhatsAppAdapter._post_bridge_message = post_bridge_message
 
-    original_standalone = getattr(wa_mod, '_standalone_send', None)
+    original_standalone = getattr(wa_mod, '_standalone_send', None) if wa_mod is not None else None
     if original_standalone and not getattr(original_standalone, '_john_outbound_mentions', False):
 
         @wraps(original_standalone)
@@ -716,6 +710,12 @@ def install_outbound_mentions():
 
         standalone_send._john_outbound_mentions = True
         wa_mod._standalone_send = standalone_send
+
+
+def install_outbound_mentions():
+    """Idempotently resolve @Name/@phone/@lid into native WhatsApp mentions on outbound sends."""
+    from .wa_hooks import register_whatsapp_adapter_patch
+    register_whatsapp_adapter_patch(_patch_whatsapp_adapter)
 
 
 def clear_memory():

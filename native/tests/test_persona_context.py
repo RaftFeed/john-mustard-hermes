@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 from john.mentions import clear_memory as clear_mention_memory, remember_chat_member_name
-from john.persona import addressed_group, classify_group_addressing, speaker_prompt, transport_aliases
+from john.persona import addressed_group, is_name_mention, speaker_prompt, transport_aliases
 
 
 class PersonaContextTests(unittest.TestCase):
@@ -95,15 +95,17 @@ class PersonaContextTests(unittest.TestCase):
         self.assertEqual(data['communication_preference'], '')
         self.assertEqual(data['speaker_name'], 'belum terverifikasi')
 
-    def test_strict_group_gate_including_slash_and_third_person_chatter(self):
-        for text in ['hello', '[Sticker]', '/help', '@John', 'John lucu ya', 'tadi si john error',
-                     'kata jon gitu deh', 'si jhon lagi sibuk', 'johnathan', 'jonathan']:
+    def test_strict_group_gate_allows_john_word_and_rejects_commands_or_typos(self):
+        for text in ['hello', '[Sticker]', '/help', '/john', '#john', 'jon', 'jhon',
+                     'jogn', 'mustard', 'johnson', 'johnathan', 'wkwk']:
             event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
             self.assertFalse(addressed_group(event), msg=text)
-        for text in ['oi john cek ini', 'Oi oi john', 'oi jon cek ini', 'john, bantu dong',
-                     'john?', 'John', 'jon', 'jhon', 'bantu dong, jon']:
+            self.assertFalse(is_name_mention(text), msg=text)
+        for text in ['john', 'john lg ngapain', 'John suruh pd isi', 'oi john',
+                     'ngetes doang john', 'bener gak john']:
             event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
             self.assertTrue(addressed_group(event), msg=text)
+            self.assertTrue(is_name_mention(text), msg=text)
         self.assertFalse(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90003@lid'})))
         self.assertTrue(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid']})))
         self.assertTrue(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90000@lid'})))
@@ -188,63 +190,6 @@ class PersonaContextTests(unittest.TestCase):
         _, data = self.context(self.event('90001@lid', group=True))
         self.assertIn('bahas lomba robotik', data['knowledge_base'])
         self.assertNotIn('rahasia grup sebelah', data['knowledge_base'])
-
-    def test_hybrid_group_gate_uses_fast_path_and_tiny_llm_only_on_ambiguous_calls(self):
-        calls = []
-
-        def fake_yes(payload):
-            calls.append(json.loads(payload))
-            return 'YES'
-
-        def fake_no(payload):
-            calls.append(json.loads(payload))
-            return 'NO'
-
-        # Stage 0: @mention / reply -> True with 0 LLM calls
-        self.assertTrue(classify_group_addressing(
-            self.event(raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid'], 'body': 'cek ini'}),
-            read_config=self.config.get, llm_call=fake_no,
-        ))
-        self.assertTrue(classify_group_addressing(
-            self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90000@lid', 'body': 'lanjut'}),
-            read_config=self.config.get, llm_call=fake_no,
-        ))
-        # Stage 1: unrelated text -> False with 0 LLM calls
-        for noise in ('wkwk', 'cek dulu guys', '/help', '🤣🤣🤣'):
-            self.assertFalse(classify_group_addressing(
-                self.event(raw={'botIds': ['90000@lid'], 'body': noise}),
-                read_config=self.config.get, llm_call=fake_yes,
-            ), msg=noise)
-        # Fast-path unambiguous vocative -> True with 0 LLM calls
-        for direct in ('Oi John', 'Oi oi john', 'john?', 'bantu dong, jon'):
-            self.assertTrue(classify_group_addressing(
-                self.event(raw={'botIds': ['90000@lid'], 'body': direct}),
-                read_config=self.config.get, llm_call=fake_no,
-            ), msg=direct)
-        self.assertEqual(calls, [])
-
-        # Stage 2: ambiguous candidate triggers classifier
-        self.assertTrue(classify_group_addressing(
-            self.event(raw={'botIds': ['90000@lid'], 'body': 'Ngetes doang jogn'}),
-            read_config=self.config.get, llm_call=fake_yes,
-        ))
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]['message'], 'Ngetes doang jogn')
-
-        self.assertFalse(classify_group_addressing(
-            self.event(raw={'botIds': ['90000@lid'], 'body': 'brrti jon bisa baca chat kita dong'}),
-            read_config=self.config.get, llm_call=fake_no,
-        ))
-        self.assertEqual(len(calls), 2)
-
-        # Fail-closed on LLM exception
-        def boom(_payload):
-            raise RuntimeError('timeout')
-
-        self.assertFalse(classify_group_addressing(
-            self.event(raw={'botIds': ['90000@lid'], 'body': 'eh menurut lu gimana jon'}),
-            read_config=self.config.get, llm_call=boom,
-        ))
 
     def test_mentioned_people_falls_back_to_cached_group_member_name(self):
         remember_chat_member_name('12345@g.us', '262783346155697@lid', 'Ponal Jawa')

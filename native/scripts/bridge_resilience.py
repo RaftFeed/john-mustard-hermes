@@ -203,6 +203,25 @@ _OLD_SEND_BLOCK = (
     "      });"
 )
 
+_OLD_NO_REPLY_ANCHOR = (
+    "app.post('/send', async (req, res) => {\n"
+    "  if (!sock || connectionState !== 'connected') {\n"
+    "    return res.status(503).json({ error: 'Not connected to WhatsApp' });\n"
+    "  }\n"
+    "\n"
+    "  const { chatId, message, replyTo, mentions } = req.body;\n"
+    "  if (!chatId || !message) {\n"
+    "    return res.status(400).json({ error: 'chatId and message are required' });\n"
+    "  }"
+)
+
+_NEW_NO_REPLY_ANCHOR = (
+    _OLD_NO_REPLY_ANCHOR
+    + "\n  if (/^\\[?no_reply\\]?$/i.test(String(message).trim())) {\n"
+    + "    return res.json({ success: true, messageId: 'suppressed', suppressed: true });\n"
+    + "  }"
+)
+
 _NEW_SEND_BLOCK = (
     "const groupParticipantsCache = new Map();\n"
     "\n"
@@ -272,16 +291,8 @@ _NEW_SEND_BLOCK = (
     "  return { text: outText, mentions: Array.from(resolvedSet) };\n"
     "}\n"
     "\n"
-    "app.post('/send', async (req, res) => {\n"
-    "  if (!sock || connectionState !== 'connected') {\n"
-    "    return res.status(503).json({ error: 'Not connected to WhatsApp' });\n"
-    "  }\n"
-    "\n"
-    "  const { chatId, message, replyTo, mentions } = req.body;\n"
-    "  if (!chatId || !message) {\n"
-    "    return res.status(400).json({ error: 'chatId and message are required' });\n"
-    "  }\n"
-    "\n"
+    + _NEW_NO_REPLY_ANCHOR
+    + "\n\n"
     "  try {\n"
     "    const chunks = splitLongMessage(formatOutgoingMessage(message));\n"
     "    const messageIds = [];\n"
@@ -320,6 +331,8 @@ def patch_bridge_source(text):
         updated = updated.replace(_OLD_SEND_BLOCK, _NEW_SEND_BLOCK, 1)
     elif 'mentionedJid: aligned.mentions' not in updated and _OLD_6287236_PAYLOAD_BLOCK in updated:
         updated = updated.replace(_OLD_6287236_PAYLOAD_BLOCK, _NEW_PAYLOAD_BLOCK, 1)
+    if "messageId: 'suppressed'" not in updated and _OLD_NO_REPLY_ANCHOR in updated:
+        updated = updated.replace(_OLD_NO_REPLY_ANCHOR, _NEW_NO_REPLY_ANCHOR, 1)
     if 'alignedMedia' not in updated and _OLD_SEND_MEDIA_LINE in updated:
         updated = updated.replace(_OLD_SEND_MEDIA_LINE, _NEW_SEND_MEDIA_BLOCK, 1)
     return updated
