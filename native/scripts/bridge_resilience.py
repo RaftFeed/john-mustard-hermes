@@ -35,6 +35,151 @@ _NEW_DOWNLOAD_BLOCK = (
 
 _IMPORT_RE = re.compile(r'(import\s*\{[^}]*\bfetchLatestBaileysVersion\b)([^}]*\}\s*from\s*[\'"]@whiskeysockets/baileys[\'"])')
 
+_OLD_FS_IMPORT = "import { mkdirSync, readFileSync, existsSync, readdirSync, unlinkSync } from 'fs';"
+_NEW_FS_IMPORT = (
+    "import { mkdirSync, readFileSync, existsSync, readdirSync, unlinkSync } from 'fs';\n"
+    "import { writeFileSync as _johnWriteFileSync, renameSync as _johnRenameSync } from 'fs';"
+)
+
+_OLD_SESSION_DIR_LINE = "const SESSION_DIR = getArg('session', path.join(process.env.HOME || '~', '.hermes', 'whatsapp', 'session'));"
+_NEW_SESSION_DIR_BLOCK = (
+    "const SESSION_DIR = getArg('session', path.join(process.env.HOME || '~', '.hermes', 'whatsapp', 'session'));\n"
+    "const CONTACT_CACHE_FILE = path.join(SESSION_DIR, 'john-contacts-cache.json');\n"
+    "const contactNamesCache = new Map();\n"
+    "let _contactCacheLoaded = false;\n"
+    "let _contactFlushTimer = null;\n"
+    "\n"
+    "function loadContactNamesCache() {\n"
+    "  if (_contactCacheLoaded) return;\n"
+    "  _contactCacheLoaded = true;\n"
+    "  try {\n"
+    "    if (!existsSync(CONTACT_CACHE_FILE)) return;\n"
+    "    const parsed = JSON.parse(readFileSync(CONTACT_CACHE_FILE, 'utf-8'));\n"
+    "    if (parsed && typeof parsed === 'object') {\n"
+    "      for (const [k, v] of Object.entries(parsed)) {\n"
+    "        if (/^\\d{5,20}$/.test(k) && typeof v === 'string' && v.trim()) {\n"
+    "          contactNamesCache.set(k, { name: v.trim().slice(0, 80), saved: false });\n"
+    "        }\n"
+    "      }\n"
+    "    }\n"
+    "  } catch {\n"
+    "    // Best-effort cache hydration.\n"
+    "  }\n"
+    "}\n"
+    "\n"
+    "function flushContactNamesCache() {\n"
+    "  _contactFlushTimer = null;\n"
+    "  try {\n"
+    "    mkdirSync(SESSION_DIR, { recursive: true });\n"
+    "    const out = {};\n"
+    "    for (const [k, entry] of contactNamesCache.entries()) {\n"
+    "      if (entry?.name) out[k] = entry.name;\n"
+    "    }\n"
+    "    const tmp = CONTACT_CACHE_FILE + '.tmp';\n"
+    "    _johnWriteFileSync(tmp, JSON.stringify(out), { encoding: 'utf-8', mode: 0o600 });\n"
+    "    _johnRenameSync(tmp, CONTACT_CACHE_FILE);\n"
+    "  } catch {\n"
+    "    // Best-effort persistence.\n"
+    "  }\n"
+    "}\n"
+    "\n"
+    "function cleanContactDisplayName(value) {\n"
+    "  const text = String(value || '').replace(/[\\r\\n\\t\\[\\]@]+/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 80);\n"
+    "  if (text.length < 2 || !/\\p{L}/u.test(text)) return '';\n"
+    "  return text;\n"
+    "}\n"
+    "\n"
+    "function recordContactNames(entries) {\n"
+    "  if (!Array.isArray(entries) || entries.length === 0) return;\n"
+    "  loadContactNamesCache();\n"
+    "  let changed = false;\n"
+    "  for (const item of entries) {\n"
+    "    if (!item || typeof item !== 'object') continue;\n"
+    "    const savedName = cleanContactDisplayName(item.name);\n"
+    "    const fallbackName = cleanContactDisplayName(item.verifiedName || item.notify || item.pushName);\n"
+    "    const displayName = savedName || fallbackName;\n"
+    "    if (!displayName) continue;\n"
+    "    const isSaved = Boolean(savedName);\n"
+    "    for (const cand of [item.id, item.lid, item.phoneNumber, item.jid]) {\n"
+    "      const bare = String(cand || '').trim().replace(/:\\d+(?=@)/, '').split('@')[0].replace(/\\D/g, '');\n"
+    "      if (!/^\\d{5,20}$/.test(bare)) continue;\n"
+    "      const prev = contactNamesCache.get(bare);\n"
+    "      if (prev && prev.saved && !isSaved) continue;\n"
+    "      if (prev && prev.name === displayName && prev.saved === isSaved) continue;\n"
+    "      contactNamesCache.delete(bare);\n"
+    "      contactNamesCache.set(bare, { name: displayName, saved: isSaved });\n"
+    "      while (contactNamesCache.size > 2000) {\n"
+    "        contactNamesCache.delete(contactNamesCache.keys().next().value);\n"
+    "      }\n"
+    "      changed = true;\n"
+    "    }\n"
+    "  }\n"
+    "  if (changed && !_contactFlushTimer) {\n"
+    "    _contactFlushTimer = setTimeout(flushContactNamesCache, 300);\n"
+    "    if (typeof _contactFlushTimer.unref === 'function') _contactFlushTimer.unref();\n"
+    "  }\n"
+    "}"
+)
+
+_OLD_UPSERT_BLOCK = (
+    "  sock.ev.on('messages.upsert', async ({ messages, type }) => {\n"
+    "    // In self-chat mode, your own messages commonly arrive as 'append' rather\n"
+    "    // than 'notify'. Accept both and filter agent echo-backs below.\n"
+    "    if (type !== 'notify' && type !== 'append') return;"
+)
+
+_NEW_UPSERT_BLOCK = (
+    "  // johnContactsListeners\n"
+    "  sock.ev.on('messaging-history.set', ({ contacts }) => recordContactNames(contacts));\n"
+    "  sock.ev.on('contacts.upsert', (contacts) => recordContactNames(contacts));\n"
+    "  sock.ev.on('contacts.update', (updates) => recordContactNames(updates));\n"
+    "\n"
+    "  sock.ev.on('messages.upsert', async ({ messages, type }) => {\n"
+    "    // In self-chat mode, your own messages commonly arrive as 'append' rather\n"
+    "    // than 'notify'. Accept both and filter agent echo-backs below.\n"
+    "    if (type !== 'notify' && type !== 'append') return;\n"
+    "    for (const m of messages) {\n"
+    "      if (m?.pushName) {\n"
+    "        recordContactNames([{ id: m.key?.participant || m.key?.remoteJid, phoneNumber: m.key?.participantPn, notify: m.pushName }]);\n"
+    "      }\n"
+    "    }"
+)
+
+_OLD_6287236_PAYLOAD_BLOCK = (
+    "      const { content: payload, options } = buildTextSendPayload(aligned.text, {\n"
+    "        chatId,\n"
+    "        replyTo: i === 0 ? replyTo : undefined,\n"
+    "        mentions: aligned.mentions.length > 0 ? aligned.mentions : undefined,\n"
+    "        messageStore,\n"
+    "      });"
+)
+
+_NEW_PAYLOAD_BLOCK = (
+    "      const { content: payload, options } = buildTextSendPayload(aligned.text, {\n"
+    "        chatId,\n"
+    "        replyTo: i === 0 ? replyTo : undefined,\n"
+    "        mentions: aligned.mentions.length > 0 ? aligned.mentions : undefined,\n"
+    "        messageStore,\n"
+    "      });\n"
+    "      if (aligned.mentions.length > 0) {\n"
+    "        // Baileys 7.0.0-rc13 drops `mentions` when extendedTextMessage lacks contextInfo.\n"
+    "        payload.mentions = aligned.mentions;\n"
+    "        payload.contextInfo = { ...(payload.contextInfo || {}), mentionedJid: aligned.mentions };\n"
+    "      }"
+)
+
+_OLD_SEND_MEDIA_LINE = "    msgPayload = addMentions(msgPayload, mentions);"
+_NEW_SEND_MEDIA_BLOCK = (
+    "    const alignedMedia = await alignGroupMentions(chatId, caption || '', mentions);\n"
+    "    if (alignedMedia.text !== (caption || '') && typeof msgPayload.caption === 'string') {\n"
+    "      msgPayload.caption = alignedMedia.text;\n"
+    "    }\n"
+    "    msgPayload = addMentions(msgPayload, alignedMedia.mentions);\n"
+    "    if (alignedMedia.mentions.length > 0) {\n"
+    "      msgPayload.contextInfo = { ...(msgPayload.contextInfo || {}), mentionedJid: alignedMedia.mentions };\n"
+    "    }"
+)
+
 _OLD_SEND_BLOCK = (
     "app.post('/send', async (req, res) => {\n"
     "  if (!sock || connectionState !== 'connected') {\n"
@@ -73,6 +218,7 @@ _NEW_SEND_BLOCK = (
     "  const byDigits = new Map();\n"
     "  try {\n"
     "    const metadata = await sock.groupMetadata(chatId);\n"
+    "    if (typeof recordContactNames === 'function') recordContactNames(metadata?.participants);\n"
     "    for (const p of metadata?.participants || []) {\n"
     "      const targetId = normalizeMentionJid(p?.id);\n"
     "      if (!targetId) continue;\n"
@@ -146,7 +292,12 @@ _NEW_SEND_BLOCK = (
     "        replyTo: i === 0 ? replyTo : undefined,\n"
     "        mentions: aligned.mentions.length > 0 ? aligned.mentions : undefined,\n"
     "        messageStore,\n"
-    "      });"
+    "      });\n"
+    "      if (aligned.mentions.length > 0) {\n"
+    "        // Baileys 7.0.0-rc13 drops `mentions` when extendedTextMessage lacks contextInfo.\n"
+    "        payload.mentions = aligned.mentions;\n"
+    "        payload.contextInfo = { ...(payload.contextInfo || {}), mentionedJid: aligned.mentions };\n"
+    "      }"
 )
 
 
@@ -159,8 +310,18 @@ def patch_bridge_source(text):
         updated = updated.replace(_OLD_VERSION_LINE, _NEW_VERSION_BLOCK, 1)
     if _OLD_DOWNLOAD_LINE in updated:
         updated = updated.replace(_OLD_DOWNLOAD_LINE, _NEW_DOWNLOAD_BLOCK, 1)
+    if '_johnWriteFileSync' not in updated and _OLD_FS_IMPORT in updated:
+        updated = updated.replace(_OLD_FS_IMPORT, _NEW_FS_IMPORT, 1)
+    if 'john-contacts-cache.json' not in updated and _OLD_SESSION_DIR_LINE in updated:
+        updated = updated.replace(_OLD_SESSION_DIR_LINE, _NEW_SESSION_DIR_BLOCK, 1)
+    if 'johnContactsListeners' not in updated and _OLD_UPSERT_BLOCK in updated:
+        updated = updated.replace(_OLD_UPSERT_BLOCK, _NEW_UPSERT_BLOCK, 1)
     if 'alignGroupMentions' not in updated and _OLD_SEND_BLOCK in updated:
         updated = updated.replace(_OLD_SEND_BLOCK, _NEW_SEND_BLOCK, 1)
+    elif 'mentionedJid: aligned.mentions' not in updated and _OLD_6287236_PAYLOAD_BLOCK in updated:
+        updated = updated.replace(_OLD_6287236_PAYLOAD_BLOCK, _NEW_PAYLOAD_BLOCK, 1)
+    if 'alignedMedia' not in updated and _OLD_SEND_MEDIA_LINE in updated:
+        updated = updated.replace(_OLD_SEND_MEDIA_LINE, _NEW_SEND_MEDIA_BLOCK, 1)
     return updated
 
 

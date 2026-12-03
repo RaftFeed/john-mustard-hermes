@@ -1,5 +1,13 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Bug Mention Baileys `7.0.0-rc13` & Sinkronisasi Nama Kontak WA — 2026-12-03 WIB
+
+- **Akar masalah tag WhatsApp masih tampil putih (`@94721745653901`, `@262783346155697`):** inspeksi langsung `WhiskeySockets/Baileys` pada pin upstream `4e724cc` (`@whiskeysockets/baileys@7.0.0-rc13`) membuktikan `generateWAMessageContent` memeriksa `if (key && 'contextInfo' in key)` tanpa cabang `else` (baru diperbaiki di Baileys commit `802d5f6`). Karena `extContent = { text }` tidak punya properti `contextInfo`, `payload.mentions` diabaikan total oleh Baileys!
+- **Perbaikan mention & kontak (`native/scripts/bridge_resilience.py`, `native/plugins/john/mentions.py`, `persona.py`, `native/tests/test_bridge_resilience.py`, `test_mentions.py`, `test_persona_context.py`):**
+  - `bridge_resilience.py` (idempoten baik pada `4e724cc` maupun upgrade dari `6287236`) menyetel `payload.contextInfo = { ...(payload.contextInfo || {}), mentionedJid: ... }` di `POST /send` dan `POST /send-media`, menyelaraskan media caption via `alignGroupMentions`, serta menyinkronkan nama kontak/pushName (`messaging-history.set`, `contacts.upsert`, `contacts.update`, `messages.upsert`, `groupMetadata`) ke `john-contacts-cache.json`.
+  - `mentions.py` & `persona.py` membaca `john-contacts-cache.json` (`load_bridge_contact_names`, `lookup_bridge_contact_name`) sebagai fallback `mentioned_people`, `speaker_display_name`, `quoted_author.display_name`, dan resolusi `@Nama` grup untuk anggota yang belum tersimpan di SQLite `contacts`.
+- **Verifikasi lokal:** `py_compile`, uji patch terhadap `bridge.js@4e724cc` + `node --check`, 49 unit test Python (`test_bridge_resilience` termasuk uji Node `recordContactNames`/`alignGroupMentions`, `test_mentions`, `test_persona_context`, `test_group_context`, `test_frozen_files`) lulus (47 pass, 2 skipped butuh `HERMES_SOURCE`), dan `npm test` exit 0.
+
 ## Gate Hibrida 2-Tahap Panggilan Grup & Perbaikan Mention Grup WA — 2026-12-03 WIB
 
 - **Gate hibrida 2-tahap (`native/plugins/john/persona.py`, `inbound.py`, `group_context.py`, `native/scripts/mention_patterns.py`):**

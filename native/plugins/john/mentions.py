@@ -14,6 +14,7 @@ _LOCK = threading.RLock()
 _CHAT_PARTICIPANTS = {}  # chat_id -> {'jids': tuple[str, ...], 'authoritative': bool, 'at': float}
 _SEEN_PARTICIPANTS = {}  # chat_id -> list[str]
 _SEEN_MEMBER_NAMES = {}  # chat_id -> dict[jid, display_name]
+_BRIDGE_CONTACT_CACHE = {}  # session_dir -> {'mtime': float, 'names': dict[str, str]}
 _RECENT_DIRECT_TAG_SENDS = {}  # chat_id -> float timestamp
 _CACHE_TTL_SECONDS = 60.0
 _DIRECT_TAG_SUPPRESS_TTL = 20.0
@@ -254,14 +255,9 @@ def lookup_chat_member_name(chat_id, jid):
         return matches[0] if len(matches) == 1 else ''
 
 
-def chat_member_name_aliases(chat_id, *, exclude_aliases=()):
-    """Return unique [(alias, jid), ...] for cached group member display names."""
-    chat_key = normalize_jid(chat_id)
-    if not chat_key:
-        return []
+def _unique_name_aliases(items, *, exclude_aliases=()):
+    """Build unique [(alias, jid), ...] from [(jid, display_name), ...] longest-first."""
     excluded = {str(a).casefold() for a in (exclude_aliases or ()) if a}
-    with _LOCK:
-        items = list((_SEEN_MEMBER_NAMES.get(chat_key) or {}).items())
     full_counts = {}
     first_counts = {}
     parsed = []
@@ -286,6 +282,69 @@ def chat_member_name_aliases(chat_id, *, exclude_aliases=()):
             pairs.append((first, jid))
     pairs.sort(key=lambda item: (-len(item[0]), item[0].casefold()))
     return pairs
+
+
+def chat_member_name_aliases(chat_id, *, exclude_aliases=()):
+    """Return unique [(alias, jid), ...] for cached group member display names."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return []
+    with _LOCK:
+        items = list((_SEEN_MEMBER_NAMES.get(chat_key) or {}).items())
+    return _unique_name_aliases(items, exclude_aliases=exclude_aliases)
+
+
+def load_bridge_contact_names(session_dir):
+    """Load bare_digits -> display_name from bridge.js john-contacts-cache.json (mtime-cached)."""
+    if not session_dir:
+        return {}
+    cache_path = Path(session_dir) / 'john-contacts-cache.json'
+    key = str(cache_path)
+    try:
+        mtime = cache_path.stat().st_mtime
+    except OSError:
+        return {}
+    with _LOCK:
+        cached = _BRIDGE_CONTACT_CACHE.get(key)
+        if cached and cached['mtime'] == mtime:
+            return dict(cached['names'])
+    try:
+        raw = json.loads(cache_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    names = {}
+    for k, v in raw.items():
+        bare = str(k or '').strip()
+        if not (bare.isascii() and bare.isdigit()):
+            continue
+        clean = re.sub(r'[\r\n\t\[\]@]+', ' ', str(v or '')).strip()
+        clean = re.sub(r'\s+', ' ', clean)[:80]
+        if len(clean) >= 2 and any(ch.isalpha() for ch in clean):
+            names[bare] = clean
+    with _LOCK:
+        _BRIDGE_CONTACT_CACHE[key] = {'mtime': mtime, 'names': names}
+    return dict(names)
+
+
+def lookup_bridge_contact_name(jid_or_digits, *, session_dir='', database=''):
+    """Look up a WhatsApp contact/pushName from bridge cache by JID, LID, or phone."""
+    names = load_bridge_contact_names(session_dir)
+    if not names:
+        return ''
+    bare = normalize_jid(jid_or_digits).split('@', 1)[0]
+    if not (bare.isascii() and bare.isdigit()):
+        return ''
+    if bare in names:
+        return names[bare]
+    phone = phone_for_lid(bare, session_dir=session_dir, database=database)
+    if phone and phone in names:
+        return names[phone]
+    lid = lid_for_phone(bare, session_dir=session_dir, database=database)
+    if lid and lid in names:
+        return names[lid]
+    return ''
 
 
 def cache_group_participants(chat_id, participants, *, authoritative=True, now=None):
@@ -420,10 +479,21 @@ def resolve_outbound_mentions(
     group_has_lids = any(p.endswith('@lid') for p in all_participants)
 
     if is_group or all_participants:
-        member_aliases = chat_member_name_aliases(
-            chat_id,
-            exclude_aliases={alias for alias, _ in alias_pairs},
-        )
+        excluded = {alias for alias, _ in alias_pairs}
+        member_aliases = chat_member_name_aliases(chat_id, exclude_aliases=excluded)
+        if session_dir and all_participants:
+            bridge_items = []
+            seen_member_cf = {a.casefold() for a, _ in member_aliases}
+            for p_jid in sorted(all_participants):
+                b_name = lookup_bridge_contact_name(p_jid, session_dir=session_dir, database=database)
+                if b_name and b_name.casefold() not in seen_member_cf:
+                    bridge_items.append((p_jid, b_name))
+            if bridge_items:
+                member_aliases.extend(_unique_name_aliases(
+                    bridge_items,
+                    exclude_aliases=excluded | seen_member_cf,
+                ))
+                member_aliases.sort(key=lambda item: (-len(item[0]), item[0].casefold()))
         if member_aliases:
             member_map = {alias.casefold(): jid for alias, jid in member_aliases}
             member_pattern = re.compile(
@@ -654,4 +724,5 @@ def clear_memory():
         _CHAT_PARTICIPANTS.clear()
         _SEEN_PARTICIPANTS.clear()
         _SEEN_MEMBER_NAMES.clear()
+        _BRIDGE_CONTACT_CACHE.clear()
         _RECENT_DIRECT_TAG_SENDS.clear()

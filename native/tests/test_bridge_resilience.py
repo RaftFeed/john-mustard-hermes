@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -111,6 +112,70 @@ class BridgeResilienceTests(unittest.TestCase):
                     "  assert.strictEqual(r2.text, '@6282222222222 cek');\n"
                     "  assert.deepStrictEqual(r2.mentions, ['6282222222222@s.whatsapp.net']);\n"
                     "})().catch((e) => { console.error(e); process.exit(1); });\n"
+                )
+                run = subprocess.run([node, '--input-type=commonjs', '-e', harness], capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_upgrades_6287236_send_block_patches_media_and_syncs_contact_names_in_node(self):
+        # Simulate bridge.js already patched at 6287236 (without contextInfo.mentionedJid or contact cache)
+        v628_send_block = (
+            "    for (let i = 0; i < chunks.length; i += 1) {\n"
+            "      const aligned = await alignGroupMentions(chatId, chunks[i], i === 0 ? mentions : []);\n"
+            + br._OLD_6287236_PAYLOAD_BLOCK
+            + "\n"
+        )
+        prior_bridge = (
+            "import { makeWASocket, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';\n"
+            + br._OLD_FS_IMPORT + "\n"
+            + br._OLD_SESSION_DIR_LINE + "\n"
+            + "function getArg(_k, d) { return d; }\n"
+            + "const app = { post() {} };\n"
+            + "function addMentions(p, m) { if (m?.length) p.mentions = m; return p; }\n"
+            + "async function alignGroupMentions(c, t, m) { return { text: t, mentions: m || [] }; }\n"
+            + "const sock = { ev: { on() {} } };\n"
+            + br._OLD_UPSERT_BLOCK + "\n    }\n  });\n"
+            + "app.post('/send', async (req, res) => {\n  try {\n"
+            + v628_send_block
+            + "    }\n  } catch {} });\n"
+            + "app.post('/send-media', async (req, res) => {\n  try {\n    let msgPayload = { caption };\n"
+            + br._OLD_SEND_MEDIA_LINE + "\n  } catch {} });\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            bridge = source / 'scripts/whatsapp-bridge/bridge.js'
+            bridge.parent.mkdir(parents=True)
+            bridge.write_bytes(prior_bridge.encode('utf-8'))
+            backups = []
+            self.assertTrue(br.apply(source, backups))
+            patched = bridge.read_text(encoding='utf-8')
+            self.assertIn('mentionedJid: aligned.mentions', patched)
+            self.assertIn('alignedMedia', patched)
+            self.assertIn('john-contacts-cache.json', patched)
+            self.assertIn('johnContactsListeners', patched)
+            self.assertFalse(br.apply(source, backups))
+
+            node = shutil.which('node')
+            if node:
+                # Test recordContactNames helper writes john-contacts-cache.json preferring saved name over pushName
+                start = patched.index('const CONTACT_CACHE_FILE')
+                end = patched.index('function getArg(')
+                cache_js = patched[start:end]
+                session_dir = Path(tmp) / 'sess'
+                harness = (
+                    "const assert = require('node:assert');\n"
+                    "const path = require('node:path');\n"
+                    "const { existsSync, mkdirSync, readFileSync, writeFileSync: _johnWriteFileSync, renameSync: _johnRenameSync } = require('node:fs');\n"
+                    f"const SESSION_DIR = {json.dumps(str(session_dir))};\n"
+                    + cache_js
+                    + "\nrecordContactNames([\n"
+                    "  { id: '94721745653901@lid', phoneNumber: '6281234567890@s.whatsapp.net', notify: 'Bejonaldo Bejonjonjonjon' },\n"
+                    "  { id: '94721745653901@lid', name: 'Bejonaldo Saved' },\n"
+                    "  { id: '94721745653901@lid', notify: 'Bejonaldo PushLater' },\n"
+                    "]);\n"
+                    "flushContactNamesCache();\n"
+                    "const data = JSON.parse(readFileSync(CONTACT_CACHE_FILE, 'utf-8'));\n"
+                    "assert.strictEqual(data['94721745653901'], 'Bejonaldo Saved');\n"
+                    "assert.strictEqual(data['6281234567890'], 'Bejonaldo Bejonjonjonjon');\n"
                 )
                 run = subprocess.run([node, '--input-type=commonjs', '-e', harness], capture_output=True, text=True)
                 self.assertEqual(run.returncode, 0, run.stderr)

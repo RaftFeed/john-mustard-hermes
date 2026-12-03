@@ -264,10 +264,11 @@ def speaker_prompt(event, *, read_config):
             'communication_preference': preference}
     if group and chat_name:
         data['chat_name'] = chat_name[:100]
+    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
     quoted = getattr(event, 'reply_to_author_id', None) or raw.get('quotedParticipant')
     data['quoted_author'] = {'status': 'unknown', 'name': None}
     if group and isinstance(quoted, str) and re.fullmatch(r'\d+(?::\d+)?@(lid|s\.whatsapp\.net|c\.us)', quoted):
-        quoted_aliases = transport_aliases(quoted, read_config('JOHN_WHATSAPP_SESSION', '') or '')
+        quoted_aliases = transport_aliases(quoted, session_dir)
         quoted_phone = next((item for item in sorted(quoted_aliases) if re.fullmatch(r'\d+', item)), None)
         quoted_name = None
         if quoted_phone:
@@ -276,15 +277,26 @@ def speaker_prompt(event, *, read_config):
                                              (quoted_phone, '+' + quoted_phone)).fetchall()
                 if len(matches) == 1:
                     quoted_name = str(matches[0][0] or '')[:100] or None
-        data['quoted_author'] = {'status': 'contact_match' if quoted_name else 'transport_author_name_unknown',
-                                 'name': quoted_name}
+        quoted_info = {'status': 'contact_match' if quoted_name else 'transport_author_name_unknown',
+                       'name': quoted_name}
+        if not quoted_name:
+            try:
+                from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
+                q_disp = (
+                    lookup_chat_member_name(source.chat_id, quoted)
+                    or lookup_bridge_contact_name(quoted, session_dir=session_dir, database=database)
+                )
+                if q_disp and '@' not in q_disp and any(ch.isalpha() for ch in q_disp):
+                    quoted_info['display_name'] = q_disp[:100]
+            except Exception:
+                pass
+        data['quoted_author'] = quoted_info
     if group:
         raw_bots = raw.get('botIds', [])
         bot_set = {normalize(item) for item in raw_bots if isinstance(item, str) and item} if isinstance(raw_bots, list) else set()
         raw_mentions = raw.get('mentionedIds', [])
         mentioned_people = []
         seen_mention_ids = set()
-        session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
         if isinstance(raw_mentions, list):
             for item in raw_mentions:
                 norm_item = normalize(item)
@@ -305,14 +317,24 @@ def speaker_prompt(event, *, read_config):
                             m_name = str(matches[0][0] or '')[:100] or None
                 if not m_name:
                     try:
-                        from .mentions import lookup_chat_member_name
-                        m_name = lookup_chat_member_name(source.chat_id, norm_item) or None
+                        from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
+                        m_name = (
+                            lookup_chat_member_name(source.chat_id, norm_item)
+                            or lookup_bridge_contact_name(norm_item, session_dir=session_dir, database=database)
+                            or None
+                        )
                     except Exception:
                         pass
                 mentioned_people.append({'id': bare, 'name': m_name})
         if mentioned_people:
             data['mentioned_people'] = mentioned_people
     label = getattr(source, 'user_name', None)
+    if not (isinstance(label, str) and '@' not in label and any(char.isalpha() for char in label)):
+        try:
+            from .mentions import lookup_bridge_contact_name
+            label = lookup_bridge_contact_name(source.user_id, session_dir=session_dir, database=database)
+        except Exception:
+            label = ''
     if isinstance(label, str) and '@' not in label and any(char.isalpha() for char in label):
         data['speaker_display_name'] = label[:100]
     knowledge = _knowledge_context(event, name, read_config, owner=owner, group=group,

@@ -248,8 +248,21 @@ class PersonaContextTests(unittest.TestCase):
 
     def test_mentioned_people_falls_back_to_cached_group_member_name(self):
         remember_chat_member_name('12345@g.us', '262783346155697@lid', 'Ponal Jawa')
+        (self.root / 'john-contacts-cache.json').write_text(
+            json.dumps({'94721745653901': 'Bejonaldo Bejonjonjonjon', '90003': 'Sender Bridge Name'}),
+            encoding='utf-8',
+        )
         _, data = self.context(self.event(
             '90001@lid',
-            raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid', '262783346155697@lid']},
+            raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid', '262783346155697@lid', '94721745653901@lid']},
         ))
-        self.assertEqual(data['mentioned_people'], [{'id': '262783346155697', 'name': 'Ponal Jawa'}])
+        self.assertEqual(data['mentioned_people'], [
+            {'id': '262783346155697', 'name': 'Ponal Jawa'},
+            {'id': '94721745653901', 'name': 'Bejonaldo Bejonjonjonjon'},
+        ])
+
+        # Unsaved sender without user_name still receives speaker_display_name from bridge contact cache.
+        _, sender_data = self.context(self.event('90003@lid', raw={'quotedParticipant': '94721745653901@lid'}))
+        self.assertEqual(sender_data['speaker_display_name'], 'Sender Bridge Name')
+        self.assertIsNone(sender_data['quoted_author']['name'])
+        self.assertEqual(sender_data['quoted_author']['display_name'], 'Bejonaldo Bejonjonjonjon')

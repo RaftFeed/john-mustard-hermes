@@ -427,6 +427,21 @@ class MentionResolutionTests(unittest.TestCase):
         self.assertEqual(text_named, 'Satirin @262783346155697 dulu, @262783346155697!')
         self.assertEqual(mentions_named, ['262783346155697@lid'])
 
+    def test_bridge_contacts_cache_resolves_unsaved_group_member_without_prior_chat(self):
+        (self.session_dir / 'john-contacts-cache.json').write_text(
+            json.dumps({'94721745653901': 'Bejonaldo Bejonjonjonjon'}),
+            encoding='utf-8',
+        )
+        remember_chat_participants(self.group_id, ['94721745653901@lid'])
+        text, mentions = resolve_outbound_mentions(
+            'Tanya @Bejonaldo dulu!',
+            chat_id=self.group_id,
+            database=str(self.db_path),
+            session_dir=str(self.session_dir),
+        )
+        self.assertEqual(text, 'Tanya @94721745653901 dulu!')
+        self.assertEqual(mentions, ['94721745653901@lid'])
+
 
 if __name__ == '__main__':
     unittest.main()
