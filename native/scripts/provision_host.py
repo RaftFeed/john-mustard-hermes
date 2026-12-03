@@ -111,11 +111,12 @@ def prepare(root, legacy, *, live=False):
         'memory.user_profile_enabled': False, 'stt.enabled': True,
         'stt.provider': 'local', 'stt.local.model': 'base', 'stt.local.language': 'id',
         'stt.prompt': 'Percakapan Bahasa Indonesia. John Mustard, OpenCode, Hermes, VPS, GitHub, logbook, IPB.'}
+    from mention_patterns import DEFAULT_MENTION_PATTERNS
     profile_settings = {
         home: {**base_settings, 'gateway.multiplex_profiles': True,
             'gateway.group_sessions_per_user': False,
             'whatsapp.require_mention': True, 'whatsapp.free_response_chats': [],
-            'whatsapp.mention_patterns': [],
+            'whatsapp.mention_patterns': list(DEFAULT_MENTION_PATTERNS),
             'terminal.cwd': str(root / 'group-context'),
             'gateway.profile_routes': routes, 'platform_toolsets.whatsapp': ['john', 'web', 'clarify', 'vision', 'image_gen'],
             'platforms.whatsapp.enabled': live and profile_settings('default')['platforms.whatsapp.enabled'], 'platforms.whatsapp.extra': {

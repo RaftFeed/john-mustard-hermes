@@ -154,13 +154,36 @@ class GroupContextTests(unittest.TestCase):
         self.assertIn('vision_analyze', prompt)
         self.assertIn('web_search', prompt)
 
+        from datetime import datetime, timedelta, timezone
+        from john.store import Store
+        date_wib = datetime.fromtimestamp(base_ts, timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+        store = Store(self.db_path)
+        try:
+            logs = store.read_chat_logs_for_date(date_wib)
+        finally:
+            store.close()
+        self.assertIn('12345@g.us', logs)
+        self.assertEqual(len(logs['12345@g.us']['messages']), 2)
+
     def test_ttl_expiry_isolation_dedup_and_non_member_safety(self):
-        t0 = 10000.0
+        from datetime import datetime, timedelta, timezone
+        wib = timezone(timedelta(hours=7))
+        # Yesterday 22:00 WIB -> today 00:35 WIB should expire; today 08:00 -> 14:00 (>1h same day) stays!
+        t_yest = datetime(2026, 12, 2, 22, 0, tzinfo=wib).timestamp()
+        t0 = datetime(2026, 12, 3, 14, 0, tzinfo=wib).timestamp()
+        t_morning = datetime(2026, 12, 3, 8, 0, tzinfo=wib).timestamp()
+
         observe_unmentioned_message(self.adapter, {
             'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
-            'botIds': ['90000@lid'], 'messageId': 'old-1', 'timestamp': t0 - 3601, 'body': 'obrolan sejam lalu',
+            'botIds': ['90000@lid'], 'messageId': 'old-1', 'timestamp': t_yest, 'body': 'obrolan kemarin',
         }, read_config=self.config.get, now=t0)
         self.assertEqual(observed_group_prompt(self._addressed_event(), read_config=self.config.get, now=t0), '')
+
+        # Same-day message >1h ago is retained
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'same-day', 'timestamp': t_morning, 'body': 'pesan pagi tadi',
+        }, read_config=self.config.get, now=t0)
 
         # Duplicate message_id, bot echo, broadcast, and unallowed group are ignored/isolated.
         observe_unmentioned_message(self.adapter, {
@@ -183,8 +206,23 @@ class GroupContextTests(unittest.TestCase):
         # Other group never sees 12345@g.us history.
         self.assertEqual(observed_group_prompt(self._addressed_event(chat_id='67890@g.us'), read_config=self.config.get, now=t0), '')
         prompt = observed_group_prompt(self._addressed_event(chat_id='12345@g.us'), read_config=self.config.get, now=t0)
+        self.assertIn('pesan pagi tadi', prompt)
         self.assertEqual(prompt.count('pesan baru'), 1)
         self.assertNotIn('pesan bot', prompt)
+
+        # Midnight grace check: 23:50 Dec 3 is kept at 00:15 Dec 4, dropped at 00:35 Dec 4.
+        clear_memory()
+        t_late = datetime(2026, 12, 3, 23, 50, tzinfo=wib).timestamp()
+        t_grace = datetime(2026, 12, 4, 0, 15, tzinfo=wib).timestamp()
+        t_after = datetime(2026, 12, 4, 0, 35, tzinfo=wib).timestamp()
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'late-1', 'timestamp': t_late, 'body': 'lanjut besok ya',
+        }, read_config=self.config.get, now=t_late)
+        grace_prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get, now=t_grace)
+        self.assertIn('lanjut besok ya', grace_prompt)
+        self.assertNotIn('pesan pagi tadi', grace_prompt)
+        self.assertEqual(observed_group_prompt(self._addressed_event(), read_config=self.config.get, now=t_after), '')
 
     def test_unmentioned_group_video_captured_and_isolated(self):
         vid = self.cache_dir / 'clip.mp4'

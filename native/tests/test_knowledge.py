@@ -165,6 +165,30 @@ class KnowledgeLoadingTests(unittest.TestCase):
         self.assertNotIn('EVOLUSI & KOMITMEN', group_ctx)
         self.assertNotIn('daily-audit', group_ctx)
 
+    def test_chat_summaries_are_strictly_isolated_per_chat_id_and_capped_to_latest_two(self):
+        from john.knowledge import load_context, safe_chat_key
+        key_a = safe_chat_key('12345@g.us')
+        key_b = safe_chat_key('67890@g.us')
+        dir_a = self.knowledge / 'chats' / key_a
+        dir_b = self.knowledge / 'chats' / key_b
+        dir_a.mkdir(parents=True)
+        dir_b.mkdir(parents=True)
+        (dir_a / '2026-12-01.md').write_text('# Old\n- bahas tugas lama\n', encoding='utf-8')
+        (dir_a / '2026-12-02.md').write_text('# Kemarin\n- rapat jam 8\n', encoding='utf-8')
+        (dir_a / '2026-12-03.md').write_text('# Hari ini\n- deadline Jumat\n', encoding='utf-8')
+        (dir_b / '2026-12-03.md').write_text('# Grup B\n- rahasia grup B\n', encoding='utf-8')
+
+        ctx_a = load_context('mami', knowledge_root=self.knowledge,
+                             chat_id='12345@g.us', include_chat_summaries=True)
+        self.assertIn('deadline Jumat', ctx_a)
+        self.assertIn('rapat jam 8', ctx_a)
+        self.assertNotIn('bahas tugas lama', ctx_a)
+        self.assertNotIn('rahasia grup B', ctx_a)
+
+        ctx_off = load_context('mami', knowledge_root=self.knowledge,
+                               chat_id='12345@g.us', include_chat_summaries=False)
+        self.assertNotIn('deadline Jumat', ctx_off)
+
 
 if __name__ == '__main__':
     unittest.main()

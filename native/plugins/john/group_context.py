@@ -1,4 +1,4 @@
-"""Rolling 60-minute passive group context buffer for allowed WhatsApp groups."""
+"""Daily WIB passive group context buffer with 30-min midnight grace for allowed WhatsApp groups."""
 
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -14,9 +14,10 @@ import time
 from .persona import normalize, transport_aliases
 from .store import Store
 
-GROUP_CONTEXT_WINDOW_SECONDS = 3600
-GROUP_CONTEXT_MAX_ITEMS = 24
-GROUP_CONTEXT_MAX_CHARS = 3200
+GROUP_CONTEXT_OVERLAP_SECONDS = 1800
+GROUP_CONTEXT_MAX_ITEMS = 40
+GROUP_CONTEXT_MAX_CHARS = 4800
+GROUP_CONTEXT_PAYLOAD_MAX_BYTES = 15000
 GROUP_CONTEXT_KEY_PREFIX = 'john_group_context:'
 _WIB = timezone(timedelta(hours=7))
 
@@ -176,8 +177,16 @@ def _allowed_video_path(data, *, read_config=None):
     return ''
 
 
+def _daily_cutoff(now):
+    now_sec = float(now)
+    midnight = datetime.fromtimestamp(now_sec, tz=_WIB).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ).timestamp()
+    return min(midnight, now_sec - GROUP_CONTEXT_OVERLAP_SECONDS)
+
+
 def _prune(items, *, now):
-    cutoff = float(now) - GROUP_CONTEXT_WINDOW_SECONDS
+    cutoff = _daily_cutoff(now)
     fresh = [
         item for item in (items or [])
         if isinstance(item, dict) and float(item.get('ts', 0) or 0) >= cutoff
@@ -226,7 +235,7 @@ def _write_entries(chat_id, entry, *, database='', now=None):
             return
         updated = _prune([*existing, entry], now=current_now)
         payload = json.dumps(updated, ensure_ascii=False)
-        while len(payload) > 14000 and len(updated) > 1:
+        while len(payload) > GROUP_CONTEXT_PAYLOAD_MAX_BYTES and len(updated) > 1:
             updated = updated[1:]
             payload = json.dumps(updated, ensure_ascii=False)
         _GROUPS[cache_key] = list(updated)
@@ -303,6 +312,25 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
         'quote_snippet': quote_snippet,
     }
     _write_entries(chat_id, entry, database=database, now=now)
+    if database:
+        log_body = body or (f'[{media_type}]' if media_type else '')
+        if log_body:
+            try:
+                store = Store(database)
+                try:
+                    store.append_chat_log(
+                        chat_id,
+                        chat_name=str(data.get('chatName') or ''),
+                        chat_type='group',
+                        ts=entry['ts'],
+                        sender=sender_label,
+                        body=log_body,
+                        message_id=entry['message_id'],
+                    )
+                finally:
+                    store.close()
+            except (OSError, ValueError, sqlite3.Error):
+                pass
     return True
 
 

@@ -1,10 +1,22 @@
-"""Request-only rolling context selection. Never edits archived messages."""
+"""Request-only daily WIB context selection with 30-min midnight grace. Never edits archived messages."""
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 import time
 
-WINDOW_SECONDS = 3600
+WIB = timezone(timedelta(hours=7))
+MIDNIGHT_OVERLAP_SECONDS = 1800
+MAX_DAILY_TURNS = 40
+
+
+def start_of_today_wib(now):
+    dt = datetime.fromtimestamp(float(now), tz=WIB)
+    return dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def daily_cutoff(now):
+    now_sec = float(now)
+    return min(start_of_today_wib(now_sec), now_sec - MIDNIGHT_OVERLAP_SECONDS)
 
 
 def timestamp(value):
@@ -52,7 +64,8 @@ def select_hour(request, history, *, now=None, observed=None):
             turns.append([message])
         elif turns:
             turns[-1].append(message)
-    retained = []
+    cutoff = daily_cutoff(now)
+    retained_turns = []
     occurrences = defaultdict(int)
     for index, turn in enumerate(turns):
         first = turn[0]
@@ -68,6 +81,9 @@ def select_hour(request, history, *, now=None, observed=None):
             stamp = observed.get((ident, occurrence))
         summary = first.get('_compressed_summary') or ident in summaries
         current = index == len(turns) - 1 and not summary
-        if not summary and (current or stamp is not None and now - WINDOW_SECONDS <= stamp <= now + 5):
-            retained.extend(turn)
+        if not summary and (current or stamp is not None and cutoff <= stamp <= now + 5):
+            retained_turns.append(turn)
+    if len(retained_turns) > MAX_DAILY_TURNS:
+        retained_turns = retained_turns[-MAX_DAILY_TURNS:]
+    retained = [msg for turn in retained_turns for msg in turn]
     return systems + retained

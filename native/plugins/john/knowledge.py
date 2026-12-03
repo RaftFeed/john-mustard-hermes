@@ -29,6 +29,12 @@ def _safe_stem(value):
     return re.sub(r'\s+', '_', text)
 
 
+def safe_chat_key(chat_id):
+    """Deterministically sanitize a chat_id into a safe single directory component."""
+    cleaned = re.sub(r'[^a-zA-Z0-9_-]+', '_', str(chat_id or '').strip()).strip('_')
+    return cleaned[:80]
+
+
 def _read_safe(path, max_chars=MAX_FILE_CHARS):
     try:
         text = path.read_text(encoding='utf-8')
@@ -46,13 +52,16 @@ def _keyword_match(filename, hints, content=''):
 
 def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                  include_facts=True, include_inventory=True, include_world=True,
-                 include_episodes=False, include_evolution=False, extra_sender_keys=None):
+                 include_episodes=False, include_evolution=False,
+                 chat_id=None, include_chat_summaries=False,
+                 extra_sender_keys=None):
     """Return a markdown context string of relevant knowledge files.
 
     Always loaded when enabled: ``people/{sender}.md``,
     ``preferences/{sender}_comm.md``, and ``tools/inventory.md``.
     Owner-DM recent continuity: latest 2 ``episodes/*.md`` when ``include_episodes=True``,
     and compact pending proposals/drafts/commitments summary when ``include_evolution=True``.
+    Per-chat continuity: latest 2 ``chats/{safe_chat_key}/*.md`` when ``include_chat_summaries=True``.
     Loaded on demand: ``facts/``, ``world/``, and ``learned/`` matching filename or body hints.
     """
     root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
@@ -107,6 +116,26 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 if content:
                     _add(f'EPISODE: {ep_path.stem}', content, ep_path)
                     ep_budget += len(content)
+
+    if include_chat_summaries and chat_id:
+        chat_key = safe_chat_key(chat_id)
+        if chat_key:
+            chat_dir = root / 'chats' / chat_key
+            if chat_dir.is_dir():
+                chat_budget = 0
+                chat_files = sorted(
+                    [p for p in chat_dir.glob('*.md') if re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.stem)],
+                    key=lambda p: p.stem,
+                    reverse=True,
+                )[:RECENT_EPISODES_LIMIT]
+                for chat_path in chat_files:
+                    remaining = MAX_EPISODE_CHARS - chat_budget
+                    if remaining <= 0:
+                        break
+                    content = _read_safe(chat_path, max_chars=remaining)
+                    if content:
+                        _add(f'RINGKASAN CHAT: {chat_path.stem}', content, chat_path)
+                        chat_budget += len(content)
 
     hints = [str(hint) for hint in (topic_hints or []) if hint]
     if hints:

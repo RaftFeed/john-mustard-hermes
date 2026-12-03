@@ -208,7 +208,7 @@ class ReflectionTests(unittest.TestCase):
                            read_session=session.get, read_config=cfg_full)
         parsed = json.loads(raw)
         self.assertTrue(parsed['ok'])
-        self.assertEqual(parsed['result']['time_wib'], '23:30')
+        self.assertEqual(parsed['result']['time_wib'], '23:50')
 
     def test_reflection_saves_skill_draft_frozen_proposal_and_sunday_weekly_review(self):
         from john.evolution import list_proposals, list_skill_drafts
@@ -257,6 +257,84 @@ class ReflectionTests(unittest.TestCase):
         self.assertEqual(len(list_skill_drafts(self.kroot, status='draft')), 1)
         self.assertEqual(len(list_proposals(self.kroot, status='pending')), 1)
         self.assertTrue((self.kroot / 'episodes' / 'weekly-2026-W48.md').is_file())
+
+    def test_per_chat_daily_summary_skips_owner_dm_and_trivial_chats_and_prunes(self):
+        from john.knowledge import safe_chat_key
+        from john.reflection import _safe_write, run_reflection
+        from john.store import Store
+
+        now_ts = datetime(2026, 12, 3, 23, 50, tzinfo=WIB).timestamp()
+        now_ms = int(now_ts * 1000)
+        group_id = '12345@g.us'
+        small_group = '99999@g.us'
+
+        # Pre-seed 15 old daily summaries for group_id and an old chat_daily_log row (>2 days old)
+        gkey = safe_chat_key(group_id)
+        gdir = self.kroot / 'chats' / gkey
+        gdir.mkdir(parents=True, exist_ok=True)
+        for day in range(1, 16):
+            (gdir / f'2026-11-{day:02d}.md').write_text(f'# Day {day}\n- old\n', encoding='utf-8')
+
+        store = Store(self.db)
+        try:
+            store.append_chat_log(
+                group_id, chat_name='HS2R', chat_type='group',
+                ts=datetime(2026, 11, 30, 10, 0, tzinfo=WIB).timestamp(),
+                sender='Mami', body='pesan lama harus terhapus', message_id='old-log',
+            )
+            # Owner DM should be skipped by per-chat summarizer (handled by episodes)
+            for i in range(4):
+                store.append_chat_log(
+                    self.owner_chat, chat_name='Rafid', chat_type='dm',
+                    ts=now_ts - 600 + i, sender='Rafid', body=f'owner msg {i}', message_id=f'own-{i}',
+                )
+            # Small group (<3 msgs) should be skipped
+            for i in range(2):
+                store.append_chat_log(
+                    small_group, chat_name='Sepi', chat_type='group',
+                    ts=now_ts - 500 + i, sender='Teman', body=f'halo {i}', message_id=f'sm-{i}',
+                )
+            # Active group (>=3 msgs) should be summarized
+            for i, msg in enumerate(['Besok kumpul jam 9 pagi', 'Bawa laptop masing-masing', 'Oke siap gw bawa']):
+                store.append_chat_log(
+                    group_id, chat_name='InformatIEEEon', chat_type='group',
+                    ts=now_ts - 300 + i * 10, sender='Teman', body=msg, message_id=f'grp-{i}',
+                )
+        finally:
+            store.close()
+
+        # Verify _safe_write rejects multi-level escape inside chats
+        with self.assertRaises(ValueError):
+            _safe_write(self.kroot, 'chats', f'{gkey}/nested/bad.md', 'nope')
+
+        captured_chat_payloads = []
+
+        def fake_chat_llm(payload):
+            captured_chat_payloads.append(json.loads(payload))
+            return json.dumps({
+                'bullets': ['Kumpul besok jam 09:00 WIB \u2014 bawa laptop masing-masing.'],
+            })
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=now_ms,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            llm_call=lambda _p: self.fail('owner DM had no turns today'),
+            chat_llm_call=fake_chat_llm,
+        )
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(res['summarized_chats'], [gkey])
+        self.assertEqual(len(captured_chat_payloads), 1)
+        self.assertEqual(captured_chat_payloads[0]['chat_name'], 'InformatIEEEon')
+        self.assertEqual(res['pruned_chat_summaries'], 2)
+        self.assertEqual(res['pruned_chat_logs'], 1)
+
+        summary_file = gdir / '2026-12-03.md'
+        self.assertTrue(summary_file.is_file())
+        content = summary_file.read_text(encoding='utf-8')
+        self.assertIn('Kumpul besok jam 09:00 WIB', content)
+        self.assertNotIn('\u2014', content)
+        self.assertFalse((self.kroot / 'chats' / safe_chat_key(small_group)).exists())
+        self.assertFalse((self.kroot / 'chats' / safe_chat_key(self.owner_chat)).exists())
 
 
 if __name__ == '__main__':

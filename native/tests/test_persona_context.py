@@ -93,10 +93,13 @@ class PersonaContextTests(unittest.TestCase):
         self.assertEqual(data['communication_preference'], '')
         self.assertEqual(data['speaker_name'], 'belum terverifikasi')
 
-    def test_strict_group_gate_including_slash_and_plain_bot_name(self):
-        for text in ['hello', '[Sticker]', '/help', '@John', 'John']:
+    def test_strict_group_gate_including_slash_and_third_person_chatter(self):
+        for text in ['hello', '[Sticker]', '/help', '@John', 'John lucu ya', 'tadi si john error', 'kata john gitu']:
             event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
-            self.assertFalse(addressed_group(event))
+            self.assertFalse(addressed_group(event), msg=text)
+        for text in ['oi john cek ini', 'john, bantu dong', 'john?', 'John', 'bantu dong, john']:
+            event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
+            self.assertTrue(addressed_group(event), msg=text)
         self.assertFalse(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90003@lid'})))
         self.assertTrue(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid']})))
         self.assertTrue(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90000@lid'})))
@@ -167,3 +170,17 @@ class PersonaContextTests(unittest.TestCase):
         mami_evt = self.event('90002@lid', raw={'chatName': 'InformatIEEEon'})
         _, mami_data = self.context(mami_evt)
         self.assertIn('tanpa gw/lu', mami_data['default_tone'])
+
+    def test_group_knowledge_loads_only_own_chat_summary(self):
+        from john.knowledge import safe_chat_key
+        kroot = self.root / 'knowledge'
+        dir_a = kroot / 'chats' / safe_chat_key('12345@g.us')
+        dir_b = kroot / 'chats' / safe_chat_key('67890@g.us')
+        dir_a.mkdir(parents=True)
+        dir_b.mkdir(parents=True)
+        (dir_a / '2026-12-03.md').write_text('# Ringkasan\n- bahas lomba robotik\n', encoding='utf-8')
+        (dir_b / '2026-12-03.md').write_text('# Ringkasan\n- rahasia grup sebelah\n', encoding='utf-8')
+        self.config['JOHN_KNOWLEDGE_ROOT'] = str(kroot)
+        _, data = self.context(self.event('90001@lid', group=True))
+        self.assertIn('bahas lomba robotik', data['knowledge_base'])
+        self.assertNotIn('rahasia grup sebelah', data['knowledge_base'])

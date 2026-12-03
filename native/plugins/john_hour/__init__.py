@@ -1,8 +1,8 @@
-"""ContextEngine plugin: native compression plus an explicit one-hour WA window."""
+"""ContextEngine plugin: native compression plus daily WIB WA window with midnight grace."""
 import time
 from collections import defaultdict
 from agent.context_compressor import ContextCompressor
-from .policy import key, select_hour
+from .policy import daily_cutoff, key, select_hour
 
 
 class JohnHourContext(ContextCompressor):
@@ -31,7 +31,8 @@ class JohnHourContext(ContextCompressor):
             return
         users = [message for message in messages if message.get('role') == 'user']
         now = time.time()
-        self._john_observed = {ident: stamp for ident, stamp in self._john_observed.items() if stamp >= now - 3600}
+        cutoff = daily_cutoff(now)
+        self._john_observed = {ident: stamp for ident, stamp in self._john_observed.items() if stamp >= cutoff}
         occurrences = defaultdict(int)
         for index, message in enumerate(users):
             ident = key(message)

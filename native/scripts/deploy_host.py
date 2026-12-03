@@ -270,6 +270,8 @@ def activate_release(repo, sha, root):
             apply_natural_reminders(home, root / 'hermes-source', soul_backups)
             from group_sessions import apply as apply_group_sessions
             apply_group_sessions(home, root / 'hermes-source', soul_backups)
+            from mention_patterns import apply as apply_mention_patterns
+            apply_mention_patterns(home, root / 'hermes-source', soul_backups)
             from default_model import apply as apply_default_model
             apply_default_model(home, root / 'hermes-source', soul_backups)
             from media_models import apply as apply_media_models
@@ -291,7 +293,7 @@ def activate_release(repo, sha, root):
                 install_managed_link(plugin, target, root, label + '-' + name, plugin_backups)
         if (release / 'knowledge').is_dir():
             kroot = root / 'knowledge'
-            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'proposals', 'skill_drafts'):
+            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'chats', 'proposals', 'skill_drafts'):
                 (kroot / sub).mkdir(parents=True, mode=0o700, exist_ok=True)
             inv = release / 'knowledge/tools/inventory.md'
             if inv.is_file():

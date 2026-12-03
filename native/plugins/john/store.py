@@ -273,6 +273,84 @@ class Store:
                              'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
                              (key, value, now_ms()))
 
+    def _ensure_chat_daily_log(self):
+        self.db.execute(
+            'CREATE TABLE IF NOT EXISTS chat_daily_log ('
+            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'chat_id TEXT NOT NULL, '
+            "chat_name TEXT NOT NULL DEFAULT '', "
+            "chat_type TEXT NOT NULL DEFAULT 'group', "
+            'date_wib TEXT NOT NULL, '
+            'ts REAL NOT NULL, '
+            'sender TEXT NOT NULL, '
+            'body TEXT NOT NULL, '
+            "message_id TEXT NOT NULL DEFAULT ''"
+            ')'
+        )
+        self.db.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_daily_log_dedup '
+            "ON chat_daily_log(chat_id, message_id) WHERE message_id != ''"
+        )
+        self.db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_chat_daily_log_date_chat '
+            'ON chat_daily_log(date_wib, chat_id, ts)'
+        )
+
+    def append_chat_log(self, chat_id, *, chat_name='', chat_type='group', ts=None, sender='', body='', message_id=''):
+        from datetime import datetime, timedelta, timezone
+        cid = str(chat_id or '').strip()[:200]
+        content = re.sub(r'\s+', ' ', str(body or '')).strip()[:500]
+        if not cid or not content:
+            return False
+        ts_val = time.time() if ts is None else float(ts)
+        date_wib = datetime.fromtimestamp(ts_val, timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+        cname = re.sub(r'\s+', ' ', str(chat_name or '')).strip()[:120]
+        ctype = str(chat_type or 'group').strip()[:20] or 'group'
+        who = re.sub(r'\s+', ' ', str(sender or 'Anggota')).strip()[:80] or 'Anggota'
+        mid = str(message_id or '').strip()[:200]
+        with self.db:
+            self._ensure_chat_daily_log()
+            self.db.execute(
+                'INSERT OR IGNORE INTO chat_daily_log '
+                '(chat_id, chat_name, chat_type, date_wib, ts, sender, body, message_id) '
+                'VALUES (?,?,?,?,?,?,?,?)',
+                (cid, cname, ctype, date_wib, ts_val, who, content, mid),
+            )
+        return True
+
+    def read_chat_logs_for_date(self, date_wib):
+        self._ensure_chat_daily_log()
+        rows = self.db.execute(
+            'SELECT chat_id, chat_name, chat_type, ts, sender, body '
+            'FROM chat_daily_log WHERE date_wib=? ORDER BY ts ASC, id ASC',
+            (str(date_wib),),
+        ).fetchall()
+        grouped = {}
+        for row in rows:
+            cid = row['chat_id']
+            bucket = grouped.setdefault(cid, {
+                'chat_id': cid,
+                'chat_name': '',
+                'chat_type': row['chat_type'] or 'group',
+                'messages': [],
+            })
+            if row['chat_name']:
+                bucket['chat_name'] = row['chat_name']
+            if row['chat_type']:
+                bucket['chat_type'] = row['chat_type']
+            bucket['messages'].append({
+                'ts': float(row['ts']),
+                'sender': row['sender'],
+                'body': row['body'],
+            })
+        return grouped
+
+    def prune_chat_logs(self, before_date_wib):
+        self._ensure_chat_daily_log()
+        with self.db:
+            cur = self.db.execute('DELETE FROM chat_daily_log WHERE date_wib < ?', (str(before_date_wib),))
+            return cur.rowcount
+
 
 def local_day(value):
     """An exact WIB calendar day; never SQLite host-local timezone assumptions."""

@@ -1,5 +1,8 @@
-"""Narrow pinned-host compatibility shim for automatic WhatsApp idle rollover."""
-from datetime import datetime, timezone
+"""Narrow pinned-host compatibility shim for daily WIB WhatsApp session rollover."""
+from datetime import datetime, timedelta, timezone
+
+WIB = timezone(timedelta(hours=7))
+MIDNIGHT_OVERLAP_SECONDS = 1800
 
 
 def idle_reset_reason(entry, *, now=None):
@@ -11,7 +14,11 @@ def idle_reset_reason(entry, *, now=None):
         # Native entries may be naive in the host's local timezone.
         updated = updated.astimezone()
     now = datetime.now(timezone.utc) if now is None else now
-    return 'john_idle_1h' if (now - updated).total_seconds() >= 3600 else None
+    updated_wib = updated.astimezone(WIB)
+    now_wib = now.astimezone(WIB)
+    if updated_wib.date() < now_wib.date() and (now_wib - updated_wib).total_seconds() >= MIDNIGHT_OVERLAP_SECONDS:
+        return 'john_daily_reset'
+    return None
 
 
 def install_idle_policy():

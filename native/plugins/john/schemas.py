@@ -99,12 +99,12 @@ SCHEMAS = [
     schema('john_reflection', 'Owner-DM-only silent nightly memory consolidation (Layer 3). '
            'Distills today owner-DM chats into knowledge/episodes/YYYY-MM-DD.md (14-day retention), '
            'deduplicates/compacts oversized learned/preferences bullets, and seeds missing SQLite contacts/notes without overwriting manual edits. '
-           'configure: set daily WIB HH:MM time (default 23:30); silent background job with no night WA message. '
+           'configure: set daily WIB HH:MM time (default 23:50); silent background job with no night WA message. '
            'status: show schedule, recent episode dates, and last consolidation outcome. '
            'pause: pause nightly reflection. '
            'run_now: trigger one consolidation pass immediately.',
            ['status', 'configure', 'pause', 'run_now'],
-           {'time': {'type': 'string', 'description': 'Daily WIB time HH:MM, e.g. 23:30.'}}),
+           {'time': {'type': 'string', 'description': 'Daily WIB time HH:MM, e.g. 23:50.'}}),
     schema('john_evolve', 'Owner-DM-only JARVIS evolution tools: frozen-core change proposals (for owner to review and edit core directly), '
            'autonomous skill drafts, open commitment tracker, and weekly review synthesis. '
            'status: summarize pending proposals, skill drafts, and open commitments. '

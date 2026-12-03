@@ -327,6 +327,34 @@ def pre_gateway_dispatch(event, **kwargs):
     except (OSError, ValueError, PermissionError, sqlite3.Error):
         # No invented speaker identity or cross-user preference on unavailable data.
         pass
+    if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_id:
+        try:
+            db_path = get_secret('JOHN_DB_PATH', '') or ''
+            raw_msg = event.raw_message if isinstance(event.raw_message, dict) else {}
+            log_body = str(raw_msg.get('body') or getattr(event, 'text', '') or '').strip()
+            if db_path and log_body:
+                from .group_context import _resolve_epoch
+                sender_label = (
+                    verified_sender_name(event, read_config=get_secret)
+                    or getattr(source, 'user_name', None)
+                    or 'Anggota'
+                )
+                chat_name = str(getattr(source, 'chat_name', '') or raw_msg.get('chatName') or '').strip()
+                store = Store(db_path)
+                try:
+                    store.append_chat_log(
+                        source.chat_id,
+                        chat_name=chat_name,
+                        chat_type=source.chat_type or 'dm',
+                        ts=_resolve_epoch(raw_msg.get('timestamp')),
+                        sender=sender_label,
+                        body=log_body,
+                        message_id=str(getattr(event, 'message_id', '') or ''),
+                    )
+                finally:
+                    store.close()
+        except (OSError, ValueError, PermissionError, sqlite3.Error):
+            pass  # Daily transcript capture is best-effort and never blocks the turn.
     fallback_video = None
     if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_type == 'group':
         try:

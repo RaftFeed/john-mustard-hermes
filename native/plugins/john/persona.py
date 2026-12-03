@@ -14,6 +14,21 @@ _FAMILY_GROUP_KEYWORDS = (
     'hs2r', 'keluarga', 'family', 'mami', 'papi', 'rumah', 'ortu', 'bunda', 'ayah', 'ibu', 'mama', 'papa',
 )
 
+VOCATIVE_MENTION_PATTERNS = (
+    r'(?i)^\s*(?:eh|oi|oy|hey|hei|hai|halo|woi|woy|bang|mas|bro|tolong|coba)[,\s]+john(?:\s+mustard)?\b',
+    r'(?i)^\s*john(?:\s+mustard)?(?:\s*[,:?!]|\s*$)',
+    r'(?i),\s*john(?:\s+mustard)?[?!.\s]*$',
+)
+_VOCATIVE_MENTION_RES = tuple(re.compile(pattern) for pattern in VOCATIVE_MENTION_PATTERNS)
+
+
+def is_vocative_call(text):
+    """True when text directly addresses John by name, not third-person chatter."""
+    body = str(text or '').strip()
+    if not body or body.startswith(('/', '#')):
+        return False
+    return any(pattern.search(body) for pattern in _VOCATIVE_MENTION_RES)
+
 
 def _is_family_group(chat_name, speaker_name=''):
     if str(speaker_name or '').strip().casefold().startswith(('mami', 'papi')):
@@ -70,7 +85,11 @@ def addressed_group(event):
     bots = {normalize(item) for item in raw_bots if isinstance(item, str) and item}
     mentions = {normalize(item) for item in raw_mentions if isinstance(item, str) and item}
     quoted = normalize(raw.get('quotedParticipant'))
-    return bool(bots and (bots & mentions or quoted in bots))
+    if not bots:
+        return False
+    if bots & mentions or quoted in bots:
+        return True
+    return is_vocative_call(raw.get('body')) or is_vocative_call(getattr(event, 'text', None))
 
 
 def speaker_prompt(event, *, read_config):
@@ -245,6 +264,8 @@ def _knowledge_context(event, sender_name, read_config, *, owner=False, group=Fa
                             include_world=not group,
                             include_episodes=bool(owner and not group),
                             include_evolution=bool(owner and not group),
+                            chat_id=getattr(getattr(event, 'source', None), 'chat_id', None),
+                            include_chat_summaries=bool(group or not owner),
                             extra_sender_keys=extra_keys)
     except (OSError, ValueError, TypeError):
         return ''

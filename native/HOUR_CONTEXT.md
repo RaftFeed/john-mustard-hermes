@@ -1,11 +1,9 @@
-# Automatic one-hour WhatsApp context
+# Automatic daily WIB WhatsApp context
 
-User requested both policies on 2026-11-05 Asia/Jakarta:
+Originally introduced on 2026-11-05 Asia/Jakarta as a 60-minute rolling window, updated on 2026-12-03 Asia/Jakarta per owner request:
 
-- Each model request selects conversation turns from the last 3600 seconds,
-  including when chat has remained continuously active.
-- The next message after at least 3600 seconds idle creates a fresh native
-  session without `/new` or `/reset`.
+- Each model request selects conversation turns from `00:00 WIB` of the current day, with a 30-minute midnight grace overlap (`min(start_of_today_wib, now - 1800)`) so active `23:55 -> 00:10 WIB` threads do not lose continuity, and caps retained non-system turns to the newest `MAX_DAILY_TURNS = 40` complete turns.
+- The next message on a new WIB calendar day after at least 30 minutes since the previous session update creates a fresh native session (`john_daily_reset`) without `/new` or `/reset`.
 
 Tasks, notes, reminders, Vault, skills and permanent memory never expire through
 this policy. Conversations remain archived. John must not automatically search
