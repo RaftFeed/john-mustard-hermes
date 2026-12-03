@@ -15,9 +15,9 @@ _FAMILY_GROUP_KEYWORDS = (
 )
 
 VOCATIVE_MENTION_PATTERNS = (
-    r'(?i)^\s*(?:eh|oi|oy|hey|hei|hai|halo|woi|woy|bang|mas|bro|tolong|coba)[,\s]+john(?:\s+mustard)?\b',
-    r'(?i)^\s*john(?:\s+mustard)?(?:\s*[,:?!]|\s*$)',
-    r'(?i),\s*john(?:\s+mustard)?[?!.\s]*$',
+    r'(?i)^\s*(?:(?:eh|oi|oy|hey|hei|hai|halo|woi|woy|bang|mas|bro|tolong|coba)[,\s]+)+(?:jhon|john|jon)(?:\s+mustard)?\b',
+    r'(?i)^\s*(?:jhon|john|jon)(?:\s+mustard)?(?:\s*[,:?!]|\s*$)',
+    r'(?i)(?:^|[\s,])(?:jhon|john|jon)(?:\s+mustard)?[?!.\s]*$',
 )
 _VOCATIVE_MENTION_RES = tuple(re.compile(pattern) for pattern in VOCATIVE_MENTION_PATTERNS)
 

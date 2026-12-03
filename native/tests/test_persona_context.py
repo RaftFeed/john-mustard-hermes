@@ -94,10 +94,13 @@ class PersonaContextTests(unittest.TestCase):
         self.assertEqual(data['speaker_name'], 'belum terverifikasi')
 
     def test_strict_group_gate_including_slash_and_third_person_chatter(self):
-        for text in ['hello', '[Sticker]', '/help', '@John', 'John lucu ya', 'tadi si john error', 'kata john gitu']:
+        for text in ['hello', '[Sticker]', '/help', '@John', 'John lucu ya', 'tadi si john error',
+                     'kata jon gitu deh', 'si jhon lagi sibuk', 'johnathan', 'jonathan']:
             event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
             self.assertFalse(addressed_group(event), msg=text)
-        for text in ['oi john cek ini', 'john, bantu dong', 'john?', 'John', 'bantu dong, john']:
+        for text in ['oi john cek ini', 'Oi oi john', 'oi jon cek ini', 'john, bantu dong',
+                     'john?', 'John', 'jon', 'jhon', 'Ngetes doang john', 'cek dong jhon?',
+                     'bantu dong, jon']:
             event = self.event(raw={'body': text, 'botIds': ['90000@lid']})
             self.assertTrue(addressed_group(event), msg=text)
         self.assertFalse(addressed_group(self.event(raw={'botIds': ['90000@lid'], 'quotedParticipant': '90003@lid'})))
