@@ -72,8 +72,8 @@ def resolve_listener_script(root, repo_root=None):
     raise FileNotFoundError('listener.mjs tidak ditemukan di active release maupun repo.')
 
 
-def build_pair_command(listener_path, data_dir, *, mode='qr', phone=''):
-    cmd = ['node', str(listener_path), '--pair', '--data-dir', str(data_dir)]
+def build_pair_command(listener_path, data_dir, *, mode='qr', phone='', node_bin='node'):
+    cmd = [node_bin, str(listener_path), '--pair', '--data-dir', str(data_dir)]
     if mode == 'pairing-code':
         digits = re.sub(r'\D', '', str(phone or ''))
         if not re.fullmatch(r'\d{6,20}', digits):
@@ -93,7 +93,9 @@ def main(argv=None):
 
     prepared = prepare_personal_wa_dirs(args.root, install_unit=args.install_unit)
     listener_path = resolve_listener_script(prepared['root'])
-    cmd = build_pair_command(listener_path, prepared['data_dir'], mode=args.mode, phone=args.phone)
+    bundled_node = prepared['root'] / 'bin' / 'node'
+    node_bin = str(bundled_node) if bundled_node.is_file() else 'node'
+    cmd = build_pair_command(listener_path, prepared['data_dir'], mode=args.mode, phone=args.phone, node_bin=node_bin)
 
     env = dict(os.environ)
     hermes_source = prepared['root'] / 'hermes-source'

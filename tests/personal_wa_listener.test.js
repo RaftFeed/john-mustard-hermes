@@ -261,3 +261,24 @@ test('read-only localhost control API enforces loopback, bearer auth, GET-only, 
   const notFound = await fetch(`${base}/unknown`, { headers: { Authorization: `Bearer ${token}` } });
   assert.equal(notFound.status, 404);
 });
+
+test('listener.mjs CLI entrypoint resolves symlinks (realpathSync)', async (t) => {
+  const { dir } = makeTempDir(t);
+  const target = path.resolve('native/personal_wa/listener.mjs');
+  const linkPath = path.join(dir, 'listener-link.mjs');
+  try {
+    fs.symlinkSync(target, linkPath, 'file');
+  } catch {
+    // Windows without Developer Mode / admin symlink privilege: verify source contains realpathSync.
+    assert.ok(fs.readFileSync(target, 'utf-8').includes('realpathSync('));
+    return;
+  }
+  const { spawnSync } = await import('node:child_process');
+  const res = spawnSync(process.execPath, [linkPath, '--pair', '--data-dir', dir], {
+    env: { PATH: process.env.PATH || '' },
+    encoding: 'utf-8',
+    timeout: 5000,
+  });
+  assert.notEqual(res.status, 0);
+  assert.ok(res.stderr.includes('JOHN_HERMES_SOURCE'), `Expected CLI to run via symlink, got stderr=${res.stderr}`);
+});

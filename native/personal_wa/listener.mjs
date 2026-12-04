@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
@@ -935,7 +936,14 @@ async function runCli() {
   process.on('SIGTERM', shutdown);
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+let isMain = false;
+if (process.argv[1]) {
+  try {
+    isMain = import.meta.url === pathToFileURL(realpathSync(path.resolve(process.argv[1]))).href;
+  } catch {
+    isMain = import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  }
+}
 if (isMain) {
   runCli().catch((err) => {
     console.error('[personal-wa] Fatal error:', err);
