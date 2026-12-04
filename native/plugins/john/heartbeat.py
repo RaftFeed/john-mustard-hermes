@@ -51,6 +51,7 @@ COOLDOWN_SECONDS = {
     'deploy_failed': 12 * 3600,
     'commitment_due': 24 * 3600,
     'evolution_ready': 24 * 3600,
+    'personal_wa_health': 6 * 3600,
 }
 
 _KEY_CHAT = 'john_heartbeat_chat'
@@ -460,7 +461,8 @@ def _scan_evolution_ready(knowledge_root, now_dt):
 
 
 def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, knowledge_root=None,
-                    home=None, install_root=None, http_get=None, disk_usage_fn=None, api_key=''):
+                    home=None, install_root=None, http_get=None, disk_usage_fn=None, api_key='',
+                    personal_wa_dir=None, personal_wa_url=None, personal_wa_token=None):
     """Run all deterministic read-only sensors (0 LLM tokens)."""
     now_ts = now_ms() if now is None else int(now)
     now_sec = now_ts / 1000.0
@@ -475,6 +477,17 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     signals.extend(_scan_deploy_health(install_root))
     signals.extend(_scan_commitments(knowledge_root, now_sec))
     signals.extend(_scan_evolution_ready(knowledge_root, now_dt))
+    try:
+        from .personal_wa import scan_personal_wa_health
+        signals.extend(scan_personal_wa_health(
+            install_root=install_root,
+            http_get=http_get,
+            personal_wa_dir=personal_wa_dir,
+            personal_wa_url=personal_wa_url,
+            personal_wa_token=personal_wa_token,
+        ))
+    except Exception:
+        pass
     return signals
 
 

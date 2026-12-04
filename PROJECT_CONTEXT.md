@@ -1,5 +1,14 @@
 # John Mustard Hermes — konteks proyek
 
+## Personal WA (#1) Read-Only Sidecar & Whitelist (Fase 1) — 2026-12-04 WIB
+
+- **Spesifikasi lengkap (`docs/plans/personal-wa-source-of-truth-spec.md`):** arsitektur 3 fase agar John (WA #2) dapat membaca chat/grup WA pribadi (#1) yang di-whitelist secara aman (read-only sidecar, pemisahan DB `personal_wa.db` vs `bot.db`, triage + Policy Gate deterministik, Silent Auto-Write untuk keyakinan tinggi + Confirm queue untuk yang ragu, audit `before_json`/`after_json` + undo, OCR selektif, serta integrasi Living Agent ke `heartbeat.py`, `briefing.py`, `reflection.py`, `knowledge.py`, dan `evolution.py`).
+- **Implementasi Fase 1 (`native/personal_wa/listener.mjs`, `native/host/john-personal-wa.service`, `native/scripts/pair_personal_wa.py`, `native/plugins/john/personal_wa.py`, `schemas.py`, `tools.py`, `plugin.yaml`, `heartbeat.py`, `native/host/HEARTBEAT.md`, `knowledge/tools/inventory.md`, `native/scripts/deploy_host.py`):**
+  - Sidecar Node.js (`listener.mjs`, nol dependensi npm baru, Node 22+ `node:sqlite`) berjalan terpisah di unit `john-personal-wa.service` tanpa primitif kirim (`sendMessage`/`relayMessage`/`readMessages`), `markOnlineOnConnect: false`, `syncFullHistory: false`, dan HTTP API loopback-only (`127.0.0.1:3015`) GET-only (`/health`, `/chats`) dengan bearer token `0o600`.
+  - Drop pesan non-whitelist langsung di RAM sebelum menyentuh disk/SQLite; hanya metadata direktori (`chat_directory`) yang diindeks; mendukung ekspansi alias LID dua arah yang terverifikasi.
+  - Tool khusus DM owner `john_personal_wa` (`status`, `list_chats`, `whitelist_add`, `whitelist_remove`) dan sensor pasif `personal_wa_health` di `heartbeat.py` (senyap saat belum di-pair, waspada saat sesi terputus/logged out), serta helper pairing SSH `pair_personal_wa.py` dan integrasi deploy/rollback di `deploy_host.py`. Tidak ada file beku yang disentuh.
+- **Verifikasi lokal:** `node --check native/personal_wa/listener.mjs`, `py_compile`, `npm test` exit 0 (323 Node pass termasuk 6 tes `tests/personal_wa_listener.test.js`, 1 skipped, semua self-test modul, `runner`, dan 11 bridge unittest), serta 37/37 unit test Python (`test_personal_wa`, `test_heartbeat`, `test_frozen_files`, `test_plugin_manifests`, `test_evolution`) lulus.
+
 ## Perbaikan Hook Live `WhatsAppAdapter` (`[NO_REPLY]`, Pengamatan Pasif Grup) & Pemicu `"john"` — 2026-12-03 WIB
 
 - **Akar masalah `[NO_REPLY]` bocor & konteks pasif grup kosong:** Hermes memuat plugin platform WhatsApp dengan namespace dinamis `hermes_plugins.whatsapp_platform.adapter` (`_NS_PARENT = "hermes_plugins"`) dan mendaftarkannya ke `gateway.platform_registry.platform_registry`. Karena `mentions.py` (`install_outbound_mentions`) dan `group_context.py` (`install_group_observer`) sebelumnya mengimpor `plugins.platforms.whatsapp.adapter`, kedua patch menempel pada salinan kelas `WhatsAppAdapter` kedua yang tidak dipakai gateway live.

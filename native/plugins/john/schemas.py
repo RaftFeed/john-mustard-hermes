@@ -131,4 +131,13 @@ SCHEMAS = [
             'changes': {'type': 'object', 'properties': {key: STRING for key in
                         ['tanggal', 'mulai', 'selesai', 'keterangan', 'tipe', 'lokasi', 'berita', 'kategori', 'nominal']},
                         'additionalProperties': False}}),
+    schema('john_personal_wa', 'Owner-DM-only control plane for the read-only personal WA (#1) sidecar. '
+           'This tool never sends WhatsApp messages from WA #1. '
+           'status: check pairing, loopback sidecar health, DB counts, and active whitelist. '
+           'list_chats: search discovered WA #1 chat/group metadata (chat_id, chat_name, chat_type, whitelisted). '
+           'whitelist_add: authorize a WA #1 chat_id or exact/unique chat_name (with optional role_label like kuliah/organisasi). '
+           'whitelist_remove: disable a chat from the WA #1 whitelist.',
+           ['status', 'list_chats', 'whitelist_add', 'whitelist_remove'],
+           {'chat_id': STRING, 'chat_name': STRING, 'role_label': STRING,
+            'query': STRING, 'whitelisted_only': {'type': 'boolean'}}),
 ]

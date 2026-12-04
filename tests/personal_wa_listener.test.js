@@ -1,0 +1,262 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import {
+  PersonalWaStore,
+  createPersonalWaListener,
+  ensureApiToken,
+  expandWhitelistAliases,
+  extractMessagePayload,
+  normalizeJid,
+  startPersonalWaServer,
+} from '../native/personal_wa/listener.mjs';
+
+function makeTempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'john-pwa-test-'));
+  const cleanups = [];
+  t.after(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop();
+      await fn();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { dir, defer: (fn) => cleanups.push(fn) };
+}
+
+test('listener.mjs is strictly read-only with safe Baileys flags', () => {
+  const src = fs.readFileSync(path.resolve('native/personal_wa/listener.mjs'), 'utf-8');
+  for (const forbidden of ['.sendMessage(', '.relayMessage(', '.readMessages(', '.sendPresenceUpdate(', "'/send'", '"/send"']) {
+    assert.equal(src.includes(forbidden), false, `Found forbidden outbound primitive: ${forbidden}`);
+  }
+  assert.ok(src.includes('markOnlineOnConnect: false'));
+  assert.ok(src.includes('syncFullHistory: false'));
+});
+
+test('normalizeJid handles device suffixes, c.us, bare digits, groups, and lids', () => {
+  assert.equal(normalizeJid('628123456789:12@s.whatsapp.net'), '628123456789@s.whatsapp.net');
+  assert.equal(normalizeJid('628123456789@c.us'), '628123456789@s.whatsapp.net');
+  assert.equal(normalizeJid('628123456789'), '628123456789@s.whatsapp.net');
+  assert.equal(normalizeJid('1203630111222@g.us'), '1203630111222@g.us');
+  assert.equal(normalizeJid('90001234567890:3@lid'), '90001234567890@lid');
+});
+
+test('RAM whitelist drop ignores non-whitelisted messages while indexing chat metadata only', (t) => {
+  const { dir, defer } = makeTempDir(t);
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+
+  const wlGroup = '1203630111222@g.us';
+  const privateGroup = '1203639998887@g.us';
+  const privateDm = '628999000111@s.whatsapp.net';
+
+  store.addWhitelist(wlGroup, 'InformatIEEEon', 'organisasi');
+
+  const listener = createPersonalWaListener({
+    store,
+    sessionDir: path.join(dir, 'session'),
+  });
+
+  const outcome = listener.processUpsert({
+    messages: [
+      {
+        key: { remoteJid: privateGroup, participant: '628555111222@s.whatsapp.net', id: 'm-drop-1', fromMe: false },
+        pushName: 'Rahasia',
+        messageTimestamp: 1796300000,
+        message: { conversation: 'Secret private group message' },
+      },
+      {
+        key: { remoteJid: privateDm, id: 'm-drop-2', fromMe: false },
+        pushName: 'Teman Privat',
+        messageTimestamp: 1796300010,
+        message: { conversation: 'Private DM body that must never hit disk' },
+      },
+      {
+        key: { remoteJid: wlGroup, participant: '628777888999@s.whatsapp.net', id: 'm-keep-1', fromMe: false },
+        pushName: 'Ketua',
+        messageTimestamp: 1796300020,
+        message: {
+          extendedTextMessage: {
+            text: 'Rapat besok jam 19:00 WIB di sekre',
+            contextInfo: {
+              quotedMessage: { conversation: 'Kapan rapat minggu ini?' },
+            },
+          },
+        },
+      },
+      {
+        key: { remoteJid: wlGroup, id: 'm-keep-2', fromMe: true },
+        messageTimestamp: 1796300030,
+        message: { conversation: 'Oke nanti gw bawain proyektor' },
+      },
+      // Duplicate message ID should be ignored cleanly.
+      {
+        key: { remoteJid: wlGroup, id: 'm-keep-2', fromMe: true },
+        messageTimestamp: 1796300030,
+        message: { conversation: 'Oke nanti gw bawain proyektor' },
+      },
+    ],
+  });
+
+  assert.equal(outcome.droppedCount, 2);
+  assert.equal(outcome.storedCount, 2);
+
+  const rows = store.db.prepare('SELECT * FROM messages ORDER BY id ASC').all();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].chat_id, wlGroup);
+  assert.equal(rows[0].body, 'Rapat besok jam 19:00 WIB di sekre');
+  assert.equal(rows[0].quoted_body, 'Kapan rapat minggu ini?');
+  assert.equal(rows[0].from_me, 0);
+  assert.equal(rows[1].from_me, 1);
+  assert.equal(rows[1].sender_name, 'Owner');
+
+  // Verify non-whitelisted chat bodies never hit SQLite, while metadata directory exists.
+  assert.equal(
+    store.db.prepare('SELECT COUNT(*) AS c FROM messages WHERE chat_id IN (?, ?)').get(privateGroup, privateDm).c,
+    0,
+  );
+  const directory = store.listDirectory();
+  assert.equal(directory.length, 3);
+  const dmEntry = directory.find((item) => item.chat_id === privateDm);
+  assert.equal(dmEntry.chat_name, 'Teman Privat');
+  assert.equal(dmEntry.chat_type, 'dm');
+});
+
+test('bidirectional LID mapping expands whitelisted DMs safely and rejects one-way mappings', (t) => {
+  const { dir, defer } = makeTempDir(t);
+  const sessionDir = path.join(dir, 'session');
+  fs.mkdirSync(sessionDir, { recursive: true });
+
+  // Verified bidirectional pair: 628123456789 <-> 55555555555555
+  fs.writeFileSync(path.join(sessionDir, 'lid-mapping-628123456789.json'), JSON.stringify('55555555555555'));
+  fs.writeFileSync(path.join(sessionDir, 'lid-mapping-55555555555555_reverse.json'), JSON.stringify('628123456789'));
+
+  // One-way unverified pair: 628000111222 -> 77777777777777 (no reverse file)
+  fs.writeFileSync(path.join(sessionDir, 'lid-mapping-628000111222.json'), JSON.stringify('77777777777777'));
+
+  const expanded = expandWhitelistAliases(
+    new Set(['628123456789@s.whatsapp.net', '628000111222@s.whatsapp.net']),
+    sessionDir,
+  );
+  assert.equal(expanded.has('55555555555555@lid'), true);
+  assert.equal(expanded.has('77777777777777@lid'), false);
+
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+  store.addWhitelist('628123456789@s.whatsapp.net', 'Dosen');
+  const listener = createPersonalWaListener({ store, sessionDir });
+  const outcome = listener.processUpsert({
+    messages: [
+      {
+        key: { remoteJid: '55555555555555@lid', id: 'lid-msg-1', fromMe: false },
+        pushName: 'Dosen',
+        messageTimestamp: 1796300050,
+        message: { conversation: 'Besok asistensi jam 10' },
+      },
+      {
+        key: { remoteJid: '77777777777777@lid', id: 'lid-msg-2', fromMe: false },
+        pushName: 'Unverified',
+        messageTimestamp: 1796300060,
+        message: { conversation: 'Should be dropped' },
+      },
+    ],
+  });
+  assert.equal(outcome.storedCount, 1);
+  assert.equal(outcome.droppedCount, 1);
+});
+
+test('extractMessagePayload unwraps ephemeral/viewOnce wrappers and media hints', () => {
+  const payload = extractMessagePayload({
+    key: { remoteJid: '12345@g.us', participant: '628111@s.whatsapp.net', id: 'doc-1', fromMe: false },
+    pushName: 'Sekretaris',
+    messageTimestamp: { low: 1796300100, high: 0 },
+    message: {
+      ephemeralMessage: {
+        message: {
+          documentWithCaptionMessage: {
+            message: {
+              documentMessage: {
+                caption: 'Jadwal UTS Semester Ganjil',
+                mimetype: 'application/pdf',
+                fileName: 'jadwal_uts.pdf',
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  assert.equal(payload.body, 'Jadwal UTS Semester Ganjil');
+  assert.equal(payload.mediaKind, 'document');
+  assert.equal(payload.mediaHint, 'application/pdf | jadwal_uts.pdf');
+  assert.equal(payload.ts, 1796300100);
+});
+
+test('read-only localhost control API enforces loopback, bearer auth, GET-only, and metadata responses', async (t) => {
+  const { dir, defer } = makeTempDir(t);
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+
+  store.upsertDirectory('1203630111222@g.us', 'Grup Kuliah', 'group', 1796300000000);
+  store.addWhitelist('1203630111222@g.us', 'Grup Kuliah', 'kuliah');
+  const token = ensureApiToken(dir);
+  assert.equal(token.length, 64);
+
+  await assert.rejects(
+    async () => startPersonalWaServer({ host: '0.0.0.0', port: 0, token, store, getState: () => ({}) }),
+    /loopback only/i,
+  );
+
+  const server = await startPersonalWaServer({
+    host: '127.0.0.1',
+    port: 0,
+    token,
+    store,
+    getState: () => ({ status: 'connected', connected: true, qr_pending: false, last_event_at: 1796300000 }),
+  });
+  defer(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(() => resolve());
+  }));
+
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // Unauthorized
+  const unauth = await fetch(`${base}/health`);
+  assert.equal(unauth.status, 401);
+
+  const badAuth = await fetch(`${base}/health`, { headers: { Authorization: 'Bearer wrong' } });
+  assert.equal(badAuth.status, 401);
+
+  // Method Not Allowed (strict read-only)
+  for (const method of ['POST', 'PUT', 'DELETE']) {
+    const res = await fetch(`${base}/send`, { method, headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(res.status, 405);
+  }
+
+  // GET /health
+  const healthRes = await fetch(`${base}/health`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.ok, true);
+  assert.equal(health.read_only, true);
+  assert.equal(health.connected, true);
+  assert.equal(health.whitelist_count, 1);
+  assert.equal(health.directory_count, 1);
+
+  // GET /chats
+  const chatsRes = await fetch(`${base}/chats`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(chatsRes.status, 200);
+  const chatsPayload = await chatsRes.json();
+  assert.equal(chatsPayload.chats.length, 1);
+  assert.equal(chatsPayload.chats[0].chat_name, 'Grup Kuliah');
+  assert.equal('body' in chatsPayload.chats[0], false);
+
+  // Unknown route -> 404
+  const notFound = await fetch(`${base}/unknown`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(notFound.status, 404);
+});

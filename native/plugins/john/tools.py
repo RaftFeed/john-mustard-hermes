@@ -33,7 +33,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
-        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve'}:
+        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve', 'john_personal_wa'}:
             caller.require_owner()
         if name == 'john_runtime':
             from .runtime import inspect_runtime
@@ -57,6 +57,10 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         if name == 'john_evolve':
             from .evolution import execute_evolve
             result = execute_evolve(name, args, caller=caller, read_config=read_config)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        if name == 'john_personal_wa':
+            from .personal_wa import execute_personal_wa
+            result = execute_personal_wa(name, args, caller=caller, read_config=read_config)
             return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         database = read_config('JOHN_DB_PATH', '')
         if not database:

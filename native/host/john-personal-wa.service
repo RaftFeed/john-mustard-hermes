@@ -1,0 +1,23 @@
+[Unit]
+Description=John Mustard read-only personal WA (#1) listener sidecar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/john-native/personal-wa
+Environment=TZ=Asia/Jakarta
+Environment=JOHN_HERMES_SOURCE=%h/.local/share/john-native/hermes-source
+Environment=JOHN_PERSONAL_WA_DIR=%h/.local/share/john-native/personal-wa
+Environment=JOHN_PERSONAL_WA_PORT=3015
+Environment=PATH=%h/.local/share/john-native/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/env node %h/.local/share/john-native/code/native/personal_wa/listener.mjs
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

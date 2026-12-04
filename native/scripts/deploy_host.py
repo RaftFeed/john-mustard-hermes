@@ -293,12 +293,13 @@ def activate_release(repo, sha, root):
                 install_managed_link(plugin, target, root, label + '-' + name, plugin_backups)
         if (release / 'knowledge').is_dir():
             kroot = root / 'knowledge'
-            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'chats', 'proposals', 'skill_drafts'):
+            for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'proposals', 'skill_drafts'):
                 (kroot / sub).mkdir(parents=True, mode=0o700, exist_ok=True)
             inv = release / 'knowledge/tools/inventory.md'
             if inv.is_file():
                 shutil.copyfile(inv, kroot / 'tools/inventory.md')
             seed_knowledge_from_sqlite(release, root, kroot)
+        (root / 'personal-wa').mkdir(mode=0o700, exist_ok=True)
         owner_skill = root / 'home/profiles/owner/skills/john-delegate-opencode'
         skill_source = current / 'skills/john-delegate-opencode'
         install_managed_link(owner_skill, skill_source, root, 'owner-deploy-skill', plugin_backups)
@@ -307,11 +308,23 @@ def activate_release(repo, sha, root):
             install_managed_link(root / 'home/profiles/owner/skills/john-self-update',
                                  self_update_skill, root, 'owner-self-update-skill', plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
+        p_unit_src = release / 'native/host/john-personal-wa.service'
+        p_unit = Path.home() / '.config/systemd/user/john-personal-wa.service'
+        was_personal_wa_active = False
+        if p_unit_src.is_file():
+            was_personal_wa_active = p_unit.exists() and subprocess.run(
+                ['systemctl', '--user', 'is-active', '--quiet', 'john-personal-wa']
+            ).returncode == 0
+            soul_backups.append((p_unit, p_unit.read_bytes() if p_unit.exists() else None))
+            p_unit.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+            shutil.copyfile(p_unit_src, p_unit)
         checked(['systemctl', '--user', 'daemon-reload'])
         ensure_idle(root)
         restart_attempted = True
         checked(['systemctl', '--user', 'restart', 'john-native'])
         wait_healthy(root)
+        if was_personal_wa_active:
+            subprocess.run(['systemctl', '--user', 'restart', 'john-personal-wa'], check=False)
         if current.resolve() != release.resolve():
             raise RuntimeError('Startup guard restored another release; activation rejected.')
     except Exception:

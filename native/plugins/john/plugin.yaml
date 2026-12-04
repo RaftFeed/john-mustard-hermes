@@ -12,6 +12,7 @@ provides_tools:
   - john_tag_members
   - john_workflow
   - john_briefing
+  - john_personal_wa
 provides_hooks:
   - pre_gateway_dispatch
   - post_gateway_admission
