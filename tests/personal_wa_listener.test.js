@@ -5,11 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  MAX_MEDIA_BYTES,
   PersonalWaStore,
   createPersonalWaListener,
   ensureApiToken,
   expandWhitelistAliases,
   extractMessagePayload,
+  isRelevantMediaCandidate,
   normalizeJid,
   startPersonalWaServer,
 } from '../native/personal_wa/listener.mjs';
@@ -281,4 +283,89 @@ test('listener.mjs CLI entrypoint resolves symlinks (realpathSync)', async (t) =
   });
   assert.notEqual(res.status, 0);
   assert.ok(res.stderr.includes('JOHN_HERMES_SOURCE'), `Expected CLI to run via symlink, got stderr=${res.stderr}`);
+});
+
+test('selective media candidate filter and queuing respect relevance keywords and 5MB cap', async (t) => {
+  assert.equal(isRelevantMediaCandidate({ mediaKind: 'image', body: 'Ini jadwal kuliah semester baru' }), true);
+  assert.equal(isRelevantMediaCandidate({ mediaKind: 'document', mediaHint: 'application/pdf | Jadwal_UAS.pdf' }), true);
+  assert.equal(isRelevantMediaCandidate({ mediaKind: 'image', body: '', recentSenderText: 'cek surat edaran berikut' }), true);
+  assert.equal(isRelevantMediaCandidate({ mediaKind: 'image', body: 'makan siang bareng yuk' }), false);
+  assert.equal(isRelevantMediaCandidate({ mediaKind: 'sticker', body: 'jadwal' }), false);
+  assert.equal(isRelevantMediaCandidate({ mediaKind: 'document', mediaHint: 'application/zip | tugas.zip', body: 'tugas' }), false);
+
+  const { dir, defer } = makeTempDir(t);
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+
+  const wlGroup = '1203630111222@g.us';
+  store.addWhitelist(wlGroup, 'InformatIEEEon', 'kuliah');
+
+  let downloads = 0;
+  const listener = createPersonalWaListener({
+    store,
+    sessionDir: path.join(dir, 'session'),
+    tmpDir: path.join(dir, 'tmp'),
+    downloadMedia: async (msg) => {
+      downloads += 1;
+      if (msg.key.id === 'img-big') {
+        return Buffer.alloc(MAX_MEDIA_BYTES + 10);
+      }
+      return Buffer.from('%PDF-1.4 fake payload');
+    },
+  });
+
+  const outcome = listener.processUpsert({
+    messages: [
+      {
+        key: { remoteJid: wlGroup, participant: '628111@s.whatsapp.net', id: 'txt-pre', fromMe: false },
+        pushName: 'Koor',
+        messageTimestamp: 1796300100,
+        message: { conversation: 'Berikut pengumuman jadwal praktikum' },
+      },
+      {
+        // Uncaptioned image right after relevant text from same sender -> downloaded & queued
+        key: { remoteJid: wlGroup, participant: '628111@s.whatsapp.net', id: 'img-ok', fromMe: false },
+        pushName: 'Koor',
+        messageTimestamp: 1796300120,
+        message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 1024 } },
+      },
+      {
+        // Relevant PDF -> downloaded & queued
+        key: { remoteJid: wlGroup, participant: '628222@s.whatsapp.net', id: 'pdf-ok', fromMe: false },
+        pushName: 'Sekre',
+        messageTimestamp: 1796300130,
+        message: {
+          documentMessage: {
+            mimetype: 'application/pdf',
+            fileName: 'Jadwal_Rapat.pdf',
+            caption: 'Lampiran rapat',
+            fileLength: 2048,
+          },
+        },
+      },
+      {
+        // Irrelevant meme image from another sender -> NOT downloaded
+        key: { remoteJid: wlGroup, participant: '628333@s.whatsapp.net', id: 'img-meme', fromMe: false },
+        pushName: 'Teman',
+        messageTimestamp: 1796300140,
+        message: { imageMessage: { mimetype: 'image/jpeg', caption: 'lucu banget wkwk', fileLength: 1024 } },
+      },
+      {
+        // Oversized (>5MB) -> skipped safely
+        key: { remoteJid: wlGroup, participant: '628222@s.whatsapp.net', id: 'img-big', fromMe: false },
+        pushName: 'Sekre',
+        messageTimestamp: 1796300150,
+        message: { imageMessage: { mimetype: 'image/png', caption: 'jadwal besar', fileLength: MAX_MEDIA_BYTES + 1 } },
+      },
+    ],
+  });
+
+  await outcome.mediaPromise;
+  assert.equal(downloads, 2);
+  const queued = store.db.prepare('SELECT * FROM media_queue ORDER BY id ASC').all();
+  assert.equal(queued.length, 2);
+  assert.equal(queued[0].status, 'ready');
+  const meta0 = JSON.parse(queued[0].media_key_json);
+  assert.equal(fs.existsSync(meta0.tmp_path), true);
+  assert.equal(queued[1].mime_type, 'application/pdf');
 });

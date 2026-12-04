@@ -20,6 +20,7 @@ DEFAULT_ROOT = default_knowledge_root()
 MAX_CONTEXT_CHARS = 12000  # ~4000 tokens budget for knowledge
 MAX_FILE_CHARS = 3000
 MAX_EPISODE_CHARS = 1200
+MAX_PERSONAL_CHAT_CHARS = 1600
 RECENT_EPISODES_LIMIT = 2
 
 
@@ -54,7 +55,7 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                  include_facts=True, include_inventory=True, include_world=True,
                  include_episodes=False, include_evolution=False,
                  chat_id=None, include_chat_summaries=False,
-                 extra_sender_keys=None):
+                 include_personal_chats=False, extra_sender_keys=None):
     """Return a markdown context string of relevant knowledge files.
 
     Always loaded when enabled: ``people/{sender}.md``,
@@ -138,6 +139,34 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                         chat_budget += len(content)
 
     hints = [str(hint) for hint in (topic_hints or []) if hint]
+    if include_personal_chats:
+        p_dir = root / 'personal_chats'
+        if p_dir.is_dir():
+            candidates = []
+            for chat_subdir in sorted(p_dir.iterdir()):
+                if not chat_subdir.is_dir():
+                    continue
+                dated = sorted(
+                    [p for p in chat_subdir.glob('*.md') if re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.stem)],
+                    key=lambda p: p.stem,
+                    reverse=True,
+                )[:RECENT_EPISODES_LIMIT]
+                for p_path in dated:
+                    content = _read_safe(p_path, max_chars=MAX_PERSONAL_CHAT_CHARS)
+                    if not content:
+                        continue
+                    matched = bool(hints and _keyword_match(f'{chat_subdir.name}_{p_path.name}', hints, content))
+                    candidates.append((matched, p_path.stem, chat_subdir.name, p_path, content))
+            candidates.sort(key=lambda item: (0 if item[0] else 1, -int(item[1].replace('-', ''))))
+            p_budget = 0
+            for _, stem, chat_key, p_path, content in candidates:
+                remaining = MAX_PERSONAL_CHAT_CHARS - p_budget
+                if remaining <= 0:
+                    break
+                excerpt = content[:remaining]
+                _add(f'KONTEKS WA PRIBADI: {chat_key}/{stem}', excerpt, p_path)
+                p_budget += len(excerpt)
+
     if hints:
         folders = []
         if include_facts:

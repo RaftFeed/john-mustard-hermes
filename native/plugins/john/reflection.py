@@ -45,7 +45,9 @@ MAX_CHAT_TRANSCRIPT_MESSAGES = 120
 MAX_CHAT_TRANSCRIPT_CHARS = 12000
 MAX_ACTIVE_CHATS_PER_NIGHT = 15
 MIN_CHAT_MESSAGES_FOR_SUMMARY = 3
-WRITABLE_CATEGORIES = frozenset({'episodes', 'learned', 'preferences', 'chats'})
+MIN_PERSONAL_CHAT_CHARS = 25
+RAW_MESSAGE_RETENTION_DAYS = 7
+WRITABLE_CATEGORIES = frozenset({'episodes', 'learned', 'preferences', 'chats', 'personal_chats'})
 
 _KEY_TIME = 'john_reflection_time'
 _KEY_JOB = 'john_reflection_job_id'
@@ -107,7 +109,7 @@ def _safe_write(knowledge_root, folder, filename, content):
     directory = (root / folder).resolve()
     target = (directory / filename).resolve()
     rel = target.relative_to(directory)
-    expected_depth = 2 if folder == 'chats' else 1
+    expected_depth = 2 if folder in {'chats', 'personal_chats'} else 1
     if len(rel.parts) != expected_depth:
         raise ValueError('Path refleksi keluar dari direktori knowledge.')
     frozen.check_write_allowed(str(target))
@@ -398,12 +400,11 @@ def prune_old_episodes(knowledge_root, *, keep=MAX_EPISODE_DAYS):
     return removed
 
 
-def prune_old_chat_summaries(knowledge_root, *, keep=MAX_EPISODE_DAYS):
-    chats_dir = Path(knowledge_root) / 'chats'
-    if not chats_dir.is_dir():
+def _prune_dated_subdirs(base_dir, *, keep=MAX_EPISODE_DAYS):
+    if not base_dir.is_dir():
         return 0
     removed = 0
-    for chat_dir in sorted(chats_dir.iterdir()):
+    for chat_dir in sorted(base_dir.iterdir()):
         if not chat_dir.is_dir():
             continue
         dated = sorted(
@@ -420,6 +421,14 @@ def prune_old_chat_summaries(knowledge_root, *, keep=MAX_EPISODE_DAYS):
     return removed
 
 
+def prune_old_chat_summaries(knowledge_root, *, keep=MAX_EPISODE_DAYS):
+    return _prune_dated_subdirs(Path(knowledge_root) / 'chats', keep=keep)
+
+
+def prune_old_personal_chat_summaries(knowledge_root, *, keep=MAX_EPISODE_DAYS):
+    return _prune_dated_subdirs(Path(knowledge_root) / 'personal_chats', keep=keep)
+
+
 def _owner_dm_chat_ids(owner_aliases_set):
     ids = set()
     for alias in owner_aliases_set or ():
@@ -432,9 +441,10 @@ def _owner_dm_chat_ids(owner_aliases_set):
 
 
 def distill_chat_day(today_str, chat_info, *, llm_call=None,
-                     api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL):
+                     api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL,
+                     min_messages=MIN_CHAT_MESSAGES_FOR_SUMMARY):
     messages = [m for m in (chat_info.get('messages') or []) if str(m.get('body') or '').strip()]
-    if len(messages) < MIN_CHAT_MESSAGES_FOR_SUMMARY:
+    if len(messages) < min_messages:
         return []
     recent = messages[-MAX_CHAT_TRANSCRIPT_MESSAGES:]
     lines = []
@@ -451,7 +461,7 @@ def distill_chat_day(today_str, chat_info, *, llm_call=None,
         lines.append(line)
         total += len(line) + 1
     lines.reverse()
-    if len(lines) < MIN_CHAT_MESSAGES_FOR_SUMMARY:
+    if len(lines) < min_messages:
         return []
     payload = json.dumps({
         'date_wib': today_str,
@@ -507,6 +517,101 @@ def summarize_active_chats(store, knowledge_root, today_str, *, owner_aliases_se
     }
 
 
+def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
+                                personal_wa_dir=None, llm_call=None,
+                                api_url=DEFAULT_LLM_URL, api_key='',
+                                model=DEFAULT_LLM_MODEL, max_chats=MAX_ACTIVE_CHATS_PER_NIGHT,
+                                now_sec=None):
+    from .personal_wa import PersonalWaStore, resolve_personal_wa_config
+
+    cfg = resolve_personal_wa_config(install_root=install_root, personal_wa_dir=personal_wa_dir)
+    db_path = cfg['db_path']
+    if not db_path.is_file():
+        return {
+            'summarized_personal_chats': [],
+            'pruned_personal_summaries': 0,
+            'pruned_personal_messages': 0,
+        }
+
+    day_start = datetime.strptime(today_str, '%Y-%m-%d').replace(tzinfo=WIB)
+    start_ts = day_start.timestamp()
+    end_ts = (day_start + timedelta(days=1)).timestamp()
+    current_sec = end_ts if now_sec is None else float(now_sec)
+    raw_cutoff_sec = current_sec - RAW_MESSAGE_RETENTION_DAYS * 86400
+    raw_cutoff_ms = int(raw_cutoff_sec * 1000)
+
+    summarized = []
+    pruned_messages = 0
+
+    with closing(PersonalWaStore(db_path)) as pwa_store:
+        rows = pwa_store.db.execute(
+            '''SELECT m.chat_id, COALESCE(NULLIF(w.chat_name, ''), m.chat_id) AS chat_name,
+                      m.sender_name, m.from_me, m.ts, m.body
+               FROM messages m
+               JOIN whitelist w ON w.chat_id = m.chat_id AND w.enabled = 1
+               WHERE m.ts >= ? AND m.ts < ? AND m.body != ''
+               ORDER BY m.ts ASC, m.id ASC''',
+            (start_ts, end_ts),
+        ).fetchall()
+
+        grouped = {}
+        for row in rows:
+            cid = row['chat_id']
+            bucket = grouped.setdefault(cid, {
+                'chat_id': cid,
+                'chat_name': row['chat_name'] or cid,
+                'chat_type': 'group' if cid.endswith('@g.us') else 'dm',
+                'messages': [],
+                'chars': 0,
+            })
+            sender = 'Owner' if row['from_me'] else (row['sender_name'] or 'Kontak')
+            body = str(row['body'] or '').strip()
+            if not body:
+                continue
+            bucket['messages'].append({'ts': float(row['ts']), 'sender': sender, 'body': body})
+            bucket['chars'] += len(body)
+
+        eligible = [
+            (cid, info) for cid, info in grouped.items()
+            if info['messages'] and info['chars'] >= MIN_PERSONAL_CHAT_CHARS
+        ]
+        eligible.sort(key=lambda item: (-len(item[1]['messages']), item[0]))
+
+        for cid, info in eligible[:max_chats]:
+            chat_key = safe_chat_key(cid)
+            if not chat_key:
+                continue
+            try:
+                bullets = distill_chat_day(
+                    today_str, info, llm_call=llm_call,
+                    api_url=api_url, api_key=api_key, model=model,
+                    min_messages=1,
+                )
+            except Exception:
+                continue
+            if not bullets:
+                continue
+            label = str(info.get('chat_name') or cid)[:80]
+            content = '\n'.join([f'# Ringkasan WA Pribadi - {label} ({today_str})', *(f'- {b}' for b in bullets)]) + '\n'
+            _safe_write(knowledge_root, 'personal_chats', f'{chat_key}/{today_str}.md', content)
+            summarized.append(chat_key)
+
+        with pwa_store.db:
+            cur_msg = pwa_store.db.execute('DELETE FROM messages WHERE ts < ?', (raw_cutoff_sec,))
+            pruned_messages = int(cur_msg.rowcount or 0)
+            pwa_store.db.execute(
+                "DELETE FROM media_queue WHERE status != 'ready' AND created_at < ?",
+                (raw_cutoff_ms,),
+            )
+
+    pruned_summaries = prune_old_personal_chat_summaries(knowledge_root)
+    return {
+        'summarized_personal_chats': summarized,
+        'pruned_personal_summaries': pruned_summaries,
+        'pruned_personal_messages': pruned_messages,
+    }
+
+
 def _compact_oversized_files(knowledge_root, oversized, distilled, today_str):
     compacted = []
     stamp = f'{today_str} 23:50 WIB'
@@ -531,8 +636,8 @@ def _compact_oversized_files(knowledge_root, oversized, distilled, today_str):
 
 
 def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=None,
-                   knowledge_root=None, state_db=None, llm_call=None, weekly_llm_call=None,
-                   chat_llm_call=None):
+                   knowledge_root=None, state_db=None, personal_wa_dir=None,
+                   llm_call=None, weekly_llm_call=None, chat_llm_call=None):
     """Execute nightly consolidation silently (never sends WhatsApp messages)."""
     database = _resolve_db_path(database)
     now_ts = now_ms() if now is None else int(now)
@@ -584,14 +689,40 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
             )
             has_owner_work = bool(turns or today_bullets or oversized)
 
-            if not has_owner_work and not has_chat_work:
-                cutoff_date = (now_dt - timedelta(days=2)).strftime('%Y-%m-%d')
-                store.prune_chat_logs(cutoff_date)
-                return _record({'status': 'idle', 'hygiene': hygiene, 'turns': 0, 'summarized_chats': []})
-
             api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL)
             api_key = _resolve_secret('OPENAI_API_KEY', '')
             model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL)
+
+            install_root = None
+            if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
+                install_root = Path(home).parents[2]
+
+            if not has_owner_work and not has_chat_work:
+                cutoff_date = (now_dt - timedelta(days=2)).strftime('%Y-%m-%d')
+                store.prune_chat_logs(cutoff_date)
+                personal_res = summarize_personal_wa_chats(
+                    knowledge_root, today_str,
+                    install_root=install_root,
+                    personal_wa_dir=personal_wa_dir,
+                    llm_call=(chat_llm_call or llm_call),
+                    api_url=api_url, api_key=api_key, model=model,
+                    now_sec=(now_ts / 1000.0),
+                )
+                if personal_res['summarized_personal_chats']:
+                    return _record({
+                        'status': 'completed',
+                        'hygiene': hygiene,
+                        'turns': 0,
+                        'summarized_chats': [],
+                        **personal_res,
+                    })
+                return _record({
+                    'status': 'idle',
+                    'hygiene': hygiene,
+                    'turns': 0,
+                    'summarized_chats': [],
+                    **personal_res,
+                })
 
             distilled = {
                 'episode_bullets': [],
@@ -668,6 +799,14 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 llm_call=(chat_llm_call or llm_call),
                 api_url=api_url, api_key=api_key, model=model,
             )
+            personal_res = summarize_personal_wa_chats(
+                knowledge_root, today_str,
+                install_root=install_root,
+                personal_wa_dir=personal_wa_dir,
+                llm_call=(chat_llm_call or llm_call),
+                api_url=api_url, api_key=api_key, model=model,
+                now_sec=(now_ts / 1000.0),
+            )
 
             return _record({
                 'status': 'completed',
@@ -683,6 +822,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 'summarized_chats': chat_summary_res['summarized_chats'],
                 'pruned_chat_summaries': chat_summary_res['pruned_chat_summaries'],
                 'pruned_chat_logs': chat_summary_res['pruned_chat_logs'],
+                **personal_res,
             })
     finally:
         store.close()

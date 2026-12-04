@@ -1,5 +1,16 @@
 # John Mustard Hermes — konteks proyek
 
+## Personal WA (#1) Selective Media OCR, Memori Malam Layer 3 & Kalibrasi Mingguan (Fase 3) — 2026-12-04 WIB
+
+- **Media selektif di sidecar (`native/personal_wa/listener.mjs`, `native/plugins/john/personal_wa_media.py`, `personal_wa_triage.py`):**
+  - Sidecar WA #1 hanya mengunduh & memasukkan ke `media_queue` lampiran **gambar atau PDF (`<= 5 MB`)** yang caption, nama berkas (dengan normalisasi `_`), atau teks pengirim sama dalam 120 detik memuat kata kunci jadwal/tugas/rapat/pengumuman (`isRelevantMediaCandidate`); stiker, audio, video, dan berkas non-PDF dilewati total.
+  - `personal_wa_media.py` mengekstrak teks PDF (`pymupdf`/`pypdf`) dan OCR gambar (`cx/gpt-6-luna` loopback), menggabungkannya ke `messages.body` sebelum triase, menolak symlink/path traversal di luar `tmp_root`, serta selalu menghapus berkas sementara di blok `finally`.
+- **Refleksi malam, isolasi Layer 3 & evolusi mingguan (`native/plugins/john/reflection.py`, `knowledge.py`, `persona.py`, `evolution.py`):**
+  - `reflection.py` merangkum chat WA #1 aktif harian ke `knowledge/personal_chats/<safe_chat_key>/YYYY-MM-DD.md` (retensi 14 hari) dan otomatis memangkas pesan mentah `personal_wa.db` lebih dari 7 hari.
+  - `knowledge.py` & `persona.py` menyuntikkan ringkasan `personal_chats/` (`MAX_PERSONAL_CHAT_CHARS = 1600`) **hanya untuk DM owner** (`include_personal_chats=bool(owner and not group)`), tidak pernah ke grup maupun DM non-owner.
+  - `evolution.py` (`run_weekly_review`) menyertakan metrik kalibrasi `personal_wa_feedback` dan sorotan `personal_chats/` 7 hari terakhir ke evaluasi mingguan. Tidak ada file beku yang disentuh.
+- **Verifikasi lokal:** `node --check native/personal_wa/listener.mjs`, `py_compile`, `npm test` exit 0 (325 Node pass termasuk 8 tes `tests/personal_wa_listener.test.js`, 1 skipped, semua self-test modul, `runner`, 11 bridge unittest), serta 81/81 unit test Python (`test_personal_wa`, `test_reflection`, `test_knowledge`, `test_persona_context`, `test_evolution`, `test_heartbeat`, `test_frozen_files`, `test_plugin_manifests`) lulus.
+
 ## Personal WA (#1) Triage, Policy Gate & Undo (Fase 2) + Fix Gate VPS — 2026-12-04 WIB
 
 - **Perbaikan gate deploy VPS (`native/plugins/john/wa_hooks.py`, `native/scripts/mention_patterns.py`):**

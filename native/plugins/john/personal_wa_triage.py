@@ -739,12 +739,26 @@ def apply_candidates(store, caller, candidates, *, chat_meta, messages_by_id,
 
 
 def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None,
-                     dispatch_native=None, llm_call=None, api_url=DEFAULT_LLM_URL,
-                     api_key='', model=DEFAULT_LLM_MODEL, fast_path_only=False,
-                     force=False, now=None):
+                     dispatch_native=None, llm_call=None, vision_call=None, pdf_extract=None,
+                     api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL,
+                     fast_path_only=False, force=False, now=None):
     ts_val = now_ms() if now is None else int(now)
     now_sec = ts_val / 1000.0
     now_dt = datetime.fromtimestamp(now_sec, WIB)
+
+    try:
+        from .personal_wa_media import process_media_queue
+        tmp_root = Path(pwa_store.db_path).resolve().parent / 'tmp'
+        process_media_queue(
+            pwa_store,
+            tmp_root=tmp_root,
+            vision_call=vision_call,
+            pdf_extract=pdf_extract,
+            api_url=api_url,
+            api_key=api_key,
+        )
+    except Exception:
+        pass
 
     wl_rows = pwa_store.db.execute(
         'SELECT chat_id, chat_name, role_label FROM whitelist WHERE enabled = 1 ORDER BY chat_id ASC'

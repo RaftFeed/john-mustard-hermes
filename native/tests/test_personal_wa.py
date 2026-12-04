@@ -724,6 +724,188 @@ class PersonalWaPluginTests(unittest.TestCase):
             else:
                 sys.modules['gateway.platform_registry'] = prev_pr
 
+    def test_phase3_selective_media_ocr_pdf_cleanup_and_triage_flow(self):
+        from john.identity import Caller
+        from john.personal_wa import PersonalWaStore, execute_personal_wa
+        from john.personal_wa_media import MAX_MEDIA_BYTES, process_media_queue
+        from john.store import Store
+
+        tmp_dir = self.pwa_dir / 'tmp'
+        tmp_dir.mkdir(parents=True)
+
+        img_file = tmp_dir / 'poster.jpg'
+        img_file.write_bytes(b'fake-jpeg-bytes')
+        pdf_file = tmp_dir / 'surat.pdf'
+        pdf_file.write_bytes(b'%PDF-1.4 fake')
+        big_file = tmp_dir / 'huge.jpg'
+        big_file.write_bytes(b'x' * (MAX_MEDIA_BYTES + 5))
+        outside_file = self.root / 'outside.txt'
+        outside_file.write_text('do-not-delete', encoding='utf-8')
+
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            pwa.whitelist_add(chat_id='1203630111222@g.us', chat_name='Grup Kuliah', role_label='kuliah')
+            with pwa.db:
+                for mid, kind, hint, body in (
+                    ('m-img', 'image', 'image/jpeg', 'Cek jadwal UTS'),
+                    ('m-pdf', 'document', 'application/pdf | surat.pdf', 'Lampiran tugas'),
+                    ('m-big', 'image', 'image/jpeg', 'Jadwal besar'),
+                    ('m-trav', 'image', 'image/jpeg', 'Traversal test'),
+                ):
+                    pwa.db.execute(
+                        '''INSERT INTO messages
+                           (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                           VALUES (?, ?, 'Dosen', '628555@s.whatsapp.net', 0, 1796300000.0, ?, '', ?, ?, NULL)''',
+                        ('1203630111222@g.us', mid, body, kind, hint),
+                    )
+                    row_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+                    path_map = {
+                        'm-img': (str(img_file), 'image/jpeg', 15),
+                        'm-pdf': (str(pdf_file), 'application/pdf', 13),
+                        'm-big': (str(big_file), 'image/jpeg', MAX_MEDIA_BYTES + 5),
+                        'm-trav': (str(outside_file), 'image/jpeg', 13),
+                    }
+                    fpath, mime, fsize = path_map[mid]
+                    pwa.db.execute(
+                        '''INSERT INTO media_queue
+                           (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                           VALUES (?, '1203630111222@g.us', ?, ?, ?, 'ready', 1796300000000)''',
+                        (row_id, json.dumps({'tmp_path': fpath}), mime, fsize),
+                    )
+
+            res = process_media_queue(
+                pwa,
+                tmp_root=tmp_dir,
+                vision_call=lambda raw, mime: 'UTS AI dilaksanakan 2026-12-10 jam 09:00 WIB',
+                pdf_extract=lambda path: 'Deadline Tugas Besar AI 2026-12-12 jam 23:59 WIB',
+            )
+            self.assertEqual(res, {'processed': 2, 'extracted': 2, 'failed': 2})
+
+            # Validated tmp files (including oversized inside tmp_root) deleted; outside traversal file untouched!
+            self.assertFalse(img_file.exists())
+            self.assertFalse(pdf_file.exists())
+            self.assertFalse(big_file.exists())
+            self.assertTrue(outside_file.is_file())
+
+            img_body = pwa.db.execute("SELECT body FROM messages WHERE message_id='m-img'").fetchone()[0]
+            pdf_body = pwa.db.execute("SELECT body FROM messages WHERE message_id='m-pdf'").fetchone()[0]
+            self.assertIn('[OCR/PDF]: UTS AI dilaksanakan 2026-12-10', img_body)
+            self.assertIn('[OCR/PDF]: Deadline Tugas Besar AI 2026-12-12', pdf_body)
+        finally:
+            pwa.close()
+
+    def test_phase3_reflection_personal_chats_knowledge_isolation_and_weekly_review(self):
+        from datetime import datetime, timedelta, timezone
+        from types import SimpleNamespace
+        from john.evolution import run_weekly_review
+        from john.knowledge import load_context, safe_chat_key
+        from john.personal_wa import PersonalWaStore
+        from john.personal_wa_triage import _bump_feedback
+        from john.persona import _knowledge_context
+        from john.reflection import MAX_EPISODE_DAYS, run_reflection, summarize_personal_wa_chats
+        from john.store import Store
+
+        wib = timezone(timedelta(hours=7))
+        now_dt = datetime(2026, 12, 4, 23, 50, tzinfo=wib)
+        now_ms_val = int(now_dt.timestamp() * 1000)
+        now_sec = now_dt.timestamp()
+        today_str = '2026-12-04'
+
+        kroot = self.root / 'knowledge'
+        for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'chats', 'personal_chats'):
+            (kroot / sub).mkdir(parents=True)
+        self.config['JOHN_KNOWLEDGE_ROOT'] = str(kroot)
+
+        chat_id = '1203630111222@g.us'
+        chat_key = safe_chat_key(chat_id)
+        # Seed 15 older daily summary files to verify 14-day retention pruning
+        old_dir = kroot / 'personal_chats' / chat_key
+        old_dir.mkdir(parents=True)
+        for day_offset in range(1, 16):
+            day = (now_dt.date() - timedelta(days=day_offset)).isoformat()
+            (old_dir / f'{day}.md').write_text(f'# Ringkasan {day}\n- Info lama {day}\n', encoding='utf-8')
+
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            pwa.whitelist_add(chat_id=chat_id, chat_name='Grup Kuliah AI', role_label='kuliah')
+            with pwa.db:
+                # 1 recent message from today (WIB)
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES (?, 'm-today', 'Dosen', '628555@s.whatsapp.net', 0, ?, 'Proyek akhir robotika dipresentasikan minggu depan di Lab A', '', '', '', ?)''',
+                    (chat_id, now_sec - 3600, now_sec),
+                )
+                # 1 stale message 8 days old -> must be purged!
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES (?, 'm-old', 'Dosen', '628555@s.whatsapp.net', 0, ?, 'Pesan lama 8 hari lalu', '', '', '', ?)''',
+                    (chat_id, now_sec - 8 * 86400, now_sec - 8 * 86400),
+                )
+        finally:
+            pwa.close()
+
+        refl_res = run_reflection(
+            str(self.bot_db),
+            ('628111@s.whatsapp.net', '90001@lid'),
+            now=now_ms_val,
+            knowledge_root=kroot,
+            personal_wa_dir=self.pwa_dir,
+            chat_llm_call=lambda usr_p: json.dumps({'bullets': ['Presentasi proyek akhir robotika minggu depan di Lab A.']}),
+        )
+        self.assertEqual(refl_res['status'], 'completed')
+        self.assertEqual(refl_res['summarized_personal_chats'], [chat_key])
+        self.assertEqual(refl_res['pruned_personal_messages'], 1)
+        self.assertEqual(refl_res['pruned_personal_summaries'], 2)  # 15 old + 1 new = 16 -> keep 14
+
+        summary_files = sorted(old_dir.glob('*.md'))
+        self.assertEqual(len(summary_files), MAX_EPISODE_DAYS)
+        self.assertTrue((old_dir / f'{today_str}.md').is_file())
+
+        pwa_check = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            remaining = pwa_check.db.execute('SELECT message_id FROM messages').fetchall()
+            self.assertEqual([r[0] for r in remaining], ['m-today'])
+        finally:
+            pwa_check.close()
+
+        # Verify owner-DM-only Layer 3 isolation
+        owner_ctx = load_context('rafid', ['robotika'], knowledge_root=kroot, include_personal_chats=True)
+        self.assertIn('KONTEKS WA PRIBADI', owner_ctx)
+        self.assertIn('Presentasi proyek akhir robotika', owner_ctx)
+
+        dummy_event = SimpleNamespace(
+            text='kapan presentasi robotika?',
+            source=SimpleNamespace(platform=SimpleNamespace(value='whatsapp'), user_id='90001@lid', chat_id='90001@lid'),
+        )
+        owner_dm_kb = _knowledge_context(dummy_event, 'rafid', self.config.get, owner=True, group=False, user_id='90001@lid')
+        group_kb = _knowledge_context(dummy_event, 'rafid', self.config.get, owner=True, group=True, user_id='90001@lid')
+        other_dm_kb = _knowledge_context(dummy_event, 'Teman', self.config.get, owner=False, group=False, user_id='628999@s.whatsapp.net')
+        self.assertIn('Presentasi proyek akhir robotika', owner_dm_kb)
+        self.assertNotIn('Presentasi proyek akhir robotika', group_kb)
+        self.assertNotIn('Presentasi proyek akhir robotika', other_dm_kb)
+
+        # Weekly review includes personal_wa_calibration + personal_wa_highlights
+        bot = Store(self.bot_db)
+        try:
+            _bump_feedback(bot.db, chat_id, auto=4, undo=3, now_ts=now_ms_val)
+            seen_payloads = []
+
+            def fake_weekly(payload_json):
+                seen_payloads.append(json.loads(payload_json))
+                return '- Evaluasi mingguan: pantau proyek robotika dan kalibrasi Grup Kuliah AI.'
+
+            weekly = run_weekly_review(bot, ('628111@s.whatsapp.net',), kroot, now=now_ms_val, llm_call=fake_weekly)
+            self.assertEqual(weekly['status'], 'completed')
+            self.assertEqual(len(seen_payloads), 1)
+            self.assertIn('personal_wa_calibration', seen_payloads[0])
+            self.assertEqual(seen_payloads[0]['personal_wa_calibration'][0]['undo_count'], 3)
+            self.assertIn('personal_wa_highlights', seen_payloads[0])
+            self.assertIn('robotika', seen_payloads[0]['personal_wa_highlights'][0]['content'])
+        finally:
+            bot.close()
+
 
 if __name__ == '__main__':
     unittest.main()

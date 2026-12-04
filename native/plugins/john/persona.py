@@ -300,6 +300,7 @@ def _knowledge_context(event, sender_name, read_config, *, owner=False, group=Fa
                             include_evolution=bool(owner and not group),
                             chat_id=getattr(getattr(event, 'source', None), 'chat_id', None),
                             include_chat_summaries=bool(group or not owner),
+                            include_personal_chats=bool(owner and not group),
                             extra_sender_keys=extra_keys)
     except (OSError, ValueError, TypeError):
         return ''
