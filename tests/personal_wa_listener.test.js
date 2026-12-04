@@ -247,6 +247,7 @@ test('read-only localhost control API enforces loopback, bearer auth, GET-only, 
   assert.equal(health.connected, true);
   assert.equal(health.whitelist_count, 1);
   assert.equal(health.directory_count, 1);
+  assert.equal(health.unprocessed_count, 0);
 
   // GET /chats
   const chatsRes = await fetch(`${base}/chats`, { headers: { Authorization: `Bearer ${token}` } });

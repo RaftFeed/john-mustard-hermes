@@ -1,5 +1,16 @@
 # John Mustard Hermes — konteks proyek
 
+## Personal WA (#1) Triage, Policy Gate & Undo (Fase 2) + Fix Gate VPS — 2026-12-04 WIB
+
+- **Perbaikan gate deploy VPS (`native/plugins/john/wa_hooks.py`, `native/scripts/mention_patterns.py`):**
+  - `wa_hooks.py` memakai `snapshot_registration` alih-alih `platform_registry.get('whatsapp')` agar registrasi plugin `john` tidak memicu pemuatan plugin `whatsapp` secara rekursif/timeout 10 detik saat `PluginManager.discover_and_load()`.
+  - `mention_patterns.py` menulis `whatsapp.mention_patterns` memakai `hermes_yaml.roundtrip_yaml()` dalam block style + `DoubleQuotedScalarString` agar pola regex `"(?i)\\bjohn\\b"` tidak rusak saat ditulis setelah flow mapping.
+- **Implementasi Fase 2 (`native/plugins/john/personal_wa_triage.py`, `personal_wa.py`, `schemas.py`, `tools.py`, `heartbeat.py`, `briefing.py`, `native/host/HEARTBEAT.md`, `knowledge/tools/inventory.md`, `native/personal_wa/listener.mjs`):**
+  - Ekstraktor loopback nol-tool (`cx/gpt-6-luna`, JSON terstruktur) + **Policy Gate deterministik** di Python: allowlist aksi (`create_todo`/`update_todo`/`create_reminder`/`update_reminder`/`create_commitment`), `fromMe == True` untuk komitmen, verifikasi tumpang tindih leksikal target pada pesan asli sebelum auto-update/soft-delete (target ambigu otomatis turun ke antrean konfirmasi `personal_wa_pending`), penjagaan prompt-injection & ID pesan palsu, dedup 7 hari, serta circuit breaker (`5`/chat/3 jam, `15`/hari global).
+  - Audit & 1-pesan undo (`personal_wa_actions` menyimpan `before_json`/`after_json`, termasuk `restore_task` untuk pembatalan todo + kalibrasi otomatis lantai keyakinan `+0.05` hingga `0.95` setelah `>=3` undo).
+  - Fast-path kata kunci mendesak (debounce 120 detik), triase hening selama jam senyap `heartbeat.py`, sensor `personal_wa_pending`/`personal_wa_audit`, serta footer khusus DM owner di `briefing.py`. Tidak ada file beku yang disentuh.
+- **Verifikasi lokal:** `node --check`, `py_compile`, 64 tes Python (`test_personal_wa`, `test_heartbeat`, `test_frozen_files`, `test_plugin_manifests`, `test_evolution`, `test_mention_patterns`, `test_mentions`, `test_group_context`) lulus (61 pass, 3 skipped butuh `HERMES_SOURCE`), dan `npm test` exit 0 (323 Node pass, 1 skipped, self-test modul, `runner`, 11 bridge unittest).
+
 ## Personal WA (#1) Read-Only Sidecar & Whitelist (Fase 1) — 2026-12-04 WIB
 
 - **Spesifikasi lengkap (`docs/plans/personal-wa-source-of-truth-spec.md`):** arsitektur 3 fase agar John (WA #2) dapat membaca chat/grup WA pribadi (#1) yang di-whitelist secara aman (read-only sidecar, pemisahan DB `personal_wa.db` vs `bot.db`, triage + Policy Gate deterministik, Silent Auto-Write untuk keyakinan tinggi + Confirm queue untuk yang ragu, audit `before_json`/`after_json` + undo, OCR selektif, serta integrasi Living Agent ke `heartbeat.py`, `briefing.py`, `reflection.py`, `knowledge.py`, dan `evolution.py`).

@@ -135,9 +135,15 @@ SCHEMAS = [
            'This tool never sends WhatsApp messages from WA #1. '
            'status: check pairing, loopback sidecar health, DB counts, and active whitelist. '
            'list_chats: search discovered WA #1 chat/group metadata (chat_id, chat_name, chat_type, whitelisted). '
-           'whitelist_add: authorize a WA #1 chat_id or exact/unique chat_name (with optional role_label like kuliah/organisasi). '
-           'whitelist_remove: disable a chat from the WA #1 whitelist.',
-           ['status', 'list_chats', 'whitelist_add', 'whitelist_remove'],
-           {'chat_id': STRING, 'chat_name': STRING, 'role_label': STRING,
-            'query': STRING, 'whitelisted_only': {'type': 'boolean'}}),
+           'whitelist_add / whitelist_remove: manage authorized WA #1 chats and optional role_label (kuliah/organisasi). '
+           'pending_list / confirm / reject: review and approve or reject uncertain extracted tasks/events. '
+           'audit / undo: inspect silent auto-writes or undo an auto-created/updated item by action id (or latest). '
+           'search_raw: search whitelisted WA #1 message history. '
+           'sync_now: run deterministic Policy Gate triage immediately on unprocessed whitelisted messages.',
+           ['status', 'list_chats', 'whitelist_add', 'whitelist_remove',
+            'pending_list', 'confirm', 'reject', 'audit', 'undo', 'search_raw', 'sync_now'],
+           {'id': ID, 'chat_id': STRING, 'chat_name': STRING, 'role_label': STRING,
+            'query': STRING, 'whitelisted_only': {'type': 'boolean'},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
+            'fast_path_only': {'type': 'boolean'}}),
 ]

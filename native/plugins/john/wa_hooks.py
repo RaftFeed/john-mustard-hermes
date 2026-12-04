@@ -62,11 +62,34 @@ def _hook_platform_registry():
     with _LOCK:
         patchers = list(_PATCHERS)
 
-    try:
-        entry = platform_registry.get('whatsapp')
-    except Exception:
-        entry = None
-    _apply_all_to_entry(entry, patchers)
+    entries_to_patch = []
+    snap = getattr(platform_registry, 'snapshot_registration', None)
+    if callable(snap):
+        scopes = [None]
+        scope_fn = getattr(platform_registry, 'current_scope_key', None)
+        if callable(scope_fn):
+            try:
+                cur_scope = scope_fn()
+                if cur_scope is not None:
+                    scopes.append(cur_scope)
+            except Exception:
+                pass
+        for scope in scopes:
+            try:
+                entry, _ = snap('whatsapp', scope=scope)
+                if entry is not None and entry not in entries_to_patch:
+                    entries_to_patch.append(entry)
+            except Exception:
+                pass
+    else:
+        try:
+            entry = (getattr(platform_registry, '_entries', None) or {}).get('whatsapp')
+            if entry is not None:
+                entries_to_patch.append(entry)
+        except Exception:
+            pass
+    for entry in entries_to_patch:
+        _apply_all_to_entry(entry, patchers)
 
     orig_register = getattr(platform_registry, 'register', None)
     if callable(orig_register) and not getattr(orig_register, '_john_wa_hooks', False):

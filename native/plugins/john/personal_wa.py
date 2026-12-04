@@ -380,7 +380,8 @@ def _fetch_live_chats(url, token='', *, http_get=None):
     return []
 
 
-def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None):
+def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None,
+                        dispatch_native=None, llm_call=None):
     del name
     caller.require_owner()
     if caller.chat_id.endswith('@g.us'):
@@ -389,6 +390,24 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None):
     action = args['action']
     cfg = resolve_personal_wa_config(read_config)
     paired = (cfg['session_dir'] / 'creds.json').is_file()
+
+    def _open_bot_store():
+        from .store import Store
+        database = _read_setting(read_config, 'JOHN_DB_PATH', '')
+        if not database:
+            raise ValueError('Database John belum dikonfigurasi.')
+        return Store(database)
+
+    def _knowledge_root():
+        kroot = _read_setting(read_config, 'JOHN_KNOWLEDGE_ROOT', '')
+        return Path(kroot).expanduser() if kroot else default_knowledge_root(__file__)
+
+    def _home_dir():
+        try:
+            from hermes_constants import get_hermes_home
+            return Path(get_hermes_home())
+        except Exception:
+            return None
 
     with closing(PersonalWaStore(cfg['db_path'])) as store:
         if action == 'status':
@@ -412,7 +431,7 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None):
             chats = store.list_chats(
                 query=args.get('query', ''),
                 whitelisted_only=bool(args.get('whitelisted_only', False)),
-                limit=50,
+                limit=int(args.get('limit') or 50),
             )
             if not chats and not args.get('whitelisted_only'):
                 live = _fetch_live_chats(cfg['url'], cfg['token'], http_get=http_get)
@@ -432,7 +451,7 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None):
                         'role_label': '',
                         'updated_at': entry.get('updated_at') or 0,
                     })
-                chats = chats[:50]
+                chats = chats[:int(args.get('limit') or 50)]
             return {'chats': chats, 'total': len(chats), 'paired': paired}
 
         if action == 'whitelist_add':
@@ -451,6 +470,87 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None):
                 chat_id=args.get('chat_id', ''),
                 chat_name=args.get('chat_name', ''),
             )
+
+        if action == 'search_raw':
+            from .personal_wa_triage import search_raw_messages
+            items = search_raw_messages(
+                store,
+                args.get('query', ''),
+                chat_id=args.get('chat_id', ''),
+                chat_name=args.get('chat_name', ''),
+                limit=int(args.get('limit') or 20),
+            )
+            return {'items': items, 'total': len(items)}
+
+        from .personal_wa_triage import (
+            DEFAULT_LLM_MODEL,
+            DEFAULT_LLM_URL,
+            confirm_pending,
+            list_audit,
+            list_pending,
+            reject_pending,
+            run_triage_cycle,
+            undo_action,
+        )
+
+        with closing(_open_bot_store()) as bot_store:
+            if action == 'pending_list':
+                items = list_pending(bot_store, limit=int(args.get('limit') or 20))
+                return {'items': items, 'total': len(items)}
+
+            if action == 'confirm':
+                return confirm_pending(
+                    bot_store,
+                    caller,
+                    args.get('id'),
+                    knowledge_root=_knowledge_root(),
+                    home=_home_dir(),
+                    dispatch_native=dispatch_native,
+                )
+
+            if action == 'reject':
+                return reject_pending(bot_store, args.get('id'))
+
+            if action == 'audit':
+                items = list_audit(
+                    bot_store,
+                    limit=int(args.get('limit') or 15),
+                    chat_id=args.get('chat_id') or None,
+                )
+                return {'items': items, 'total': len(items)}
+
+            if action == 'undo':
+                return undo_action(
+                    bot_store,
+                    caller,
+                    args.get('id'),
+                    knowledge_root=_knowledge_root(),
+                    home=_home_dir(),
+                    dispatch_native=dispatch_native,
+                )
+
+            if action == 'sync_now':
+                api_url = (
+                    _read_setting(read_config, 'JOHN_PERSONAL_WA_TRIAGE_URL', '')
+                    or _read_setting(read_config, 'JOHN_HEARTBEAT_API_URL', '')
+                    or DEFAULT_LLM_URL
+                )
+                api_key = _read_setting(read_config, 'OPENAI_API_KEY', '')
+                model = _read_setting(read_config, 'JOHN_PERSONAL_WA_TRIAGE_MODEL', '') or DEFAULT_LLM_MODEL
+                return run_triage_cycle(
+                    store,
+                    bot_store,
+                    caller,
+                    knowledge_root=_knowledge_root(),
+                    home=_home_dir(),
+                    dispatch_native=dispatch_native,
+                    llm_call=llm_call,
+                    api_url=api_url,
+                    api_key=api_key,
+                    model=model,
+                    fast_path_only=bool(args.get('fast_path_only', False)),
+                    force=True,
+                )
 
     raise ValueError(f'Aksi john_personal_wa tidak dikenal: {action}')
 

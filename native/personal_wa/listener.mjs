@@ -372,10 +372,14 @@ export class PersonalWaStore {
     const messageCount = this.db
       .prepare('SELECT COUNT(*) AS count FROM messages')
       .get().count;
+    const unprocessedCount = this.db
+      .prepare('SELECT COUNT(*) AS count FROM messages WHERE processed_at IS NULL')
+      .get().count;
     return {
       whitelist_count: Number(whitelistCount || 0),
       directory_count: Number(directoryCount || 0),
       message_count: Number(messageCount || 0),
+      unprocessed_count: Number(unprocessedCount || 0),
     };
   }
 
@@ -661,6 +665,9 @@ export function createPersonalWaListener({
         if (typeof onQr === 'function') {
           onQr(qr);
         } else if (pairMode && !pairingPhone) {
+          if (process.env.JOHN_PERSONAL_WA_PRINT_RAW_QR === '1') {
+            logger?.log?.(`QR_RAW:${qr}`);
+          }
           const qrTerm = tryLoadQrTerminal(hermesSource);
           if (qrTerm?.generate) {
             qrTerm.generate(qr, { small: true });

@@ -737,6 +737,14 @@ def render_digest(store, caller, *, current=None):
         and (r.get('recurrence') or (r.get('event_at') or 0) >= now_ts)
     ]
     event_text = section(future_events, 'events', now)
+    if caller.owner:
+        try:
+            from .personal_wa_triage import render_briefing_personal_wa_footer
+            footer = render_briefing_personal_wa_footer(store, now_ts=now_ts)
+            if footer:
+                event_text = event_text + footer
+        except Exception:
+            pass
     event_bubble, _ = _card_boundary_truncate(event_text)
 
     return todo_bubble, event_bubble

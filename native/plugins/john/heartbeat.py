@@ -52,6 +52,8 @@ COOLDOWN_SECONDS = {
     'commitment_due': 24 * 3600,
     'evolution_ready': 24 * 3600,
     'personal_wa_health': 6 * 3600,
+    'personal_wa_pending': 6 * 3600,
+    'personal_wa_audit': 6 * 3600,
 }
 
 _KEY_CHAT = 'john_heartbeat_chat'
@@ -488,6 +490,12 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
         ))
     except Exception:
         pass
+    try:
+        from .personal_wa_triage import scan_personal_wa_audit, scan_personal_wa_pending
+        signals.extend(scan_personal_wa_pending(store))
+        signals.extend(scan_personal_wa_audit(store, now_ts=now_ts))
+    except Exception:
+        pass
     return signals
 
 
@@ -597,6 +605,55 @@ def _resolve_secret(key, default=''):
     return os.environ.get(key, default) or default
 
 
+def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
+                                    knowledge_root=None, llm_call=None):
+    try:
+        from contextlib import closing
+        from .identity import Caller
+        from .personal_wa import PersonalWaStore, resolve_personal_wa_config
+        from .personal_wa_triage import (
+            DEFAULT_LLM_MODEL as TRIAGE_MODEL,
+            DEFAULT_LLM_URL as TRIAGE_URL,
+            run_triage_cycle,
+        )
+
+        install_root = None
+        if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
+            install_root = Path(home).parents[2]
+        cfg = resolve_personal_wa_config(install_root=install_root)
+        if not (cfg['session_dir'] / 'creds.json').is_file() or not cfg['db_path'].is_file():
+            return None
+
+        saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
+        aliases = tuple(sorted(set(orig_aliases or ()) | ({saved_chat} if saved_chat else set())))
+        if not saved_chat or not aliases:
+            return None
+        caller = Caller(saved_chat, aliases, True)
+
+        if knowledge_root is None:
+            kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
+            knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
+        api_url = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_URL', '') or _resolve_secret('JOHN_HEARTBEAT_API_URL', TRIAGE_URL)
+        api_key = _resolve_secret('OPENAI_API_KEY', '')
+        model = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_MODEL', '') or TRIAGE_MODEL
+
+        with closing(PersonalWaStore(cfg['db_path'])) as pwa_store:
+            return run_triage_cycle(
+                pwa_store,
+                store,
+                caller,
+                knowledge_root=knowledge_root,
+                home=home,
+                llm_call=llm_call,
+                api_url=api_url,
+                api_key=api_key,
+                model=model,
+                now=now_ts,
+            )
+    except Exception:
+        return None
+
+
 def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=False,
                   home=None, knowledge_root=None, workflow_db=None, llm_call=None, send_fn=None):
     """Execute one heartbeat tick with lock, quiet-hours guard, cooldowns, and claim-before-send."""
@@ -623,22 +680,28 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             if store.get_setting(_KEY_PAUSED, '0') == '1':
                 return _record({'status': 'paused'})
 
-            if not force and is_quiet_hours(now_dt):
-                return _record({'status': 'quiet_hours'})
-
-            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '') or store.get_setting('owner_ids_cache', '')
-            curr_aliases = owner_aliases(owner_ids_str) if owner_ids_str else set(original_owner_aliases_tuple or ())
-            orig_aliases = set(original_owner_aliases_tuple or ())
-            saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
-            if not saved_chat or (curr_aliases and saved_chat not in curr_aliases) or (orig_aliases and saved_chat not in orig_aliases):
-                return _record({'status': 'failed', 'error': 'OWNER_NOT_AUTHORIZED'})
-
             if home is None:
                 try:
                     from hermes_constants import get_hermes_home
                     home = Path(get_hermes_home())
                 except Exception:
                     home = None
+
+            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '') or store.get_setting('owner_ids_cache', '')
+            curr_aliases = owner_aliases(owner_ids_str) if owner_ids_str else set(original_owner_aliases_tuple or ())
+            orig_aliases = set(original_owner_aliases_tuple or ())
+            saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
+
+            if not force and is_quiet_hours(now_dt):
+                if saved_chat and (not curr_aliases or saved_chat in curr_aliases) and (not orig_aliases or saved_chat in orig_aliases):
+                    _maybe_run_personal_wa_triage(
+                        store, curr_aliases or orig_aliases, now_ts=now_ts,
+                        home=home, knowledge_root=knowledge_root, llm_call=llm_call,
+                    )
+                return _record({'status': 'quiet_hours'})
+
+            if not saved_chat or (curr_aliases and saved_chat not in curr_aliases) or (orig_aliases and saved_chat not in orig_aliases):
+                return _record({'status': 'failed', 'error': 'OWNER_NOT_AUTHORIZED'})
 
             if workflow_db is None and home is not None:
                 workflow_db = Path(home) / 'kanban' / 'john-workflow.db'
@@ -650,6 +713,11 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
                 install_root = Path(home).parents[2]
             api_key = _resolve_secret('OPENAI_API_KEY', '')
+
+            _maybe_run_personal_wa_triage(
+                store, curr_aliases or orig_aliases, now_ts=now_ts,
+                home=home, knowledge_root=knowledge_root, llm_call=llm_call,
+            )
 
             signals = collect_signals(
                 store, curr_aliases or orig_aliases, now=now_ts,

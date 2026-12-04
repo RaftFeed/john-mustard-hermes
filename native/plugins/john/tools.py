@@ -60,7 +60,8 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         if name == 'john_personal_wa':
             from .personal_wa import execute_personal_wa
-            result = execute_personal_wa(name, args, caller=caller, read_config=read_config)
+            result = execute_personal_wa(name, args, caller=caller, read_config=read_config,
+                                         dispatch_native=dispatch_native)
             return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         database = read_config('JOHN_DB_PATH', '')
         if not database:
