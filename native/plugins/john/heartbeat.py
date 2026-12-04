@@ -483,6 +483,7 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
         from .personal_wa import scan_personal_wa_health
         signals.extend(scan_personal_wa_health(
             install_root=install_root,
+            knowledge_root=knowledge_root,
             http_get=http_get,
             personal_wa_dir=personal_wa_dir,
             personal_wa_url=personal_wa_url,
@@ -620,7 +621,7 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
         install_root = None
         if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
             install_root = Path(home).parents[2]
-        cfg = resolve_personal_wa_config(install_root=install_root)
+        cfg = resolve_personal_wa_config(install_root=install_root, knowledge_root=knowledge_root)
         if not (cfg['session_dir'] / 'creds.json').is_file() or not cfg['db_path'].is_file():
             return None
 

@@ -906,6 +906,43 @@ class PersonalWaPluginTests(unittest.TestCase):
         finally:
             bot.close()
 
+    def test_knowledge_root_isolates_personal_wa_path_and_health_scan(self):
+        from unittest.mock import patch
+        from john.heartbeat import collect_signals
+        from john.personal_wa import resolve_personal_wa_config, scan_personal_wa_health
+        from john.store import Store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            isolated_kroot = root / 'isolated' / 'knowledge'
+            unrelated_install = root / 'live-install'
+            unrelated_session = unrelated_install / 'personal-wa' / 'session'
+            unrelated_session.mkdir(parents=True, exist_ok=True)
+            (unrelated_session / 'creds.json').write_text('{"me":{"id":"628111:1@s.whatsapp.net"}}', encoding='utf-8')
+            isolated_kroot.mkdir(parents=True, exist_ok=True)
+
+            with patch('john.personal_wa.default_knowledge_root', return_value=unrelated_install / 'knowledge'):
+                cfg = resolve_personal_wa_config(knowledge_root=isolated_kroot)
+                self.assertEqual(cfg['data_dir'], isolated_kroot.parent / 'personal-wa')
+
+                signals = scan_personal_wa_health(
+                    knowledge_root=isolated_kroot,
+                    http_get=lambda url, **kw: (200, '{"ok":false,"connected":false}'),
+                )
+                self.assertEqual(signals, [])
+
+                bot = Store(self.bot_db)
+                try:
+                    hb_signals = collect_signals(
+                        bot,
+                        ('628111@s.whatsapp.net',),
+                        knowledge_root=isolated_kroot,
+                        http_get=lambda url, **kw: (200, '{"ok":false,"connected":false}'),
+                    )
+                finally:
+                    bot.close()
+                self.assertFalse(any(s.get('kind') == 'personal_wa_health' for s in hb_signals))
+
 
 if __name__ == '__main__':
     unittest.main()

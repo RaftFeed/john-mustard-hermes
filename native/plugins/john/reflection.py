@@ -524,7 +524,11 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
                                 now_sec=None):
     from .personal_wa import PersonalWaStore, resolve_personal_wa_config
 
-    cfg = resolve_personal_wa_config(install_root=install_root, personal_wa_dir=personal_wa_dir)
+    cfg = resolve_personal_wa_config(
+        install_root=install_root,
+        knowledge_root=knowledge_root,
+        personal_wa_dir=personal_wa_dir,
+    )
     db_path = cfg['db_path']
     if not db_path.is_file():
         return {

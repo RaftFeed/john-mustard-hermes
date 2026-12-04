@@ -76,13 +76,15 @@ def _read_setting(read_config, key, default=''):
     return val if val else default
 
 
-def resolve_personal_wa_config(read_config=None, *, install_root=None,
+def resolve_personal_wa_config(read_config=None, *, install_root=None, knowledge_root=None,
                                personal_wa_dir=None, personal_wa_url=None, personal_wa_token=None):
     raw_dir = str(personal_wa_dir or '').strip() or _read_setting(read_config, 'JOHN_PERSONAL_WA_DIR', '')
     if raw_dir:
         data_dir = Path(raw_dir).expanduser()
     elif install_root:
         data_dir = Path(install_root) / 'personal-wa'
+    elif knowledge_root:
+        data_dir = Path(knowledge_root).expanduser().parent / 'personal-wa'
     else:
         kroot = _read_setting(read_config, 'JOHN_KNOWLEDGE_ROOT', '')
         base = Path(kroot).expanduser().parent if kroot else default_knowledge_root(__file__).parent
@@ -555,12 +557,13 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None,
     raise ValueError(f'Aksi john_personal_wa tidak dikenal: {action}')
 
 
-def scan_personal_wa_health(*, install_root=None, read_config=None, http_get=None,
+def scan_personal_wa_health(*, install_root=None, knowledge_root=None, read_config=None, http_get=None,
                             personal_wa_dir=None, personal_wa_url=None, personal_wa_token=None):
     """Return a deterministic health signal only when personal WA #1 is paired/configured and unhealthy."""
     cfg = resolve_personal_wa_config(
         read_config,
         install_root=install_root,
+        knowledge_root=knowledge_root,
         personal_wa_dir=personal_wa_dir,
         personal_wa_url=personal_wa_url,
         personal_wa_token=personal_wa_token,
