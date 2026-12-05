@@ -125,6 +125,10 @@ export function createDashboard({ dataDir = process.env.DATA_DIR || join(here, '
         if (req.headers.origin && req.method!=='GET' && req.headers['x-csrf-token']!==token) throw fail(403,'Gunakan permintaan workspace yang terverifikasi.');
         let body='';for await (const chunk of req){body+=chunk;if(Buffer.byteLength(body)>16384)throw fail(413,'Permintaan terlalu besar.');}
         let parsed;try{parsed=body?JSON.parse(body):undefined;}catch{throw fail(400,'JSON tidak valid.');}
+        if (req.method === 'POST') {
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw fail(400, 'JSON harus berupa objek.');
+          parsed.url = await validateURL(parsed.url);
+        }
         return json(res,200,await request(url.pathname+url.search,req.method,parsed));
       }
       if (!['GET','HEAD'].includes(req.method) && req.headers['x-csrf-token'] !== token) throw fail(403, 'Sesi berubah. Muat ulang halaman dan coba lagi.');

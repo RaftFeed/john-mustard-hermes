@@ -236,3 +236,99 @@ class DeploySoulTests(unittest.TestCase):
             for target, content in reversed(backups):
                 target.write_bytes(content)
             self.assertNotIn('JOHN_LEARNING_ENABLED', (default_home / '.env').read_text(encoding='utf-8'))
+
+    def test_prune_old_releases_keeps_recent_and_protected_releases_and_logs(self):
+        with tempfile.TemporaryDirectory(prefix='john-prune-test-') as directory:
+            root = Path(directory)
+            releases = root / 'releases'
+            releases.mkdir()
+            shas = [f'{i:040x}' for i in range(8)]
+            for idx, sha in enumerate(shas):
+                d = releases / sha
+                d.mkdir()
+                (d / 'marker').write_text(str(idx))
+                mtime = 1_700_000_000 + idx * 100
+                os.utime(d, (mtime, mtime))
+            # Make active (shas[0]) and previous (shas[1]) the oldest by mtime to verify protection.
+            active_sha = shas[0]
+            previous_path = releases / shas[1]
+            for idx in range(13):
+                log_sha = shas[0] if idx == 0 else f'{idx:040x}'
+                log_file = root / f'tests-{log_sha}.log'
+                log_file.write_text(f'log {idx}')
+                mtime = 1_700_000_000 + idx * 100
+                os.utime(log_file, (mtime, mtime))
+
+            deploy_host.prune_old_releases(
+                root, active_sha=active_sha, previous_path=previous_path,
+                keep_releases=5, keep_logs=10,
+            )
+
+            remaining_releases = {p.name for p in releases.iterdir()}
+            self.assertEqual(remaining_releases, {shas[0], shas[1], *shas[3:]})
+            remaining_logs = {p.name for p in root.glob('tests-*.log')}
+            expected_logs = {f'tests-{shas[0]}.log', *(f'tests-{idx:040x}.log' for idx in range(3, 13))}
+            self.assertEqual(remaining_logs, expected_logs)
+
+    def test_personal_wa_restarts_only_when_active_and_unit_or_listener_changed(self):
+        for case in ('unchanged', 'listener_changed', 'unit_changed', 'inactive_changed'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix='john-pwa-restart-') as directory:
+                home = Path(directory)
+                root = home / 'native'
+                repo = home / 'repo'
+                repo.mkdir()
+                sha = 'd' * 40
+                release = root / 'releases' / sha
+                (release / 'native/host').mkdir(parents=True)
+                (release / 'native/host/SOUL.md').write_text('soul')
+                (release / 'native/host/john-native.service').write_text('native-unit')
+                unit_bytes = b'pwa-unit-v2' if case in ('unit_changed', 'inactive_changed') else b'pwa-unit-v1'
+                (release / 'native/host/john-personal-wa.service').write_bytes(unit_bytes)
+                (release / 'native/personal_wa').mkdir(parents=True)
+                listener_bytes = b'listener-v2' if case in ('listener_changed', 'inactive_changed') else b'listener-v1'
+                (release / 'native/personal_wa/listener.mjs').write_bytes(listener_bytes)
+                scripts = release / 'native/scripts'
+                scripts.mkdir(parents=True)
+                for name in ('desktop_runtime.py', 'host_runtime.py', 'session_policy.py', 'model_latency.py', 'release_guard.py'):
+                    (scripts / name).write_text('# fixture')
+                worker_skill = release / 'skills/john-delegate-opencode'
+                worker_skill.mkdir(parents=True)
+                (worker_skill / 'SKILL.md').write_text('worker')
+                previous = root / 'releases/previous'
+                (previous / 'native/personal_wa').mkdir(parents=True)
+                (previous / 'native/personal_wa/listener.mjs').write_bytes(b'listener-v1')
+                (root / 'code').symlink_to(previous, target_is_directory=True)
+                systemd_dir = home / '.config/systemd/user'
+                systemd_dir.mkdir(parents=True)
+                (systemd_dir / 'john-native.service').write_text('native-unit')
+                (systemd_dir / 'john-personal-wa.service').write_bytes(b'pwa-unit-v1')
+                for profile in (root / 'home', root / 'home/profiles/owner'):
+                    (profile / 'plugins').mkdir(parents=True)
+                    (profile / 'SOUL.md').write_text('old')
+                    (profile / 'config.yaml').write_text('approvals: {mode: smart}\n')
+
+                def fake_run(argv, **kwargs):
+                    if argv == ['systemctl', '--user', 'is-active', '--quiet', 'john-personal-wa']:
+                        return SimpleNamespace(returncode=1 if case == 'inactive_changed' else 0)
+                    return SimpleNamespace(returncode=0)
+
+                with patch.object(Path, 'home', return_value=home), \
+                        patch.object(deploy_host.subprocess, 'check_output', return_value='https://github.com/RaftFeed/john-mustard-hermes.git'), \
+                        patch.object(deploy_host.subprocess, 'run', side_effect=fake_run) as service_calls, \
+                        patch.object(deploy_host, 'checked'), \
+                        patch.object(deploy_host, 'healthy', return_value=True), \
+                        patch.object(deploy_host.time, 'sleep'), \
+                        patch('owner_approvals.apply'), \
+                        patch('bridge_resilience.apply'), \
+                        patch('natural_reminders.apply'), \
+                        patch('group_sessions.apply'), \
+                        patch('mention_patterns.apply'), \
+                        patch('default_model.apply'), \
+                        patch('media_models.apply'), \
+                        patch.object(deploy_host, 'ensure_external_deploy'):
+                    deploy_host.deploy(repo, sha, root)
+
+                restarts = [c.args[0] for c in service_calls.call_args_list
+                            if c.args[0] == ['systemctl', '--user', 'restart', 'john-personal-wa']]
+                expected_restart = case in ('listener_changed', 'unit_changed')
+                self.assertEqual(bool(restarts), expected_restart)

@@ -60,3 +60,44 @@ test('Firecrawl workspace: CSRF, durable crawl pagination, cancellation, exports
 test('workspace refuses internal and non-web scrape targets',async()=>{
   for(const url of ['file:///etc/passwd','http://localhost','http://127.0.0.1','http://169.254.169.254','http://10.0.0.1','http://192.168.1.2','http://[::1]','https://user:pass@example.org','https://example.org:444'])await assert.rejects(publicURL(url));
 });
+
+test('raw POST /v2/(scrape|map|crawl) validates object body and URL before hitting upstream', async () => {
+  let upstreamHits = 0;
+  const engine = http.createServer(async (req, res) => {
+    upstreamHits++;
+    let body = '';
+    for await (const c of req) body += c;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ success: true, received: body ? JSON.parse(body) : null }));
+  });
+  await new Promise(r => engine.listen(0, '127.0.0.1', r));
+  const dataDir = mkdtempSync(join(tmpdir(), 'firecrawl-ssrf-'));
+  const app = createDashboard({ dataDir, upstream: `http://127.0.0.1:${engine.address().port}`, origin: 'https://firecrawl.test', pollMs: 60000 });
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  try {
+    for (const endpoint of ['/v2/scrape', '/v2/map', '/v2/crawl']) {
+      for (const badTarget of ['http://127.0.0.1:3010/health', 'http://169.254.169.254/']) {
+        const res = await fetch(base + endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: badTarget })
+        });
+        assert.equal(res.status, 400);
+      }
+      for (const badBody of ['[]', 'null', '']) {
+        const res = await fetch(base + endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: badBody
+        });
+        assert.equal(res.status, 400);
+      }
+    }
+    assert.equal(upstreamHits, 0);
+  } finally {
+    app.close();
+    await new Promise(r => engine.close(r));
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

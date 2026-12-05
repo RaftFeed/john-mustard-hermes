@@ -310,12 +310,21 @@ def activate_release(repo, sha, root):
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         p_unit_src = release / 'native/host/john-personal-wa.service'
         p_unit = Path.home() / '.config/systemd/user/john-personal-wa.service'
-        was_personal_wa_active = False
+        restart_personal_wa = False
         if p_unit_src.is_file():
             was_personal_wa_active = p_unit.exists() and subprocess.run(
                 ['systemctl', '--user', 'is-active', '--quiet', 'john-personal-wa']
             ).returncode == 0
-            soul_backups.append((p_unit, p_unit.read_bytes() if p_unit.exists() else None))
+            old_p_unit = p_unit.read_bytes() if p_unit.exists() else None
+            new_p_unit = p_unit_src.read_bytes()
+            prev_listener = (previous / 'native/personal_wa/listener.mjs') if previous else None
+            rel_listener = release / 'native/personal_wa/listener.mjs'
+            old_listener = prev_listener.read_bytes() if (prev_listener and prev_listener.is_file()) else None
+            new_listener = rel_listener.read_bytes() if rel_listener.is_file() else None
+            restart_personal_wa = was_personal_wa_active and (
+                old_p_unit != new_p_unit or old_listener != new_listener
+            )
+            soul_backups.append((p_unit, old_p_unit))
             p_unit.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
             shutil.copyfile(p_unit_src, p_unit)
         checked(['systemctl', '--user', 'daemon-reload'])
@@ -323,7 +332,7 @@ def activate_release(repo, sha, root):
         restart_attempted = True
         checked(['systemctl', '--user', 'restart', 'john-native'])
         wait_healthy(root)
-        if was_personal_wa_active:
+        if restart_personal_wa:
             subprocess.run(['systemctl', '--user', 'restart', 'john-personal-wa'], check=False)
         if current.resolve() != release.resolve():
             raise RuntimeError('Startup guard restored another release; activation rejected.')
@@ -372,7 +381,29 @@ def activate_release(repo, sha, root):
     verified = root / '.last-healthy-release.json'
     verified.write_text(json.dumps(state))
     verified.replace(root / 'last-healthy-release.json')
+    prune_old_releases(root, active_sha=sha, previous_path=previous)
     print(json.dumps({'deployed': sha, 'health': 'connected'}))
+
+
+def prune_old_releases(root, *, active_sha, previous_path=None, keep_releases=5, keep_logs=10):
+    """Remove old release directories and test logs while preserving active/previous."""
+    root = Path(root)
+    releases_dir = root / 'releases'
+    if releases_dir.is_dir():
+        protected = {(releases_dir / active_sha).resolve()} if active_sha else set()
+        if previous_path:
+            protected.add(Path(previous_path).resolve())
+        releases = [p for p in releases_dir.iterdir() if p.is_dir() and not p.is_symlink()]
+        releases.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        for old in releases[max(0, keep_releases):]:
+            if old.resolve() not in protected:
+                shutil.rmtree(old, ignore_errors=True)
+    active_log = (root / ('tests-' + active_sha + '.log')).resolve() if active_sha else None
+    logs = [p for p in root.glob('tests-*.log') if p.is_file() and not p.is_symlink()]
+    logs.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+    for old_log in logs[max(0, keep_logs):]:
+        if active_log is None or old_log.resolve() != active_log:
+            old_log.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

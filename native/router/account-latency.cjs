@@ -5,7 +5,7 @@ const FIELD = 'johnSlowAccountUntil';
 const TIMEOUT_MS = 45000;
 const COOLDOWN_MS = 3 * 60 * 60 * 1000;
 const enabled = x => x.modelInfo?.provider === 'antigravity' &&
-  ['gemini-3.8-flash-low', 'gemini-3.8-flash-high'].includes(x.modelInfo?.model);
+  ['gemini-3.8-flash-low', 'gemini-3.8-flash-high', 'gemini-4-hydrogen-medium'].includes(x.modelInfo?.model);
 const eligible = (account, now = Date.now()) => !(Date.parse(account[FIELD]) > now);
 
 // Recognize provider content, reasoning, tools or terminal output; never pings,

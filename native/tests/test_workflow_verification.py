@@ -197,3 +197,68 @@ class VerificationTests(unittest.TestCase):
                     result = verify(work, home, {'test_timeout_seconds': 180},
                                     not_before=boundary, events='{"type":"text","part":{"text":"done"}}')
                 self.assertEqual(result['acceptance_verified'], expected)
+
+    def test_native_tests_use_isolated_temp_hermes_home(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'home/profiles/owner'
+            home.mkdir(parents=True)
+            work = root / 'task/worktree'
+            work.mkdir(parents=True)
+            base, sha = 'a' * 40, 'b' * 40
+            (work.parent / 'baseline.sha').write_text(base)
+            python = root / 'private/tasks/workflow-test-env/bin/python'
+            python.parent.mkdir(parents=True)
+            python.touch()
+
+            def git_result(work, *args):
+                if args[:2] == ('remote', 'get-url'):
+                    return 'git@github.com:RaftFeed/john-mustard-hermes.git'
+                if args == ('rev-parse', 'HEAD'):
+                    return sha
+                if args[:1] == ('ls-remote',):
+                    return sha + '\trefs/heads/main' if args[-1] == 'refs/heads/main' else ''
+                if args[:2] == ('branch', '--show-current'):
+                    return 'codex/t_123abc'
+                if args[:2] == ('diff', '--name-only'):
+                    return 'src/example.js'
+                return ''
+
+            recorded = []
+
+            def fake_run(argv, *, cwd=None, env=None, timeout=30):
+                hermes_home = (env or {}).get('HERMES_HOME')
+                recorded.append({
+                    'argv': argv,
+                    'env': dict(env or {}),
+                    'hermes_home_exists_during_run': Path(hermes_home).is_dir() if hermes_home else False,
+                })
+                return {'exit': 0, 'output_sha256': 'fixture'}, ''
+
+            with patch.dict(os.environ, {
+                        'OPENAI_API_KEY': 'secret-fixture',
+                        'JOHN_DB_PATH': str(root / 'home/bot.db'),
+                        'HERMES_PROFILE': 'owner',
+                    }), \
+                    patch('john.workflow_verify.git_environment', return_value=dict(os.environ)), \
+                    patch('john.workflow_verify.git', side_effect=git_result), \
+                    patch('john.workflow_verify.run', side_effect=fake_run):
+                result = verify(work, home, {'test_timeout_seconds': 180}, events='')
+
+            self.assertTrue(result['acceptance_verified'])
+            self.assertEqual(len(recorded), 2)
+            native_call = recorded[1]
+            self.assertEqual(native_call['argv'][0], str(root / 'python'))
+            self.assertIn('-I', native_call['argv'])
+            native_env = native_call['env']
+            test_home = Path(native_env['HERMES_HOME'])
+            self.assertNotEqual(test_home, root / 'home')
+            self.assertFalse(test_home.is_relative_to(root / 'home'))
+            self.assertTrue(test_home.name.startswith('john-verify-tests-'))
+            self.assertTrue(native_call['hermes_home_exists_during_run'])
+            self.assertFalse(test_home.exists())
+            self.assertEqual(native_env['TMPDIR'], str(test_home))
+            self.assertEqual(native_env['HERMES_SOURCE'], str(root / 'hermes-source'))
+            for leaked in ('OPENAI_API_KEY', 'JOHN_DB_PATH', 'HERMES_PROFILE'):
+                self.assertNotIn(leaked, native_env)

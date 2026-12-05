@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createDashboard } from '../src/dashboard/index.js';
 import { Storage } from '../src/db.js';
+import { createNativeAdapter } from '../native/scripts/john_dashboard.mjs';
 
 test('Native adapter remains behind dashboard auth/CSRF and reports failed reconciliation honestly',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'john-native-ui-'));
@@ -37,4 +38,57 @@ test('John dashboard-only launcher never starts legacy transport or scheduler',(
   const launcher=fs.readFileSync('native/scripts/john_dashboard.mjs','utf8');
   assert.doesNotMatch(launcher,/from ['"]\.\.\/\.\.\/src\/(?:server|queue|scheduler|waha|index)\.js['"]/);
   assert.match(launcher,/DASHBOARD_AUTH !== 'cloudflare'/);
+});
+
+test('John dashboard serves native SOUL.md as read-only and rejects prompt writes/rollbacks with 403', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'john-native-prompt-'));
+  const nativeRoot = path.join(root, 'native');
+  fs.mkdirSync(path.join(nativeRoot, 'home/profiles/owner'), { recursive: true });
+  const defaultSoul = path.join(nativeRoot, 'home/SOUL.md');
+  const ownerSoul = path.join(nativeRoot, 'home/profiles/owner/SOUL.md');
+  fs.writeFileSync(defaultSoul, 'Frozen SOUL content\n');
+  fs.writeFileSync(ownerSoul, 'Frozen SOUL content\n');
+  const store = new Storage(':memory:');
+  const dashboard = createDashboard(store, {
+    root,
+    password: 'test-password-for-native-ui',
+    nativeAdapter: createNativeAdapter({ nativeRoot, store })
+  });
+  const server = http.createServer((req, res) => dashboard(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.closeAllConnections(); server.close(); store.db.close(); fs.rmSync(root, { recursive: true, force: true }); });
+
+  const login = await fetch(origin + '/dashboard/api/login', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'test-password-for-native-ui' })
+  });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const csrf = (await login.json()).csrf;
+
+  const call = (method, body) => fetch(origin + '/dashboard/api/prompt', {
+    method,
+    headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrf },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+
+  const got = await call('GET');
+  assert.equal(got.status, 200);
+  const data = await got.json();
+  assert.equal(data.content, 'Frozen SOUL content\n');
+  assert.equal(data.readOnly, true);
+
+  for (const payload of [
+    { content: 'Edited', expected: data.revision },
+    { action: 'rollback', version: 1, expected: data.revision },
+    { action: 'draft', content: 'Draft' }
+  ]) {
+    const res = await call('PUT', payload);
+    assert.equal(res.status, 403);
+    const err = await res.json();
+    assert.equal(err.error, 'SOUL.md dibekukan (frozen.py) dan dikelola lewat Git; edit di repo agar tidak tertimpa deploy.');
+  }
+  assert.equal(fs.readFileSync(defaultSoul, 'utf8'), 'Frozen SOUL content\n');
+  assert.equal(fs.readFileSync(ownerSoul, 'utf8'), 'Frozen SOUL content\n');
 });

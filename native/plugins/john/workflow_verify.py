@@ -1,16 +1,26 @@
 """Bounded independent verifier for this John repository, never worker done text."""
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 import urllib.request
 
 REPOSITORY = 'git@github.com:RaftFeed/john-mustard-hermes.git'
+
+
+def _load_test_runtime():
+    path = Path(__file__).resolve().parents[2] / 'scripts/test_runtime.py'
+    spec = importlib.util.spec_from_file_location('john_test_runtime', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def git_environment():
@@ -130,12 +140,12 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
         test, _ = run([str(root / 'bin/npm'), 'test'], cwd=work, env=env,
                       timeout=settings['test_timeout_seconds'])
         receipt['tests'].append(test)
-        program = ('import sys,unittest;sys.path.insert(0,' + repr(str(root / 'hermes-source')) + ');'
-                   'import hermes_bootstrap;r=unittest.TextTestRunner().run(unittest.defaultTestLoader.discover("native/tests"));'
-                   'sys.exit(not r.wasSuccessful())')
-        native_env = {**env, 'HERMES_HOME': str(root / 'home'), 'HERMES_SOURCE': str(root / 'hermes-source')}
-        native, _ = run([str(root / 'python'), '-c', program], cwd=work, env=native_env,
-                        timeout=settings['test_timeout_seconds'])
+        test_runtime = _load_test_runtime()
+        with tempfile.TemporaryDirectory(prefix='john-verify-tests-') as test_home:
+            native_env = test_runtime.test_environment(test_home, root / 'hermes-source', inherited=env)
+            cmd = [str(root / 'python'), *test_runtime.test_command(root / 'hermes-source')[1:]]
+            native, _ = run(cmd, cwd=work, env=native_env,
+                            timeout=settings['test_timeout_seconds'])
         receipt['tests'].append(native)
     # Tests may write tracked files; re-read, and never attest stale HEAD.
     clean = not git(work, 'status', '--porcelain') and git(work, 'rev-parse', 'HEAD') == sha
