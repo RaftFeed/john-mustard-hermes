@@ -504,6 +504,41 @@ class ReflectionTests(unittest.TestCase):
         self.assertEqual(res['pruned_chat_logs'], 1)
         self.assertEqual(res['pruned_personal_messages'], 1)
 
+    def test_upsert_reflection_job_uses_update_and_deduplicates(self):
+        from john.reflection import JOB_NAME, SCRIPT_NAME, _upsert_reflection_job
+
+        calls = []
+
+        def fake_dispatch(tool, payload):
+            self.assertEqual(tool, 'cronjob_manage')
+            action = payload.get('action')
+            if action in {'edit', 'create'}:
+                raise AssertionError(f'unexpected cron action: {action}')
+            calls.append(dict(payload))
+            if action == 'list':
+                return json.dumps({
+                    'jobs': [
+                        {'id': 'r1', 'name': JOB_NAME},
+                        {'id': 'r2', 'name': JOB_NAME},
+                        {'id': 'other', 'name': 'john.other'},
+                    ]
+                })
+            return json.dumps({'success': True})
+
+        job_id = _upsert_reflection_job('30 23 * * *', 'r-old', SCRIPT_NAME, fake_dispatch)
+        self.assertEqual(job_id, 'r1')
+        self.assertEqual([c['action'] for c in calls], ['list', 'remove', 'update', 'resume'])
+        self.assertEqual(calls[1]['job_id'], 'r2')
+        self.assertEqual(calls[2], {
+            'action': 'update',
+            'job_id': 'r1',
+            'schedule': '30 23 * * *',
+            'script': SCRIPT_NAME,
+            'deliver': 'local',
+            'no_agent': True,
+        })
+        self.assertEqual(calls[3]['job_id'], 'r1')
+
 
 if __name__ == '__main__':
     unittest.main()

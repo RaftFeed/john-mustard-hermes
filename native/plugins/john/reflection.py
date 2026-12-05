@@ -958,7 +958,7 @@ def _upsert_reflection_job(schedule, old_job_id, script_name, dispatch_native):
     if existing_id:
         try:
             raw = dispatch_native('cronjob_manage', {
-                'action': 'edit', 'job_id': existing_id, 'schedule': schedule,
+                'action': 'update', 'job_id': existing_id, 'schedule': schedule,
                 'script': script_name, 'deliver': 'local', 'no_agent': True,
             })
             res = json.loads(raw) if isinstance(raw, str) else raw

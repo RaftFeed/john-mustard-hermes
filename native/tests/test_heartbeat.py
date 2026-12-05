@@ -482,6 +482,41 @@ class HeartbeatTests(unittest.TestCase):
         self.assertEqual(parsed_sync['result']['personal_wa_triage'], triage_stub)
         self.assertEqual(mock_triage.call_args.kwargs.get('caller_chat_id'), self.owner_chat)
 
+    def test_upsert_heartbeat_job_uses_update_and_deduplicates(self):
+        from john.heartbeat import JOB_NAME, SCRIPT_NAME, _upsert_heartbeat_job
+
+        calls = []
+
+        def fake_dispatch(tool, payload):
+            self.assertEqual(tool, 'cronjob_manage')
+            action = payload.get('action')
+            if action in {'edit', 'create'}:
+                raise AssertionError(f'unexpected cron action: {action}')
+            calls.append(dict(payload))
+            if action == 'list':
+                return json.dumps({
+                    'jobs': [
+                        {'id': 'j1', 'name': JOB_NAME},
+                        {'id': 'j2', 'name': JOB_NAME},
+                        {'id': 'other', 'name': 'john.other'},
+                    ]
+                })
+            return json.dumps({'success': True})
+
+        job_id = _upsert_heartbeat_job('*/30 8-20 * * *', 'j-old', SCRIPT_NAME, fake_dispatch)
+        self.assertEqual(job_id, 'j1')
+        self.assertEqual([c['action'] for c in calls], ['list', 'remove', 'update', 'resume'])
+        self.assertEqual(calls[1]['job_id'], 'j2')
+        self.assertEqual(calls[2], {
+            'action': 'update',
+            'job_id': 'j1',
+            'schedule': '*/30 8-20 * * *',
+            'script': SCRIPT_NAME,
+            'deliver': 'local',
+            'no_agent': True,
+        })
+        self.assertEqual(calls[3]['job_id'], 'j1')
+
 
 if __name__ == '__main__':
     unittest.main()
