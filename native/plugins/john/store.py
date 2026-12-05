@@ -41,6 +41,7 @@ class Store:
         uri = Path(db_path).resolve().as_uri() + '?mode=rw'
         self.db = sqlite3.connect(uri, uri=True, timeout=10)
         self.db.row_factory = sqlite3.Row
+        self._chat_daily_log_ready = False
         try:
             self.db.execute('PRAGMA journal_mode=WAL')
             self.db.execute('PRAGMA busy_timeout=10000')
@@ -56,36 +57,10 @@ class Store:
 
     @staticmethod
     def _scope(caller, *, include_shared=False):
+        del include_shared  # Kept as no-op for signature compatibility.
         if not caller.aliases or len(caller.aliases) > 32 or caller.chat_id not in caller.aliases:
             raise PermissionError('Scope sesi tidak valid.')
-        aliases = set(caller.aliases)
-        if include_shared:
-            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us', '51934979461357@lid'}
-            if caller.owner:
-                aliases.update(karimah_patterns)
-            else:
-                digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-                if digits == '6289514718700' or caller.chat_id == '51934979461357@lid':
-                    aliases.update(karimah_patterns)
-                    aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
-        aliases_tuple = tuple(sorted(aliases))
-        return f"chat_id IN ({','.join('?' for _ in aliases_tuple)})", aliases_tuple
-
-    @staticmethod
-    def _scope_static(caller, *, include_shared=False):
-        if not caller.aliases or len(caller.aliases) > 32 or caller.chat_id not in caller.aliases:
-            raise PermissionError('Scope sesi tidak valid.')
-        aliases = set(caller.aliases)
-        if include_shared:
-            karimah_patterns = {'6289514718700', '6289514718700@s.whatsapp.net', '6289514718700@c.us'}
-            if caller.owner:
-                aliases.update(karimah_patterns)
-            else:
-                digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-                if digits == '6289514718700':
-                    aliases.update(karimah_patterns)
-                    aliases.update({'6285236467838', '6285236467838@s.whatsapp.net', '6285236467838@c.us', '90001@lid'})
-        aliases_tuple = tuple(sorted(aliases))
+        aliases_tuple = tuple(sorted(set(caller.aliases)))
         return f"chat_id IN ({','.join('?' for _ in aliases_tuple)})", aliases_tuple
 
     def _rows(self, sql, params=()):
@@ -206,7 +181,6 @@ class Store:
     def save_contact(self, caller, name, phone, *, role='', notes='', relationship=''):
         caller.require_owner()
         name, phone = text(name, 'Nama', maximum=200), text(phone, 'Nomor', maximum=40)
-        import re
         if not re.fullmatch(r'\+?\d{5,20}', phone):
             raise ValueError('Nomor kontak harus nomor telepon internasional.')
         role = text(role, 'Peran', maximum=200, empty=True)
@@ -274,6 +248,8 @@ class Store:
                              (key, value, now_ms()))
 
     def _ensure_chat_daily_log(self):
+        if self._chat_daily_log_ready:
+            return
         self.db.execute(
             'CREATE TABLE IF NOT EXISTS chat_daily_log ('
             'id INTEGER PRIMARY KEY AUTOINCREMENT, '
@@ -295,6 +271,7 @@ class Store:
             'CREATE INDEX IF NOT EXISTS idx_chat_daily_log_date_chat '
             'ON chat_daily_log(date_wib, chat_id, ts)'
         )
+        self._chat_daily_log_ready = True
 
     def append_chat_log(self, chat_id, *, chat_name='', chat_type='group', ts=None, sender='', body='', message_id=''):
         from datetime import datetime, timedelta, timezone

@@ -32,7 +32,11 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         if not read_session('HERMES_SESSION_PLATFORM', ''):
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
-            caller = resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
+            caller = resolve_caller(
+                read_session,
+                read_config('JOHN_OWNER_IDS', '') or '',
+                mapping_dir=read_config('JOHN_WHATSAPP_SESSION', '') or None,
+            )
         if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve', 'john_personal_wa'}:
             caller.require_owner()
         if name == 'john_runtime':
@@ -67,14 +71,16 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         if not database:
             raise ValueError('Database John belum dikonfigurasi.')
         store = Store(database)
-        owner_ids = read_config('JOHN_OWNER_IDS', '')
-        if owner_ids and store.get_setting('owner_ids_cache') != owner_ids:
-            store.set_setting('owner_ids_cache', owner_ids)
-        if not caller.owner and not caller.chat_id.endswith('@g.us'):
-            sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-            if name == 'john_logbook' and not store.is_whitelisted_phone(sender_digits):
-                raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
         try:
+            owner_ids = read_config('JOHN_OWNER_IDS', '')
+            if owner_ids and store.get_setting('owner_ids_cache') != owner_ids:
+                store.set_setting('owner_ids_cache', owner_ids)
+            if not caller.owner and not caller.chat_id.endswith('@g.us'):
+                if name == 'john_logbook' and not any(
+                    store.is_whitelisted_phone(re.sub(r'\D', '', a.split('@')[0]))
+                    for a in caller.aliases
+                ):
+                    raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
             result = dispatch(store, caller, name, args, read_config, read_session, dispatch_native)
             if name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':
                 if dispatch_native is None:
@@ -224,6 +230,7 @@ def dispatch(store, caller, name, args, read_config, read_session, dispatch_nati
         if action in {'record', 'add'}:
             return logbook.record(caller, args.get('changes') or args.get('data') or {}, message=message)
         if action in {'enable', 'disable'}:
+            caller.require_owner()
             store.set_setting('logbook_enabled', '1' if action == 'enable' else '0')
         if action == 'export':
             root = read_config('JOHN_EXPORT_ROOT', '')

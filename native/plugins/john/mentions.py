@@ -10,6 +10,8 @@ import sqlite3
 import threading
 import time
 
+from .identity import read_profile_env as _read_profile_env
+
 _LOCK = threading.RLock()
 _CHAT_PARTICIPANTS = {}  # chat_id -> {'jids': tuple[str, ...], 'authoritative': bool, 'at': float}
 _SEEN_PARTICIPANTS = {}  # chat_id -> list[str]
@@ -38,34 +40,6 @@ def normalize_phone(value):
     if not digits:
         return ''
     return '62' + digits[1:] if digits.startswith('0') else digits
-
-
-def _read_profile_env(profile_home):
-    if not profile_home:
-        return {}
-    env_path = Path(profile_home) / '.env'
-    if not env_path.is_file():
-        return {}
-    values = {}
-    try:
-        for line in env_path.read_text(encoding='utf-8').splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith('#') or '=' not in stripped:
-                continue
-            key, raw = stripped.split('=', 1)
-            key, raw = key.strip(), raw.strip()
-            if raw.startswith('"') and raw.endswith('"'):
-                try:
-                    values[key] = str(json.loads(raw))
-                    continue
-                except ValueError:
-                    pass
-            elif raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
-                raw = raw[1:-1]
-            values[key] = raw
-    except OSError:
-        return {}
-    return values
 
 
 def _adapter_read_config(adapter=None):
@@ -630,11 +604,17 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
             if path == 'send' and isinstance(payload, dict):
                 msg_text = str(payload.get('message') or '').strip()
                 chat_id = str(payload.get('chatId') or '')
+                is_cron = False
+                try:
+                    from gateway.session_context import get_session_env
+                    is_cron = get_session_env('HERMES_CRON_SESSION', '') == '1'
+                except Exception:
+                    is_cron = False
                 if msg_text.casefold() in {'[no_reply]', 'no_reply'}:
-                    if chat_id:
+                    if chat_id and not is_cron:
                         consume_direct_tag_suppression(chat_id)
                     return _suppressed_send_result(wa_mod, 'no_reply')
-                if chat_id and consume_direct_tag_suppression(chat_id):
+                if not is_cron and chat_id and consume_direct_tag_suppression(chat_id):
                     return _suppressed_send_result(wa_mod, 'direct_tag_already_sent')
             if path in ('send', 'send-media') and isinstance(payload, dict):
                 text_key = 'message' if path == 'send' else 'caption'

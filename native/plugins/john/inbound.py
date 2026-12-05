@@ -26,17 +26,26 @@ def capture_photo(event, *, read_config):
     values = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': source.chat_id,
               'HERMES_SESSION_CHAT_TYPE': source.chat_type, 'HERMES_SESSION_USER_ID': source.user_id}
     try:
-        caller = resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '')
+        caller = resolve_caller(
+            values.get,
+            read_config('JOHN_OWNER_IDS', '') or '',
+            mapping_dir=read_config('JOHN_WHATSAPP_SESSION', '') or None,
+        )
     except (ValueError, PermissionError):
         return None
     requested = bool(PHOTO_CAPTURE_RE.search(event.text or ''))
+    store = None
+    is_allowed = caller.owner
     try:
         store = Store(read_config('JOHN_DB_PATH', ''))
         try:
-            if not caller.owner:
-                sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-                if not store.is_whitelisted_phone(sender_digits):
-                    return None
+            if not is_allowed:
+                is_allowed = any(
+                    store.is_whitelisted_phone(re.sub(r'\D', '', a.split('@')[0]))
+                    for a in caller.aliases
+                )
+            if not is_allowed:
+                return None
             if not requested and (not caller.owner or store.get_setting('logbook_enabled') != '1'):
                 return None
             logbook = Logbook(store, configured_vault(store, read_config))
@@ -57,7 +66,7 @@ def capture_photo(event, *, read_config):
                 'Jangan meminta jam mulai/selesai atau lokasi untuk Sheets. '
                 'Deskripsi, tanggal transaksi, tipe, nominal dan kategori harus faktual.]'}
     except Exception:
-        if requested and (caller.owner or (store and store.is_whitelisted_phone(re.sub(r'\D', '', caller.chat_id.split('@')[0])))):
+        if requested and is_allowed:
             return {'action': 'rewrite', 'text': (event.text or '') +
                     '\n[John logbook: draft belum tersimpan; jangan mengklaim penyimpanan atau sinkronisasi berhasil.]'}
         return None
@@ -304,21 +313,57 @@ def pre_gateway_dispatch(event, **kwargs):
     reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
     if reset_rewrite is not None:
         return reset_rewrite
+    db_path = get_secret('JOHN_DB_PATH', '') or ''
+    is_wa = bool(source and getattr(source.platform, 'value', '') == 'whatsapp')
+    cached_sender = None
+
+    def _sender_name():
+        nonlocal cached_sender
+        if cached_sender is None:
+            cached_sender = verified_sender_name(event, read_config=get_secret) or ''
+        return cached_sender
+
     pending_rewrite = None
-    try:
-        store = Store(get_secret('JOHN_DB_PATH', ''))
+    if db_path and is_wa:
         try:
-            if event.source and getattr(event.source.platform, 'value', '') == 'whatsapp':
-                pending_rewrite = resolve_pending_action(event, store)
-                if pending_rewrite:
-                    # Compose with speaker/knowledge/photo context instead of returning early.
-                    event.text = pending_rewrite
-                else:
-                    remember_instruction(event, store)
-        finally:
-            store.close()
-    except (OSError, ValueError, PermissionError, sqlite3.Error):
-        pass  # A failed buffer read must never block the turn.
+            store = Store(db_path)
+            try:
+                try:
+                    pending_rewrite = resolve_pending_action(event, store)
+                    if pending_rewrite:
+                        # Compose with speaker/knowledge/photo context instead of returning early.
+                        event.text = pending_rewrite
+                    else:
+                        remember_instruction(event, store)
+                except (OSError, ValueError, PermissionError, sqlite3.Error):
+                    pass  # A failed buffer read must never block the turn.
+                if source.chat_id:
+                    try:
+                        raw_msg = event.raw_message if isinstance(event.raw_message, dict) else {}
+                        log_body = str(raw_msg.get('body') or getattr(event, 'text', '') or '').strip()
+                        if log_body:
+                            from .group_context import _resolve_epoch
+                            sender_label = (
+                                _sender_name()
+                                or getattr(source, 'user_name', None)
+                                or 'Anggota'
+                            )
+                            chat_name = str(getattr(source, 'chat_name', '') or raw_msg.get('chatName') or '').strip()
+                            store.append_chat_log(
+                                source.chat_id,
+                                chat_name=chat_name,
+                                chat_type=source.chat_type or 'dm',
+                                ts=_resolve_epoch(raw_msg.get('timestamp')),
+                                sender=sender_label,
+                                body=log_body,
+                                message_id=str(getattr(event, 'message_id', '') or ''),
+                            )
+                    except (OSError, ValueError, PermissionError, sqlite3.Error):
+                        pass  # Daily transcript capture is best-effort and never blocks the turn.
+            finally:
+                store.close()
+        except (OSError, ValueError, PermissionError, sqlite3.Error):
+            pass  # A failed database open must never block the turn.
     from .quick_lists import quoted_list_context
     reference = quoted_list_context(event, read_config=get_secret)
     if reference:
@@ -337,40 +382,12 @@ def pre_gateway_dispatch(event, **kwargs):
     except (OSError, ValueError, PermissionError, sqlite3.Error):
         # No invented speaker identity or cross-user preference on unavailable data.
         pass
-    if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_id:
-        try:
-            db_path = get_secret('JOHN_DB_PATH', '') or ''
-            raw_msg = event.raw_message if isinstance(event.raw_message, dict) else {}
-            log_body = str(raw_msg.get('body') or getattr(event, 'text', '') or '').strip()
-            if db_path and log_body:
-                from .group_context import _resolve_epoch
-                sender_label = (
-                    verified_sender_name(event, read_config=get_secret)
-                    or getattr(source, 'user_name', None)
-                    or 'Anggota'
-                )
-                chat_name = str(getattr(source, 'chat_name', '') or raw_msg.get('chatName') or '').strip()
-                store = Store(db_path)
-                try:
-                    store.append_chat_log(
-                        source.chat_id,
-                        chat_name=chat_name,
-                        chat_type=source.chat_type or 'dm',
-                        ts=_resolve_epoch(raw_msg.get('timestamp')),
-                        sender=sender_label,
-                        body=log_body,
-                        message_id=str(getattr(event, 'message_id', '') or ''),
-                    )
-                finally:
-                    store.close()
-        except (OSError, ValueError, PermissionError, sqlite3.Error):
-            pass  # Daily transcript capture is best-effort and never blocks the turn.
     fallback_video = None
     if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_type == 'group':
         try:
             from .group_context import latest_observed_group_video
             fallback_video = latest_observed_group_video(
-                source.chat_id, database=get_secret('JOHN_DB_PATH', '') or ''
+                source.chat_id, database=db_path
             ) or None
         except Exception:
             fallback_video = None
@@ -384,15 +401,18 @@ def pre_gateway_dispatch(event, **kwargs):
         pass  # A failed capture must never grant a replacement filesystem path.
     try:
         learning_enabled = (get_secret('JOHN_LEARNING_ENABLED', '') or '') == '1'
-        if learning_enabled:
+        chat_type = getattr(getattr(event, 'source', None), 'chat_type', '')
+        if learning_enabled and chat_type == 'dm':
             from .learning import apply_hook
-            chat_type = getattr(getattr(event, 'source', None), 'chat_type', '')
+            owner_sender = is_owner_sender(event, read_config=get_secret)
             apply_hook(event,
                        enabled=True,
                        knowledge_root=get_secret('JOHN_KNOWLEDGE_ROOT', '') or None,
-                       sender=verified_sender_name(event, read_config=get_secret) or None,
-                       allow_preferences=(chat_type == 'dm'),
-                       allow_commitments=bool(chat_type == 'dm' and is_owner_sender(event, read_config=get_secret)))
+                       sender=_sender_name() or None,
+                       allow_preferences=True,
+                       allow_commitments=owner_sender,
+                       allow_corrections=owner_sender,
+                       allow_world=owner_sender)
     except (OSError, ValueError, TypeError):
         pass  # Learning is best-effort and never blocks the turn.
     photo_result = capture_photo(event, read_config=get_secret)

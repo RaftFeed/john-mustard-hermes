@@ -107,6 +107,35 @@ def resolve_caller(read_session, configured_owner_ids: str, *, mapping_dir=None)
     return Caller(chat_id, tuple(sorted(scope)))
 
 
+def read_profile_env(profile_home):
+    """Parse simple KEY=VALUE entries from a profile's .env file."""
+    if not profile_home:
+        return {}
+    env_path = Path(profile_home) / '.env'
+    if not env_path.is_file():
+        return {}
+    values = {}
+    try:
+        for line in env_path.read_text(encoding='utf-8').splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#') or '=' not in stripped:
+                continue
+            key, raw = stripped.split('=', 1)
+            key, raw = key.strip(), raw.strip()
+            if raw.startswith('"') and raw.endswith('"'):
+                try:
+                    values[key] = str(json.loads(raw))
+                    continue
+                except ValueError:
+                    pass
+            elif raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+                raw = raw[1:-1]
+            values[key] = raw
+    except OSError:
+        return {}
+    return values
+
+
 def resolve_owner_cron_reader(name, args, read_session, read_config):
     """Native cron delivery metadata permits two reads, never a fabricated sender."""
     if name not in {'john_tasks', 'john_agenda'} or args.get('action') != 'list':

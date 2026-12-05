@@ -116,3 +116,61 @@ class InboundLogbookTests(unittest.TestCase):
         self.assertEqual(result, {'action': 'rewrite', 'text': 'tambahin ke todo: beli ayam'})
         self.assertIn('KONTEKS JOHN UNTUK PENGIRIM', second.channel_prompt)
         self.assertIn('Lord atau Mas', second.channel_prompt)
+
+    def test_whitelisted_lid_dm_captures_photo_and_handles_draft_error_without_closed_store(self):
+        import json
+        import tempfile
+        self.store.save_contact(self.caller, 'Teman LID', '628999999999')
+        with tempfile.TemporaryDirectory() as session_dir:
+            sdir = Path(session_dir)
+            (sdir / 'lid-mapping-628999999999.json').write_text(json.dumps('77777'), encoding='utf-8')
+            (sdir / 'lid-mapping-77777_reverse.json').write_text(json.dumps('628999999999'), encoding='utf-8')
+            cfg = lambda k, d='': session_dir if k == 'JOHN_WHATSAPP_SESSION' else self.config(k, d)
+            lid_event = self.event('ini struk belanja', user_id='77777@lid')
+            res = capture_photo(lid_event, read_config=cfg)
+            self.assertIsNotNone(res)
+            self.assertEqual(res['action'], 'rewrite')
+            self.assertIn('Draft ID', res['text'])
+
+            # If drafting raises after store closes, except block must not touch closed store.
+            with patch('john.inbound.Logbook.draft', side_effect=RuntimeError('boom')):
+                err_res = capture_photo(self.event('ini struk belanja', user_id='77777@lid'), read_config=cfg)
+            self.assertIsNotNone(err_res)
+            self.assertIn('belum tersimpan', err_res['text'])
+
+    def test_learning_hook_skipped_in_group_and_gated_in_dm(self):
+        def cfg(key, default=''):
+            if key == 'JOHN_LEARNING_ENABLED':
+                return '1'
+            return self.config(key, default)
+
+        group_evt = MessageEvent(
+            text='bukan gitu, panggil aku boss',
+            message_type=MessageType.TEXT,
+            source=SessionSource(platform=Platform.WHATSAPP, chat_type='group',
+                                 chat_id='12345@g.us', user_id='90001@lid'),
+            message_id='learn-grp-1',
+            raw_message={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid'],
+                         'body': 'bukan gitu, panggil aku boss'},
+        )
+        with patch('agent.secret_scope.get_secret', side_effect=cfg), \
+             patch('john.learning.apply_hook') as mock_hook:
+            pre_gateway_dispatch(group_evt)
+        mock_hook.assert_not_called()
+
+        dm_evt = MessageEvent(
+            text='panggil aku lord',
+            message_type=MessageType.TEXT,
+            source=SessionSource(platform=Platform.WHATSAPP, chat_type='dm',
+                                 chat_id='90001@lid', user_id='90001@lid'),
+            message_id='learn-dm-1',
+        )
+        with patch('agent.secret_scope.get_secret', side_effect=cfg), \
+             patch('john.learning.apply_hook') as mock_hook:
+            pre_gateway_dispatch(dm_evt)
+        mock_hook.assert_called_once()
+        kwargs = mock_hook.call_args.kwargs
+        self.assertTrue(kwargs['allow_preferences'])
+        self.assertTrue(kwargs['allow_commitments'])
+        self.assertTrue(kwargs['allow_corrections'])
+        self.assertTrue(kwargs['allow_world'])

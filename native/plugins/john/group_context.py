@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 
+from .identity import read_profile_env as _read_profile_env
 from .persona import normalize, transport_aliases
 from .store import Store
 
@@ -53,34 +54,6 @@ def _resolve_epoch(raw_stamp, *, now=None):
 
 def _format_wib_hhmm(epoch):
     return datetime.fromtimestamp(float(epoch), tz=_WIB).strftime('%H:%M')
-
-
-def _read_profile_env(profile_home):
-    if not profile_home:
-        return {}
-    env_path = Path(profile_home) / '.env'
-    if not env_path.is_file():
-        return {}
-    values = {}
-    try:
-        for line in env_path.read_text(encoding='utf-8').splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith('#') or '=' not in stripped:
-                continue
-            key, raw = stripped.split('=', 1)
-            key, raw = key.strip(), raw.strip()
-            if raw.startswith('"') and raw.endswith('"'):
-                try:
-                    values[key] = str(json.loads(raw))
-                    continue
-                except ValueError:
-                    pass
-            elif raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
-                raw = raw[1:-1]
-            values[key] = raw
-    except OSError:
-        return {}
-    return values
 
 
 def _default_read_config(adapter=None):

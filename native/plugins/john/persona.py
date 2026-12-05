@@ -39,6 +39,10 @@ def normalize(value):
     return re.sub(r':\d+(?=@)', '', str(value or '').strip())
 
 
+def _read_mapping_json(path):
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+
+
 def transport_aliases(sender, session):
     """Expand a LID only with a bidirectional persisted Baileys mapping."""
     sender = normalize(sender)
@@ -52,15 +56,15 @@ def transport_aliases(sender, session):
         root = Path(session)
         try:
             if suffix == 'lid':
-                mapped = json.loads((root / f'lid-mapping-{digits}_reverse.json').read_text())
+                mapped = _read_mapping_json(root / f'lid-mapping-{digits}_reverse.json')
                 if isinstance(mapped, str) and re.fullmatch(r'\d+', mapped):
-                    forward = json.loads((root / f'lid-mapping-{mapped}.json').read_text())
+                    forward = _read_mapping_json(root / f'lid-mapping-{mapped}.json')
                     if forward == digits:
                         phone = mapped
             elif phone:
-                lid = json.loads((root / f'lid-mapping-{phone}.json').read_text())
+                lid = _read_mapping_json(root / f'lid-mapping-{phone}.json')
                 if isinstance(lid, str) and re.fullmatch(r'\d+', lid):
-                    reverse = json.loads((root / f'lid-mapping-{lid}_reverse.json').read_text())
+                    reverse = _read_mapping_json(root / f'lid-mapping-{lid}_reverse.json')
                     if reverse == phone:
                         aliases.add(lid + '@lid')
         except (OSError, ValueError):
@@ -98,6 +102,16 @@ def addressed_group(event):
     return is_name_mention(raw.get('body')) or is_name_mention(getattr(event, 'text', None))
 
 
+def _lookup_contact_name(connection, phone):
+    if connection is None or not phone:
+        return None
+    matches = connection.execute('SELECT name FROM contacts WHERE phone IN (?,?) LIMIT 2',
+                                 (phone, '+' + phone)).fetchall()
+    if len(matches) == 1:
+        return str(matches[0][0] or '')[:100] or None
+    return None
+
+
 def speaker_prompt(event, *, read_config):
     source = event.source
     if not source or getattr(source.platform, 'value', '') != 'whatsapp':
@@ -106,7 +120,8 @@ def speaker_prompt(event, *, read_config):
               'HERMES_SESSION_USER_ID': source.user_id, 'HERMES_SESSION_CHAT_TYPE': source.chat_type}
     owner_ids = read_config('JOHN_OWNER_IDS', '') or ''
     caller = resolve_caller(values.get, owner_ids)
-    aliases = transport_aliases(source.user_id, read_config('JOHN_WHATSAPP_SESSION', '') or '')
+    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+    aliases = transport_aliases(source.user_id, session_dir)
     if len(aliases) > 16:
         raise PermissionError('Speaker identity has too many aliases.')
     owner = bool(aliases & owner_aliases(owner_ids))
@@ -115,7 +130,14 @@ def speaker_prompt(event, *, read_config):
     phone = next((item for item in sorted(aliases) if re.fullmatch(r'\d+', item)), None)
     name, role, preference = '', '', ''
     database = read_config('JOHN_DB_PATH', '')
-    with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
+    group = source.chat_type == 'group'
+    raw = event.raw_message if isinstance(event.raw_message, dict) else {}
+    chat_name = str(getattr(source, 'chat_name', '') or raw.get('chatName') or '').strip()
+    quoted = getattr(event, 'reply_to_author_id', None) or raw.get('quotedParticipant')
+    quoted_info = {'status': 'unknown', 'name': None}
+    mentioned_people = []
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as connection:
+        connection.execute('PRAGMA busy_timeout=5000')
         if phone:
             rows = connection.execute('SELECT name,role,relationship FROM contacts WHERE phone IN (?,?) LIMIT 2',
                                       (phone, '+' + phone)).fetchall()
@@ -127,9 +149,51 @@ def speaker_prompt(event, *, read_config):
                                  (*sorted(aliases), PREFERENCE_KEY)).fetchone()
         if row:
             preference = str(row[0] or '')[:1500]
-    group = source.chat_type == 'group'
-    raw = event.raw_message if isinstance(event.raw_message, dict) else {}
-    chat_name = str(getattr(source, 'chat_name', '') or raw.get('chatName') or '').strip()
+        if group and isinstance(quoted, str) and re.fullmatch(r'\d+(?::\d+)?@(lid|s\.whatsapp\.net|c\.us)', quoted):
+            quoted_aliases = transport_aliases(quoted, session_dir)
+            quoted_phone = next((item for item in sorted(quoted_aliases) if re.fullmatch(r'\d+', item)), None)
+            quoted_name = _lookup_contact_name(connection, quoted_phone)
+            quoted_info = {'status': 'contact_match' if quoted_name else 'transport_author_name_unknown',
+                           'name': quoted_name}
+            if not quoted_name:
+                try:
+                    from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
+                    q_disp = (
+                        lookup_chat_member_name(source.chat_id, quoted)
+                        or lookup_bridge_contact_name(quoted, session_dir=session_dir, database=database)
+                    )
+                    if q_disp and '@' not in q_disp and any(ch.isalpha() for ch in q_disp):
+                        quoted_info['display_name'] = q_disp[:100]
+                except Exception:
+                    pass
+        if group:
+            raw_bots = raw.get('botIds', [])
+            bot_set = {normalize(item) for item in raw_bots if isinstance(item, str) and item} if isinstance(raw_bots, list) else set()
+            raw_mentions = raw.get('mentionedIds', [])
+            seen_mention_ids = set()
+            if isinstance(raw_mentions, list):
+                for item in raw_mentions:
+                    norm_item = normalize(item)
+                    if not norm_item or norm_item in bot_set or not re.fullmatch(r'\d+@(lid|s\.whatsapp\.net|c\.us)', norm_item):
+                        continue
+                    bare = norm_item.split('@', 1)[0]
+                    if bare in seen_mention_ids:
+                        continue
+                    seen_mention_ids.add(bare)
+                    m_aliases = transport_aliases(norm_item, session_dir)
+                    m_phone = next((v for v in sorted(m_aliases) if re.fullmatch(r'\d+', v)), None)
+                    m_name = _lookup_contact_name(connection, m_phone) if m_phone else None
+                    if not m_name:
+                        try:
+                            from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
+                            m_name = (
+                                lookup_chat_member_name(source.chat_id, norm_item)
+                                or lookup_bridge_contact_name(norm_item, session_dir=session_dir, database=database)
+                                or None
+                            )
+                        except Exception:
+                            pass
+                    mentioned_people.append({'id': bare, 'name': m_name})
     family_group = group and _is_family_group(chat_name, name)
     lower = name.strip().casefold()
     address = name
@@ -162,70 +226,9 @@ def speaker_prompt(event, *, read_config):
             'communication_preference': preference}
     if group and chat_name:
         data['chat_name'] = chat_name[:100]
-    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
-    quoted = getattr(event, 'reply_to_author_id', None) or raw.get('quotedParticipant')
-    data['quoted_author'] = {'status': 'unknown', 'name': None}
-    if group and isinstance(quoted, str) and re.fullmatch(r'\d+(?::\d+)?@(lid|s\.whatsapp\.net|c\.us)', quoted):
-        quoted_aliases = transport_aliases(quoted, session_dir)
-        quoted_phone = next((item for item in sorted(quoted_aliases) if re.fullmatch(r'\d+', item)), None)
-        quoted_name = None
-        if quoted_phone:
-            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
-                matches = connection.execute('SELECT name FROM contacts WHERE phone IN (?,?) LIMIT 2',
-                                             (quoted_phone, '+' + quoted_phone)).fetchall()
-                if len(matches) == 1:
-                    quoted_name = str(matches[0][0] or '')[:100] or None
-        quoted_info = {'status': 'contact_match' if quoted_name else 'transport_author_name_unknown',
-                       'name': quoted_name}
-        if not quoted_name:
-            try:
-                from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
-                q_disp = (
-                    lookup_chat_member_name(source.chat_id, quoted)
-                    or lookup_bridge_contact_name(quoted, session_dir=session_dir, database=database)
-                )
-                if q_disp and '@' not in q_disp and any(ch.isalpha() for ch in q_disp):
-                    quoted_info['display_name'] = q_disp[:100]
-            except Exception:
-                pass
-        data['quoted_author'] = quoted_info
-    if group:
-        raw_bots = raw.get('botIds', [])
-        bot_set = {normalize(item) for item in raw_bots if isinstance(item, str) and item} if isinstance(raw_bots, list) else set()
-        raw_mentions = raw.get('mentionedIds', [])
-        mentioned_people = []
-        seen_mention_ids = set()
-        if isinstance(raw_mentions, list):
-            for item in raw_mentions:
-                norm_item = normalize(item)
-                if not norm_item or norm_item in bot_set or not re.fullmatch(r'\d+@(lid|s\.whatsapp\.net|c\.us)', norm_item):
-                    continue
-                bare = norm_item.split('@', 1)[0]
-                if bare in seen_mention_ids:
-                    continue
-                seen_mention_ids.add(bare)
-                m_aliases = transport_aliases(norm_item, session_dir)
-                m_phone = next((v for v in sorted(m_aliases) if re.fullmatch(r'\d+', v)), None)
-                m_name = None
-                if m_phone and database:
-                    with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
-                        matches = connection.execute('SELECT name FROM contacts WHERE phone IN (?,?) LIMIT 2',
-                                                     (m_phone, '+' + m_phone)).fetchall()
-                        if len(matches) == 1:
-                            m_name = str(matches[0][0] or '')[:100] or None
-                if not m_name:
-                    try:
-                        from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
-                        m_name = (
-                            lookup_chat_member_name(source.chat_id, norm_item)
-                            or lookup_bridge_contact_name(norm_item, session_dir=session_dir, database=database)
-                            or None
-                        )
-                    except Exception:
-                        pass
-                mentioned_people.append({'id': bare, 'name': m_name})
-        if mentioned_people:
-            data['mentioned_people'] = mentioned_people
+    data['quoted_author'] = quoted_info
+    if group and mentioned_people:
+        data['mentioned_people'] = mentioned_people
     label = getattr(source, 'user_name', None)
     if not (isinstance(label, str) and '@' not in label and any(char.isalpha() for char in label)):
         try:
@@ -271,11 +274,11 @@ def verified_sender_name(event, *, read_config):
     database = read_config('JOHN_DB_PATH', '')
     if phone and database:
         try:
-            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
-                rows = connection.execute('SELECT name FROM contacts WHERE phone IN (?,?) LIMIT 2',
-                                          (phone, '+' + phone)).fetchall()
-                if len(rows) == 1 and rows[0][0]:
-                    return str(rows[0][0])[:100]
+            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as connection:
+                connection.execute('PRAGMA busy_timeout=5000')
+                name = _lookup_contact_name(connection, phone)
+                if name:
+                    return name
         except (OSError, sqlite3.Error):
             pass
     return 'rafid' if owner else ''

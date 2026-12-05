@@ -211,3 +211,25 @@ class PersonaContextTests(unittest.TestCase):
         self.assertEqual(sender_data['speaker_display_name'], 'Sender Bridge Name')
         self.assertIsNone(sender_data['quoted_author']['name'])
         self.assertEqual(sender_data['quoted_author']['display_name'], 'Bejonaldo Bejonjonjonjon')
+
+    def test_speaker_prompt_uses_single_sqlite_connection_and_utf8_sig(self):
+        from unittest.mock import patch
+        # Write UTF-8 BOM mapping files to verify utf-8-sig handling.
+        (self.root / 'lid-mapping-90004_reverse.json').write_text(json.dumps('15551230004'), encoding='utf-8-sig')
+        (self.root / 'lid-mapping-15551230004.json').write_text(json.dumps('90004'), encoding='utf-8-sig')
+        self.assertIn('15551230004', transport_aliases('90004@lid', self.root))
+
+        event = self.event('90002@lid', raw={
+            'botIds': ['90000@lid'],
+            'quotedParticipant': '90004@lid',
+            'mentionedIds': ['90000@lid', '90004@lid', '15551230005@s.whatsapp.net'],
+        })
+        with patch('john.persona.sqlite3.connect', wraps=sqlite3.connect) as mock_connect:
+            _, data = self.context(event)
+        self.assertEqual(mock_connect.call_count, 1)
+        self.assertEqual(mock_connect.call_args.kwargs.get('timeout'), 5)
+        self.assertEqual(data['quoted_author']['name'], 'Papi')
+        self.assertEqual(data['mentioned_people'], [
+            {'id': '90004', 'name': 'Papi'},
+            {'id': '15551230005', 'name': 'Karimah'},
+        ])

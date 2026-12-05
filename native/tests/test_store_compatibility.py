@@ -100,3 +100,75 @@ class LegacyStoreTests(unittest.TestCase):
                          'Logbook utama')
         self.assertEqual(self.store.db.execute('SELECT verified FROM lid_mappings WHERE lid=?',
                                               ('90001',)).fetchone()[0], 1)
+
+    def test_scope_static_removed_and_scope_has_no_hardcoded_personal_aliases(self):
+        self.assertFalse(hasattr(Store, '_scope_static'))
+        clause, aliases = Store._scope(self.owner, include_shared=True)
+        self.assertEqual(set(aliases), set(self.owner.aliases))
+        self.assertNotIn('6289514718700', aliases)
+        self.assertNotIn('51934979461357@lid', aliases)
+        self.assertIn('chat_id IN', clause)
+
+    def test_ensure_chat_daily_log_runs_once_per_store_instance(self):
+        from datetime import datetime, timedelta, timezone
+        self.assertFalse(self.store._chat_daily_log_ready)
+        self.assertTrue(self.store.append_chat_log('12345@g.us', sender='Mami', body='pagi', message_id='m1'))
+        self.assertTrue(self.store._chat_daily_log_ready)
+        # Drop an index manually; if _ensure_chat_daily_log short-circuits as expected, it won't be recreated.
+        with self.store.db:
+            self.store.db.execute('DROP INDEX idx_chat_daily_log_date_chat')
+        today_wib = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+        logs = self.store.read_chat_logs_for_date(today_wib)
+        self.assertEqual([m['body'] for m in logs['12345@g.us']['messages']], ['pagi'])
+        recreated = self.store.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_chat_daily_log_date_chat'"
+        ).fetchone()
+        self.assertIsNone(recreated)
+        # Verify second append works normally.
+        self.assertTrue(self.store.append_chat_log('12345@g.us', sender='Mami', body='siang', message_id='m2'))
+        rows = self.store.db.execute('SELECT body FROM chat_daily_log ORDER BY id').fetchall()
+        self.assertEqual([r[0] for r in rows], ['pagi', 'siang'])
+
+    def test_logbook_lid_whitelist_and_owner_only_enable_disable(self):
+        import json
+        from john.tools import execute
+
+        session_dir = Path(self.home.name) / 'wa_session'
+        session_dir.mkdir()
+        (session_dir / 'lid-mapping-15551230002.json').write_text(json.dumps('90002'), encoding='utf-8')
+        (session_dir / 'lid-mapping-90002_reverse.json').write_text(json.dumps('15551230002'), encoding='utf-8')
+        cfg = {
+            'JOHN_DB_PATH': str(self.path),
+            'JOHN_OWNER_IDS': '15551230001,90001@lid',
+            'JOHN_WHATSAPP_SESSION': str(session_dir),
+            'JOHN_VAULT_ROOT': str(Path(self.home.name) / 'vault'),
+        }
+        lid_dm = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '90002@lid',
+            'HERMES_SESSION_USER_ID': '90002@lid',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+        }
+        # 15551230002 is seeded in contacts by create_legacy_db.mjs; @lid DM must pass whitelist via caller.aliases.
+        listed = json.loads(execute('john_logbook', {'action': 'list'},
+                                    read_session=lid_dm.get, read_config=cfg.get))
+        self.assertTrue(listed['ok'])
+
+        # Whitelisted non-owner DM cannot toggle global automatic_photos setting.
+        for action in ('enable', 'disable'):
+            denied = json.loads(execute('john_logbook', {'action': action},
+                                        read_session=lid_dm.get, read_config=cfg.get))
+            self.assertFalse(denied['ok'])
+            self.assertEqual(denied['error_type'], 'PermissionError')
+
+        # Owner DM can toggle automatic_photos.
+        owner_dm = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '90001@lid',
+            'HERMES_SESSION_USER_ID': '90001@lid',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+        }
+        enabled = json.loads(execute('john_logbook', {'action': 'enable'},
+                                     read_session=owner_dm.get, read_config=cfg.get))
+        self.assertTrue(enabled['ok'])
+        self.assertTrue(enabled['result']['automatic_photos'])

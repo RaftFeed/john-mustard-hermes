@@ -509,6 +509,131 @@ class MentionResolutionTests(unittest.TestCase):
         self.assertEqual(len(posted), 1)
         self.assertEqual(posted[0][1]['message'], 'Pesan normal')
 
+    def test_cron_session_does_not_suppress_or_consume_direct_tag_suppression(self):
+        import asyncio
+
+        posted = []
+
+        class FakeAdapter:
+            def __init__(self):
+                self._profile_home = None
+                self._session_path = None
+                self._running = False
+                self._http_session = None
+
+            async def _post_bridge_message(self, path, payload, *, timeout):
+                posted.append((path, payload))
+                return SimpleNamespace(success=True, message_id='cron-1')
+
+        fake_mod = SimpleNamespace(
+            WhatsAppAdapter=FakeAdapter,
+            _standalone_send=None,
+            to_whatsapp_jid=lambda v: v,
+        )
+        fake_plugins = SimpleNamespace()
+        fake_platforms = SimpleNamespace()
+        fake_whatsapp = SimpleNamespace(adapter=fake_mod)
+        fake_plugins.platforms = fake_platforms
+        fake_platforms.whatsapp = fake_whatsapp
+        fake_gateway = SimpleNamespace(
+            session_context=SimpleNamespace(
+                get_session_env=lambda k, d='': '1' if k == 'HERMES_CRON_SESSION' else d
+            )
+        )
+
+        with patch.dict(sys.modules, {
+            'plugins': fake_plugins,
+            'plugins.platforms': fake_platforms,
+            'plugins.platforms.whatsapp': fake_whatsapp,
+            'plugins.platforms.whatsapp.adapter': fake_mod,
+            'gateway': fake_gateway,
+            'gateway.session_context': fake_gateway.session_context,
+        }), patch.dict(os.environ, self.config):
+            install_outbound_mentions()
+            adapter = FakeAdapter()
+            record_direct_tag_send(self.group_id)
+            res = asyncio.run(adapter._post_bridge_message(
+                'send',
+                {'chatId': self.group_id, 'message': 'Pengingat jadwal grup!'},
+                timeout=30,
+            ))
+
+        self.assertTrue(res.success)
+        self.assertEqual(len(posted), 1)
+        self.assertEqual(posted[0][1]['message'], 'Pengingat jadwal grup!')
+        # Token must remain unconsumed for the interactive turn.
+        self.assertTrue(consume_direct_tag_suppression(self.group_id))
+
+    def test_pre_gateway_dispatch_opens_single_store_and_gates_learning(self):
+        import john.inbound as inbound_mod
+        from john.store import Store
+
+        cfg = {**self.config, 'JOHN_LEARNING_ENABLED': '1'}
+        if importlib.util.find_spec('agent') is None:
+            agent_pkg = SimpleNamespace()
+            secret_mod = SimpleNamespace(get_secret=lambda k, d='': cfg.get(k, d))
+            agent_pkg.secret_scope = secret_mod
+            ctx_mgr = patch.dict(sys.modules, {'agent': agent_pkg, 'agent.secret_scope': secret_mod})
+        else:
+            ctx_mgr = patch('agent.secret_scope.get_secret', side_effect=lambda k, d='': cfg.get(k, d))
+
+        group_event = SimpleNamespace(
+            source=SimpleNamespace(
+                platform=SimpleNamespace(value='whatsapp'),
+                chat_id=self.group_id,
+                user_id='228140156772422@lid',
+                chat_type='group',
+                user_name='Rafid',
+                chat_name='HS2R',
+            ),
+            text='john bukan gitu',
+            message_id='msg-single-store',
+            channel_prompt='',
+            media_urls=[],
+            media_types=[],
+            message_type=SimpleNamespace(value='text'),
+            raw_message={'botIds': ['90000@lid'], 'mentionedIds': ['90000@lid'], 'body': 'john bukan gitu'},
+        )
+        with ctx_mgr, \
+             patch('john.inbound.Store', wraps=Store) as mock_store, \
+             patch('john.learning.apply_hook') as mock_hook:
+            pre_gateway_dispatch(group_event)
+        self.assertEqual(mock_store.call_count, 1)
+        mock_hook.assert_not_called()
+
+        dm_event = SimpleNamespace(
+            source=SimpleNamespace(
+                platform=SimpleNamespace(value='whatsapp'),
+                chat_id='90002@lid',
+                user_id='90002@lid',
+                chat_type='dm',
+                user_name='Mami',
+            ),
+            text='panggil aku bunda, bukan gitu',
+            message_id='msg-dm-learn',
+            channel_prompt='',
+            internal=False,
+            timestamp=None,
+            media_urls=[],
+            media_types=[],
+            message_type=SimpleNamespace(value='text'),
+            raw_message={'body': 'panggil aku bunda, bukan gitu'},
+        )
+        with ctx_mgr, \
+             patch('john.inbound.Store', wraps=Store) as mock_store, \
+             patch('john.persona.verified_sender_name', return_value='Mami') as mock_vsn, \
+             patch('john.learning.apply_hook') as mock_hook:
+            pre_gateway_dispatch(dm_event)
+        self.assertEqual(mock_store.call_count, 1)
+        self.assertEqual(mock_vsn.call_count, 1)
+        mock_hook.assert_called_once()
+        kwargs = mock_hook.call_args.kwargs
+        self.assertEqual(kwargs['sender'], 'Mami')
+        self.assertTrue(kwargs['allow_preferences'])
+        self.assertFalse(kwargs['allow_commitments'])
+        self.assertFalse(kwargs['allow_corrections'])
+        self.assertFalse(kwargs['allow_world'])
+
 
 if __name__ == '__main__':
     unittest.main()
