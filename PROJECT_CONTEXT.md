@@ -1,5 +1,25 @@
 # John Mustard Hermes — konteks proyek
 
+## Audit Keamanan, Reliabilitas & Living Agent (#1-#15, #17-#19) — 2026-12-05 WIB
+
+- **Personal WA (#1) & Heartbeat (`heartbeat.py`, `personal_wa_triage.py`, `personal_wa_media.py`, `native/personal_wa/listener.mjs`):**
+  - `_maybe_run_personal_wa_triage` kini meneruskan `dispatch_native` (`dispatch_business_cron`) ke `run_triage_cycle` agar todo/event WA #1 otomatis menyinkronkan pengingat cron native.
+  - Memperbaiki `undo_action` pada `create_commitment` (`close_commitment` tanpa argumen `now` tak dikenal), menambahkan validasi `remind_at <= event_at` di Policy Gate & mutasi, dan membungkus `_execute_proposed_mutation` di `apply_candidates` dengan `try/except` sehingga kegagalan satu kandidat turun ke `personal_wa_pending` tanpa mengulang triase LLM tak berujung.
+  - Menghapus duplikasi `getMessageRowId`/`enqueueMedia` di `listener.mjs`, membaca `activeSock?.updateMediaMessage` secara dinamis lintas reconnect, membersihkan `reconnectTimer` sebelum menjadwal ulang, menghapus berkas sementara `tmp/` bila `enqueueMedia` gagal, serta membersihkan item antrean media yang chat-nya dicabut dari whitelist + berkas `tmp/` basi >24 jam.
+- **Keamanan Inti, Whitelist LID & Kebersihan DB (`inbound.py`, `tools.py`, `store.py`, `persona.py`, `identity.py`, `group_context.py`, `mentions.py`):**
+  - Memperbaiki crash `capture_photo` pada cabang `except` (tidak mengakses `Store` setelah ditutup) serta mengecek whitelist logbook melintasi seluruh `caller.aliases` (mendukung kontak `@lid`); membatasi `john_logbook enable/disable` khusus DM owner (`caller.require_owner()`).
+  - Mengisolasi auto-learning (`learning.apply_hook`) hanya untuk `DM`; di DM non-owner hanya preferensi yang dicatat, bukan `learned/`/`world/`/`commitments`.
+  - Menghapus `_scope_static` dan ID telepon/LID hardcoded di `Store._scope`, menjaga `_ensure_chat_daily_log` sekali per instance `Store`, memakai ulang satu koneksi SQLite di `pre_gateway_dispatch` dan `speaker_prompt` (`busy_timeout=5000`), menyatukan `read_profile_env` ke `identity.py`, dan menjaga pesan cron grup tidak tersupresi oleh cooldown `john_tag_members`.
+- **Living Agent Memori & Refleksi (`learning.py`, `knowledge.py`, `reflection.py`, `evolution.py`, `native/host/HEARTBEAT.md`):**
+  - `learning.py` memakai penulisan atomik terkunci (`exclusive_lock`), batas 50 bullet untuk `world/`, dan menghapus query string/fragment URL.
+  - `reflection.py` memadatkan file kebesaran (`>25` bullet) per file tanpa saling menimpa, serta tetap menjalankan `run_weekly_review` di hari Minggu sepi dan pembersihan deterministik/WA #1 7-hari meski LLM harian gagal.
+  - `knowledge.py` memakai pencocokan kata utuh `\b...\b`, memperluas stopword Indonesia, dan memprioritaskan `EVOLUSI & KOMITMEN` sebelum pencocokan kata kunci agar tidak tergusur batas 12k karakter.
+  - `evolution.py` mengunci `commitments.json` dengan `exclusive_lock` dan menyusun daftar 6 file beku secara dinamis dari `frozen.FROZEN_PATTERNS`. Tidak ada file beku yang disentuh.
+- **Verifikasi, SSRF Firecrawl, Router Overlay & Deploy (`workflow_verify.py`, `firecrawl-ui/server.mjs`, `account-latency.cjs`, `deploy_host.py`, `john_dashboard.mjs`):**
+  - `workflow_verify.py` mengisolasi `native/tests` ke `TemporaryDirectory` memakai `test_runtime.py` alih-alih `HERMES_HOME` live; `firecrawl-ui/server.mjs` kini memvalidasi `parsed.url` via `validateURL()` pada `POST /v2/(scrape|map|crawl)`; `account-latency.cjs` menambahkan `gemini-4-hydrogen-medium`.
+  - `deploy_host.py` menambahkan `prune_old_releases` (simpan 5 rilis & 10 log terakhir) dan merestart `john-personal-wa` hanya bila unit/`listener.mjs` berubah; `john_dashboard.mjs` menjadikan `prompt` (`SOUL.md`) read-only (403 pada mutasi non-GET).
+- **Verifikasi terintegrasi (lokal):** 0 file beku disentuh, `package.json` utuh, `npm test` exit 0 (`330` Node pass, `1` skipped, self-test `src/*.js`, `runner`, `11/11` bridge unittest), 32 modul Python non-`HERMES_SOURCE` lulus (`238` pass, `24` skipped), dan WSL Linux `test_deploy_soul` + `test_release_guard` lulus `16/16`.
+
 ## Personal WA (#1) Selective Media OCR, Memori Malam Layer 3 & Kalibrasi Mingguan (Fase 3) — 2026-12-04 WIB
 
 - **Media selektif di sidecar (`native/personal_wa/listener.mjs`, `native/plugins/john/personal_wa_media.py`, `personal_wa_triage.py`):**
