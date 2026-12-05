@@ -3,7 +3,58 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 import { initLogbook } from "./logbook.js";
-import { resolveLidToPhone, resolvePhoneToLid } from "./waha.js";
+
+const lidMemoryCache = new Map();
+
+function resolveLidToPhone(lid, store = null) {
+  try {
+    const cleanLid = String(lid).replace(/\D/g, "");
+    if (!cleanLid) return null;
+    if (lidMemoryCache.has(cleanLid)) return lidMemoryCache.get(cleanLid);
+    if (store && typeof store.getLidMapping === "function") {
+      const row = store.getLidMapping(cleanLid);
+      if (row?.phone && row.verified === 1) {
+        lidMemoryCache.set(cleanLid, row.phone);
+        return row.phone;
+      }
+    }
+    const sessionDir = process.env.WAHA_SESSIONS_DIR || "";
+    if (sessionDir) {
+      const mappingFile = path.join(sessionDir, `lid-mapping-${cleanLid}_reverse.json`);
+      if (fs.existsSync(mappingFile)) {
+        const p = JSON.parse(fs.readFileSync(mappingFile, "utf8")).replace(/\D/g, "");
+        if (p) {
+          lidMemoryCache.set(cleanLid, p);
+          return p;
+        }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function resolvePhoneToLid(phone, store = null) {
+  try {
+    let cleanPhone = String(phone).replace(/\D/g, "");
+    if (cleanPhone.startsWith("0")) cleanPhone = "62" + cleanPhone.slice(1);
+    if (!cleanPhone) return null;
+    for (const [l, p] of lidMemoryCache.entries()) {
+      if (p === cleanPhone) return l;
+    }
+    if (store && typeof store.getLidForPhone === "function") {
+      const l = store.getLidForPhone(cleanPhone);
+      if (l) return l;
+    }
+    const sessionDir = process.env.WAHA_SESSIONS_DIR || "";
+    if (sessionDir) {
+      const mappingFile = path.join(sessionDir, `lid-mapping-${cleanPhone}.json`);
+      if (fs.existsSync(mappingFile)) {
+        return JSON.parse(fs.readFileSync(mappingFile, "utf8")).replace(/\D/g, "");
+      }
+    }
+  } catch {}
+  return null;
+}
 
 function loadDefaultContacts() {
   const possiblePaths = [

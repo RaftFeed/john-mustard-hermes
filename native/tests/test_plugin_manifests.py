@@ -69,7 +69,6 @@ class PluginManifestTests(unittest.TestCase):
 
     def test_native_tools_are_declared_by_the_runtime(self):
         runtime = (REPO / 'native/plugins/john/plugin.yaml').read_text(encoding='utf-8')
-        commands = (REPO / 'src/commands.js').read_text(encoding='utf-8')
         for directory in plugin_dirs():
             manifest = parse_manifest((directory / 'plugin.yaml').read_text(encoding='utf-8'))
             for tool in manifest['tools']:
@@ -77,7 +76,7 @@ class PluginManifestTests(unittest.TestCase):
                     continue
                 name = tool.get('name', '')
                 with self.subTest(plugin=directory.name, tool=name):
-                    self.assertTrue(name in runtime or name in commands,
+                    self.assertTrue(name in runtime,
                                     f'{name} is not registered by the native runtime')
 
     def test_playground_inventory_exists(self):

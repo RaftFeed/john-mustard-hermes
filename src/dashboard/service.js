@@ -3,9 +3,26 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { OWNER_PHONE, normalizePhone } from "../db.js";
 import { initLogbook, logbookDashboard } from "../logbook.js";
-import { TOOLS } from "../llm/tools.js";
 import { redactSecrets } from "../llm/guards.js";
 import { activeRuns, initMonitor } from "../monitor.js";
+
+const BUILT_IN_TOOLS = [
+  { name: "john_tasks", description: "Kelola tugas/to-do dan deadline (WIB)." },
+  { name: "john_agenda", description: "Kelola jadwal acara dan pengingat WhatsApp." },
+  { name: "john_notes", description: "Simpan dan baca catatan tetap terstruktur." },
+  { name: "john_contacts", description: "Kelola daftar kontak dan relasi (owner DM)." },
+  { name: "john_vault", description: "Simpan, cari, dan ambil berkas di vault pribadi." },
+  { name: "john_logbook", description: "Catat, perbarui, dan sinkronkan logbook & keuangan ke Sheets." },
+  { name: "john_briefing", description: "Atur dan cek status briefing harian owner (07:00 WIB)." },
+  { name: "john_heartbeat", description: "Kelola loop kesadaran proaktif dan jam senyap owner." },
+  { name: "john_reflection", description: "Jalankan dan pantau konsolidasi memori malam." },
+  { name: "john_evolve", description: "Kelola proposal inti beku, draft skill, komitmen, dan review mingguan." },
+  { name: "john_personal_wa", description: "Kelola whitelist, triase, konfirmasi, dan undo WA #1 read-only." },
+  { name: "john_tag_members", description: "Mention anggota grup WhatsApp secara native." },
+  { name: "john_runtime", description: "Inspeksi status runtime dan rilis aktif John native." },
+  { name: "john_workflow", description: "Delegasi tugas rekayasa terisolasi untuk owner DM." },
+  { name: "john_attached_video", description: "Analisis video/GIF WhatsApp terlampir atau terbaru." },
+];
 import { activePrompt, configuredMcp, validateMcp, probeMcp, hash } from "./config.js";
 import { serializeSkillToMarkdown, recordSkillVersion, writeSkillToDisk, deleteSkillFromDisk, readSkillRegistry,
   listSkillVersions, rollbackSkill, listSkillProposals, approveSkillProposal, rejectSkillProposal } from "../skills_sync.js";
@@ -112,7 +129,7 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
         if (!row) throw new DashboardError("Versi tidak ditemukan.", 404);
         return row;
       }
-      if (resource === "mcp") return { ...currentMcp(), builtIn: TOOLS[0].functionDeclarations.map(t => ({ name: t.name, description: t.description })) };
+      if (resource === "mcp") return { ...currentMcp(), builtIn: BUILT_IN_TOOLS };
       if (resource === "activity") return { active: activeRuns(), runs: db.prepare("SELECT * FROM dashboard_runs WHERE (?='' OR chat_id=? OR chat_id=?) ORDER BY started_at DESC LIMIT 200").all(params.get("scope") || "", params.get("scope") || "", (params.get("scope") || "")+"@c.us"),
         legacy: db.prepare("SELECT id,timestamp,prompt,tools_used,status,error_msg FROM usage_logs ORDER BY id DESC LIMIT 100").all().map(r => ({ ...r, prompt: redactSecrets(r.prompt).slice(0,500), error_msg: redactSecrets(r.error_msg || "").slice(0,300) })),
         audit: db.prepare("SELECT * FROM dashboard_audit ORDER BY id DESC LIMIT 100").all() };

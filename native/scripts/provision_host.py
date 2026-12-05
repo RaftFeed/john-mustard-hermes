@@ -154,9 +154,11 @@ def prepare(root, legacy, *, live=False):
                 if original.get(key):
                     secrets[key] = original[key]
             if not secrets.get('FISH_AUDIO_VOICE_ID'):
-                match = re.search(r"reference_id:'([a-f0-9]{32})'", (legacy / 'src/voice-tts.js').read_text())
-                if match:
-                    secrets['FISH_AUDIO_VOICE_ID'] = match[1]
+                voice_tts = legacy / 'src/voice-tts.js'
+                if voice_tts.is_file():
+                    match = re.search(r"reference_id:'([a-f0-9]{32})'", voice_tts.read_text())
+                    if match:
+                        secrets['FISH_AUDIO_VOICE_ID'] = match[1]
             credential = original.get('LOGBOOK_GOOGLE_CREDENTIALS')
             if credential:
                 mapped = legacy / credential.removeprefix('/app/') if credential.startswith('/app/') else Path(credential)

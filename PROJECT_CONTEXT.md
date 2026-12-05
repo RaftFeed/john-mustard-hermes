@@ -1,5 +1,17 @@
 # John Mustard Hermes — konteks proyek
 
+## Pembersihan Legacy, Penyederhanaan CI & Sinkronisasi Docs/SOUL — 2026-12-05 WIB
+
+- **Penghapusan kode legacy pensiun (`Group 1A/1B/1C/2/3A`):**
+  - Menghapus direktori & skrip legacy yang tidak terpakai oleh runtime `native/`: `voice_bridge/`, `whatsapp_bridge/`, `agent_workspace/`, `deploy/`, `scheduler/`, `migration/`, `tunnel/`, `reports/`, `runner/`, `hermes_bridge/`, `Dockerfile`, 18/19 skrip di `scripts/` (mempertahankan `scripts/migrate_knowledge.py`), modul `src/` lama non-dashboard, 35 berkas tes legacy di `tests/` (mempertahankan 7 tes aktif native + dashboard), serta unit port `4600` yang konflik (`native/host/john-dashboard-proxy.service`, `native/host/john-native-dashboard.service`, `native/scripts/dashboard_proxy.mjs`). Direktori lokal untracked `vault/` dan `learn-john-mustard/` ikut dibersihkan (`key-oracle/` tetap dipertahankan).
+  - Memisahkan ketergantungan dashboard aktif (`john-dashboard.service`): `src/db.js` tidak lagi mengimpor `src/waha.js`, `src/dashboard/service.js` tidak lagi mengimpor `src/llm/tools.js`, `tests/dashboard-logbooks.test.js` memakai `createDashboard` langsung, `test_plugin_manifests.py` memvalidasi langsung terhadap `native/plugins/john/plugin.yaml`, dan `provision_host.py` menjaga pembacaan `src/voice-tts.js` tetap opsional.
+- **Konfigurasi, CI & Dokumentasi (`package.json`, `.github/workflows/deploy.yml`, `README.md`, `docs/AI_RULES.md`):**
+  - `package.json` kini menjalankan `node --test tests/*.test.js` dan `node native/scripts/john_dashboard.mjs` (tanpa dependensi eksternal).
+  - `.github/workflows/deploy.yml` disederhanakan tanpa LibreOffice/Flask/Docker Compose; kini hanya memasang `pillow pymupdf` untuk cek sintaks JS/Python, `npm test`, dan unit test Python non-`HERMES_SOURCE`.
+  - `README.md` dan `docs/AI_RULES.md` ditulis ulang mengikuti runtime `native/` Hermes yang aktif.
+- **Pembaruan terotorisasi owner pada berkas beku (`native/host/SECRETARY_RULES.md`, `native/host/SOUL.md`):**
+  - Menyelaraskan baris aturan konteks menjadi reset harian 00:00 WIB dengan grace 30 menit lintas tengah malam dan pemicu grup termasuk panggilan nama `"john"`.
+
 ## Audit Keamanan, Reliabilitas & Living Agent (#1-#15, #17-#19) — 2026-12-05 WIB
 
 - **Personal WA (#1) & Heartbeat (`heartbeat.py`, `personal_wa_triage.py`, `personal_wa_media.py`, `native/personal_wa/listener.mjs`):**

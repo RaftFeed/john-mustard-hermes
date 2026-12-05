@@ -1,13 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { Storage } from "../src/db.js";
-import { createServer } from "../src/server.js";
+import { createDashboard } from "../src/dashboard/index.js";
 import { createLogbook, createPhotoDraft, updateLogbook } from "../src/logbook.js";
 
 test("Dashboard logbooks: owner-only read access, separate links and accurate draft counts without entry contents", async t => {
   const store = new Storage(":memory:");
   const password = "dashboard-logbook-test-only";
-  const server = createServer(() => {}, { store, dashboardOptions: { password } });
+  const dashboard = createDashboard(store, { password });
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/dashboard" || url.pathname.startsWith("/dashboard/")) {
+      await dashboard(req, res, url);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); server.close(); store.db.close(); });
   const origin = `http://127.0.0.1:${server.address().port}`;
