@@ -517,6 +517,34 @@ class HeartbeatTests(unittest.TestCase):
         })
         self.assertEqual(calls[3]['job_id'], 'j1')
 
+    def test_resolve_secret_falls_back_to_profile_env(self):
+        import os
+        from unittest.mock import patch
+        from john.heartbeat import _resolve_secret
+
+        profile_dir = self.root / 'profile-owner'
+        profile_dir.mkdir(parents=True)
+        (profile_dir / '.env').write_text('OPENAI_API_KEY="sk-from-profile"\n', encoding='utf-8')
+
+        hermes_dir = self.root / 'hermes-home'
+        hermes_dir.mkdir(parents=True)
+        (hermes_dir / '.env').write_text('OPENAI_API_KEY=sk-from-hermes-env\n', encoding='utf-8')
+
+        empty_dir = self.root / 'empty-home'
+        empty_dir.mkdir(parents=True)
+
+        # Stripped subprocess environment: explicit home reads profile .env
+        with patch.dict(os.environ, {'HERMES_HOME': str(hermes_dir)}, clear=True):
+            self.assertEqual(_resolve_secret('OPENAI_API_KEY', '', home=profile_dir), 'sk-from-profile')
+            # home=None falls back to HERMES_HOME/.env
+            self.assertEqual(_resolve_secret('OPENAI_API_KEY', ''), 'sk-from-hermes-env')
+            # Explicit home without .env does NOT leak HERMES_HOME/.env
+            self.assertEqual(_resolve_secret('OPENAI_API_KEY', 'fallback', home=empty_dir), 'fallback')
+
+        # os.environ takes precedence over .env
+        with patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-from-env', 'HERMES_HOME': str(hermes_dir)}, clear=True):
+            self.assertEqual(_resolve_secret('OPENAI_API_KEY', '', home=profile_dir), 'sk-from-env')
+
 
 if __name__ == '__main__':
     unittest.main()

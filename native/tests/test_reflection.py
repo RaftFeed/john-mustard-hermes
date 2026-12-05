@@ -539,6 +539,44 @@ class ReflectionTests(unittest.TestCase):
         })
         self.assertEqual(calls[3]['job_id'], 'r1')
 
+    def test_run_reflection_uses_profile_env_api_key_when_env_stripped(self):
+        import os
+        from unittest.mock import patch
+        from john.reflection import run_reflection
+
+        profile_dir = self.root / 'owner-profile'
+        profile_dir.mkdir(parents=True)
+        (profile_dir / '.env').write_text('OPENAI_API_KEY="sk-reflection-profile"\n', encoding='utf-8')
+
+        conn = sqlite3.connect(self.state_db)
+        conn.execute("INSERT INTO sessions(id, source) VALUES ('s1', 'whatsapp')")
+        conn.execute("INSERT INTO messages(session_id, role, content, timestamp) VALUES ('s1', 'user', 'catat progres', ?)",
+                     (self.now_ms,))
+        conn.commit()
+        conn.close()
+
+        captured = {}
+
+        def fake_distill(today_str, turns, today_bullets, oversized, **kwargs):
+            captured['api_key'] = kwargs.get('api_key')
+            return {
+                'episode_bullets': ['Tes pakai .env profil.'],
+                'consolidated_corrections': [],
+                'consolidated_preferences': [],
+                'consolidated_files': {},
+                'skill_draft': None,
+                'core_proposal': None,
+            }
+
+        with patch.dict(os.environ, {}, clear=True), patch('john.reflection.distill_day', side_effect=fake_distill):
+            res = run_reflection(
+                self.db, self.owner_aliases, now=self.now_ms,
+                home=profile_dir, knowledge_root=self.kroot, state_db=self.state_db,
+            )
+
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(captured.get('api_key'), 'sk-reflection-profile')
+
 
 if __name__ == '__main__':
     unittest.main()

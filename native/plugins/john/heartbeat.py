@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .identity import owner_aliases
+from .identity import owner_aliases, read_profile_env
 from .knowledge import default_knowledge_root
 from .locks import exclusive_lock
 from .store import Store, now_ms
@@ -595,7 +595,7 @@ def _resolve_db_path(database):
     return database
 
 
-def _resolve_secret(key, default=''):
+def _resolve_secret(key, default='', *, home=None):
     try:
         from agent.secret_scope import get_secret
         val = (get_secret(key, '') or '').strip()
@@ -603,7 +603,25 @@ def _resolve_secret(key, default=''):
             return val
     except Exception:
         pass
-    return os.environ.get(key, default) or default
+    env_val = (os.environ.get(key, '') or '').strip()
+    if env_val:
+        return env_val
+    profile_home = home
+    if profile_home is None:
+        hermes_env = (os.environ.get('HERMES_HOME', '') or '').strip()
+        if hermes_env:
+            profile_home = Path(hermes_env)
+        else:
+            try:
+                from hermes_constants import get_hermes_home
+                profile_home = Path(get_hermes_home())
+            except Exception:
+                profile_home = None
+    if profile_home is not None:
+        file_val = (read_profile_env(profile_home).get(key, '') or '').strip()
+        if file_val:
+            return file_val
+    return default
 
 
 def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
@@ -641,11 +659,11 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
         caller = Caller(target_chat, aliases, True)
 
         if knowledge_root is None:
-            kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
+            kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '', home=home)
             knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
-        api_url = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_URL', '') or _resolve_secret('JOHN_HEARTBEAT_API_URL', TRIAGE_URL)
-        api_key = _resolve_secret('OPENAI_API_KEY', '')
-        model = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_MODEL', '') or TRIAGE_MODEL
+        api_url = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_URL', '', home=home) or _resolve_secret('JOHN_HEARTBEAT_API_URL', TRIAGE_URL, home=home)
+        api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
+        model = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_MODEL', '', home=home) or TRIAGE_MODEL
 
         with closing(PersonalWaStore(cfg['db_path'])) as pwa_store:
             return run_triage_cycle(
@@ -698,7 +716,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 except Exception:
                     home = None
 
-            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '') or store.get_setting('owner_ids_cache', '')
+            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '', home=home) or store.get_setting('owner_ids_cache', '')
             curr_aliases = owner_aliases(owner_ids_str) if owner_ids_str else set(original_owner_aliases_tuple or ())
             orig_aliases = set(original_owner_aliases_tuple or ())
             saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
@@ -717,13 +735,13 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             if workflow_db is None and home is not None:
                 workflow_db = Path(home) / 'kanban' / 'john-workflow.db'
             if knowledge_root is None:
-                kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
+                kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '', home=home)
                 knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
 
             install_root = None
             if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
                 install_root = Path(home).parents[2]
-            api_key = _resolve_secret('OPENAI_API_KEY', '')
+            api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
 
             _maybe_run_personal_wa_triage(
                 store, curr_aliases or orig_aliases, now_ts=now_ts,
@@ -757,9 +775,9 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 return _record({'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN'})
 
             prompt_text = _load_heartbeat_prompt(home)
-            api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL)
-            api_key = _resolve_secret('OPENAI_API_KEY', '')
-            model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL)
+            api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL, home=home)
+            api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
+            model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL, home=home)
             try:
                 verdict = triage_signals(
                     fresh, prompt_text=prompt_text, llm_call=llm_call,

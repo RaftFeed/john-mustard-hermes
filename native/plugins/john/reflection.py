@@ -739,12 +739,12 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 except Exception:
                     home = None
             if knowledge_root is None:
-                kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
+                kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '', home=home)
                 knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
             if state_db is None and home is not None:
                 state_db = Path(home) / 'state.db'
 
-            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '') or store.get_setting('owner_ids_cache', '')
+            owner_ids_str = _resolve_secret('JOHN_OWNER_IDS', '', home=home) or store.get_setting('owner_ids_cache', '')
             aliases = owner_aliases(owner_ids_str) if owner_ids_str else set(original_owner_aliases_tuple or ())
 
             hygiene = run_deterministic_hygiene(store, knowledge_root, owner_aliases_set=aliases)
@@ -758,9 +758,9 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
             )
             has_owner_work = bool(turns or today_bullets or oversized)
 
-            api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL)
-            api_key = _resolve_secret('OPENAI_API_KEY', '')
-            model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL)
+            api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL, home=home)
+            api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
+            model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL, home=home)
 
             install_root = None
             if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
@@ -861,7 +861,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                     from . import evolution
                     weekly_res = evolution.run_weekly_review(
                         store, aliases, knowledge_root,
-                        now=now_ts, llm_call=(weekly_llm_call or llm_call),
+                        now=now_ts, llm_call=(weekly_llm_call or llm_call), home=home,
                     )
                     weekly_status = weekly_res.get('status')
                 except Exception:

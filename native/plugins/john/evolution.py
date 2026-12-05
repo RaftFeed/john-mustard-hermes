@@ -457,7 +457,7 @@ def _call_weekly_llm(payload, *, api_url=DEFAULT_LLM_URL, api_key='', model=DEFA
     return str(((choices[0].get('message') or {}).get('content')) or '').strip() if choices else ''
 
 
-def run_weekly_review(store, owner_aliases_set, knowledge_root, *, now=None, llm_call=None):
+def run_weekly_review(store, owner_aliases_set, knowledge_root, *, now=None, llm_call=None, home=None):
     now_ts = now_ms() if now is None else int(now)
     now_dt = datetime.fromtimestamp(now_ts / 1000.0, WIB)
     iso_year, iso_week, _ = now_dt.isocalendar()
@@ -566,9 +566,9 @@ def run_weekly_review(store, owner_aliases_set, knowledge_root, *, now=None, llm
         payload_obj['personal_wa_highlights'] = personal_highlights
     payload = json.dumps(payload_obj, ensure_ascii=False)
 
-    api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL)
-    api_key = _resolve_secret('OPENAI_API_KEY', '')
-    model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL)
+    api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL, home=home)
+    api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
+    model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL, home=home)
     caller_fn = llm_call or (lambda usr_p: _call_weekly_llm(
         usr_p, api_url=api_url, api_key=api_key, model=model
     ))
