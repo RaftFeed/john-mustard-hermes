@@ -89,13 +89,16 @@ SCHEMAS = [
            {'time': {'type': 'string', 'description': 'Delivery time HH:MM WIB, e.g. 07:00.'}}),
     schema('john_heartbeat', 'Owner-DM-only proactive heartbeat monitor (silent by default when quiet). '
            'Watches overdue/urgent todos (<=24h), upcoming events (3-6h prep), dirty/failed Sheets logbook syncs, '
-           'stalled john_workflow jobs, and Layer 3 memory hygiene. '
-           'configure: enable/update 5-field WIB cron schedule (default "0 8,11,14,17,20 * * *", quiet 21:00-08:00 WIB). '
+           'stalled john_workflow jobs, WA #1 health/pending/audit signals, commitments, and Layer 3 memory hygiene. '
+           'configure: enable/update 5-field WIB cron schedule (e.g. "*/30 8-20 * * *", quiet 21:00-08:00 WIB). '
            'status: show saved schedule, cron enabled state, cooldown count, and last run result. '
            'pause: pause heartbeat without clearing settings. '
-           'check_now: read-only dry-run sensor snapshot (no WhatsApp ping, no LLM call).',
+           'check_now: pull fresh attention snapshot directly into this turn (pass sync_personal_wa=true to triage '
+           'unprocessed WA #1 messages first). Call check_now(sync_personal_wa=true) whenever the owner asks what is new, '
+           'worth knowing, or needs attention, then summarize directly in one reply.',
            ['status', 'configure', 'pause', 'check_now'],
-           {'schedule': {'type': 'string', 'description': 'Optional 5-field WIB cron expression, default "0 8,11,14,17,20 * * *".'}}),
+           {'schedule': {'type': 'string', 'description': 'Optional 5-field WIB cron expression, e.g. "*/30 8-20 * * *".'},
+            'sync_personal_wa': {'type': 'boolean', 'description': 'For check_now: run WA #1 triage first so latest whitelisted messages are reflected in signals.'}}),
     schema('john_reflection', 'Owner-DM-only silent nightly memory consolidation (Layer 3). '
            'Distills today owner-DM chats into knowledge/episodes/YYYY-MM-DD.md (14-day retention), '
            'deduplicates/compacts oversized learned/preferences bullets, and seeds missing SQLite contacts/notes without overwriting manual edits. '
@@ -138,10 +141,11 @@ SCHEMAS = [
            'whitelist_add / whitelist_remove: manage authorized WA #1 chats and optional role_label (kuliah/organisasi). '
            'pending_list / confirm / reject: review and approve or reject uncertain extracted tasks/events. '
            'audit / undo: inspect silent auto-writes or undo an auto-created/updated item by action id (or latest). '
-           'search_raw: search whitelisted WA #1 message history. '
+           'recent: fetch latest messages from a whitelisted WA #1 group/chat (or all whitelisted chats) when owner asks what happened in a group. '
+           'search_raw: search whitelisted WA #1 message history by keyword. '
            'sync_now: run deterministic Policy Gate triage immediately on unprocessed whitelisted messages.',
            ['status', 'list_chats', 'whitelist_add', 'whitelist_remove',
-            'pending_list', 'confirm', 'reject', 'audit', 'undo', 'search_raw', 'sync_now'],
+            'pending_list', 'confirm', 'reject', 'audit', 'undo', 'recent', 'search_raw', 'sync_now'],
            {'id': ID, 'chat_id': STRING, 'chat_name': STRING, 'role_label': STRING,
             'query': STRING, 'whitelisted_only': {'type': 'boolean'},
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},

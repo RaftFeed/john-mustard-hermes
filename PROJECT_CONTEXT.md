@@ -1,5 +1,13 @@
 # John Mustard Hermes — konteks proyek
 
+## Heartbeat 30 Menit: Slot Klaim Setengah Jam, Timeout 45 Detik & Log Error — 2026-12-05 WIB
+
+- **Perbaikan `heartbeat.py`, `personal_wa.py` & `schemas.py`:**
+  - Mengubah kunci anti-replay `slot_key` dari jendela 1 jam menjadi bucket 30 menit (`YYYY-MM-DD-HH-0` / `-1`) agar jadwal `*/30` tetap bisa mengirim sinyal segar di menit `:30` setelah pengiriman pada `:00`.
+  - Menaikkan `LLM_TIMEOUT_SECONDS` triage heartbeat dari `25` ke `45` detik dan mencatat `error_type` (nama kelas exception, tanpa membocorkan path/kredensial) saat terjadi `TRIAGE_FAILED`.
+  - Menambah dukungan on-demand pull di DM owner: `john_heartbeat check_now` dengan opsional `sync_personal_wa=true` (triase WA #1 dulu lalu kembalikan semua sinyal terbaru langsung ke balasan aktif tanpa menyentuh cooldown/claim), serta aksi `john_personal_wa recent` (ambil pesan terbaru dari chat/grup whitelist), beserta pembaruan deskripsi schema dan `knowledge/tools/inventory.md`.
+  - Jadwal produksi live di VPS diatur ke `*/30 8-20 * * *` WIB melalui `john_heartbeat configure`.
+
 ## Pembersihan Legacy, Penyederhanaan CI & Sinkronisasi Docs/SOUL — 2026-12-05 WIB
 
 - **Penghapusan kode legacy pensiun (`Group 1A/1B/1C/2/3A`):**

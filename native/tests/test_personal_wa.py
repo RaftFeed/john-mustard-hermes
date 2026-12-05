@@ -1249,6 +1249,79 @@ class PersonalWaPluginTests(unittest.TestCase):
         finally:
             pwa.close()
 
+    def test_recent_action_lists_latest_whitelisted_messages_and_blocks_non_owner(self):
+        from john.personal_wa import PersonalWaStore
+        from john.tools import execute as execute_tool
+
+        kroot = self.root / 'knowledge'
+        kroot.mkdir(parents=True)
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            pwa.whitelist_add(chat_id='1203630111@g.us', chat_name='NoGirlDev', role_label='kampus')
+            pwa.whitelist_add(chat_id='1203630222@g.us', chat_name='HS2R', role_label='keluarga')
+            with pwa.db:
+                pwa.db.execute(
+                    'INSERT INTO chat_directory(chat_id, chat_name, chat_type, updated_at) VALUES (?, ?, ?, ?)',
+                    ('1203630999@g.us', 'Unlisted Group', 'group', 1000),
+                )
+                pwa.db.executemany(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, '', '', '', NULL)''',
+                    [
+                        ('1203630111@g.us', 'r1', 'Candra', '628222@s.whatsapp.net', 0, 1000.0, 'First message'),
+                        ('1203630111@g.us', 'r2', 'Rafid', '628111@s.whatsapp.net', 1, 2000.0, 'Second message'),
+                        ('1203630222@g.us', 'r3', 'Mami', '628333@s.whatsapp.net', 0, 3000.0, 'Third message'),
+                    ],
+                )
+        finally:
+            pwa.close()
+
+        owner_session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '90001@lid',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+            'HERMES_SESSION_USER_ID': '90001@lid',
+        }
+        other_session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '628555@s.whatsapp.net',
+            'HERMES_SESSION_CHAT_TYPE': 'dm',
+            'HERMES_SESSION_USER_ID': '628555@s.whatsapp.net',
+        }
+        cfg = {
+            'JOHN_DB_PATH': str(self.bot_db),
+            'JOHN_OWNER_IDS': '90001@lid',
+            'JOHN_KNOWLEDGE_ROOT': str(kroot),
+            'JOHN_PERSONAL_WA_DIR': str(self.pwa_dir),
+        }
+
+        all_recent = json.loads(execute_tool(
+            'john_personal_wa', {'action': 'recent', 'limit': 10},
+            read_session=owner_session.get, read_config=cfg.get,
+        ))
+        self.assertTrue(all_recent['ok'])
+        self.assertEqual([m['message_id'] for m in all_recent['result']['items']], ['r3', 'r2', 'r1'])
+
+        group_recent = json.loads(execute_tool(
+            'john_personal_wa', {'action': 'recent', 'chat_name': 'NoGirlDev', 'limit': 5},
+            read_session=owner_session.get, read_config=cfg.get,
+        ))
+        self.assertTrue(group_recent['ok'])
+        self.assertEqual([m['message_id'] for m in group_recent['result']['items']], ['r2', 'r1'])
+
+        unlisted = json.loads(execute_tool(
+            'john_personal_wa', {'action': 'recent', 'chat_name': 'Unlisted Group'},
+            read_session=owner_session.get, read_config=cfg.get,
+        ))
+        self.assertFalse(unlisted['ok'])
+
+        denied = json.loads(execute_tool(
+            'john_personal_wa', {'action': 'recent'},
+            read_session=other_session.get, read_config=cfg.get,
+        ))
+        self.assertFalse(denied['ok'])
+
 
 if __name__ == '__main__':
     unittest.main()

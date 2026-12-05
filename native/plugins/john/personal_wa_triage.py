@@ -1103,10 +1103,7 @@ def undo_action(store, caller, action_id=None, *, knowledge_root=None, home=None
     }
 
 
-def search_raw_messages(pwa_store, query, *, chat_id='', chat_name='', limit=20):
-    needle = _clean_text(query, 120)
-    if not needle:
-        raise ValueError('Query pencarian wajib diisi.')
+def _query_raw_messages(pwa_store, *, chat_id='', chat_name='', needle='', limit=20):
     safe_limit = max(1, min(50, int(limit or 20)))
 
     target_chat = ''
@@ -1115,16 +1112,20 @@ def search_raw_messages(pwa_store, query, *, chat_id='', chat_name='', limit=20)
             chat_id=chat_id, chat_name=chat_name, whitelisted_only=True
         )
 
-    filters = ["w.enabled = 1", "(m.body LIKE ? OR m.quoted_body LIKE ?)"]
-    like = f'%{needle}%'
-    params = [like, like]
+    filters = ["w.enabled = 1"]
+    params = []
+    if needle:
+        filters.append("(m.body LIKE ? OR m.quoted_body LIKE ?)")
+        like = f'%{needle}%'
+        params.extend((like, like))
     if target_chat:
         filters.append('m.chat_id = ?')
         params.append(target_chat)
 
     rows = pwa_store.db.execute(
         f'''SELECT m.chat_id, COALESCE(NULLIF(w.chat_name, ''), m.chat_id) AS chat_name,
-                   m.message_id, m.sender_name, m.from_me, m.ts, m.body, m.quoted_body
+                   m.message_id, m.sender_name, m.from_me, m.ts, m.body, m.quoted_body,
+                   m.media_kind, m.media_hint
             FROM messages m
             JOIN whitelist w ON w.chat_id = m.chat_id
             WHERE {' AND '.join(filters)}
@@ -1140,6 +1141,21 @@ def search_raw_messages(pwa_store, query, *, chat_id='', chat_name='', limit=20)
         }
         for r in rows
     ]
+
+
+def search_raw_messages(pwa_store, query, *, chat_id='', chat_name='', limit=20):
+    needle = _clean_text(query, 120)
+    if not needle:
+        raise ValueError('Query pencarian wajib diisi.')
+    return _query_raw_messages(
+        pwa_store, chat_id=chat_id, chat_name=chat_name, needle=needle, limit=limit
+    )
+
+
+def recent_raw_messages(pwa_store, *, chat_id='', chat_name='', limit=20):
+    return _query_raw_messages(
+        pwa_store, chat_id=chat_id, chat_name=chat_name, limit=limit
+    )
 
 
 def scan_personal_wa_pending(store):

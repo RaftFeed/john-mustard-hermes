@@ -484,6 +484,16 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None,
             )
             return {'items': items, 'total': len(items)}
 
+        if action == 'recent':
+            from .personal_wa_triage import recent_raw_messages
+            items = recent_raw_messages(
+                store,
+                chat_id=args.get('chat_id', ''),
+                chat_name=args.get('chat_name', ''),
+                limit=int(args.get('limit') or 20),
+            )
+            return {'items': items, 'total': len(items)}
+
         from .personal_wa_triage import (
             DEFAULT_LLM_MODEL,
             DEFAULT_LLM_URL,

@@ -34,7 +34,7 @@ QUIET_START_HOUR = 21  # Quiet starting 21:00 WIB
 
 DEFAULT_LLM_URL = 'http://localhost:20128/v1/chat/completions'
 DEFAULT_LLM_MODEL = 'cx/gpt-6-luna'
-LLM_TIMEOUT_SECONDS = 25
+LLM_TIMEOUT_SECONDS = 45
 MAX_BUBBLE_CHARS = 700
 WORKFLOW_STALE_SECONDS = 1800
 HYGIENE_BULLET_THRESHOLD = 30
@@ -607,7 +607,8 @@ def _resolve_secret(key, default=''):
 
 
 def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
-                                    knowledge_root=None, llm_call=None, dispatch_native=None):
+                                    knowledge_root=None, llm_call=None,
+                                    dispatch_native=None, caller_chat_id=None):
     try:
         from contextlib import closing
         from .identity import Caller
@@ -633,10 +634,11 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
             return None
 
         saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
-        aliases = tuple(sorted(set(orig_aliases or ()) | ({saved_chat} if saved_chat else set())))
-        if not saved_chat or not aliases:
+        target_chat = (caller_chat_id or saved_chat or '').strip()
+        aliases = tuple(sorted(set(orig_aliases or ()) | ({target_chat} if target_chat else set())))
+        if not target_chat or not aliases:
             return None
-        caller = Caller(saved_chat, aliases, True)
+        caller = Caller(target_chat, aliases, True)
 
         if knowledge_root is None:
             kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '')
@@ -744,7 +746,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             if not fresh:
                 return _record({'status': 'quiet', 'total_signals': len(signals), 'fresh_signals': 0})
 
-            slot_key = f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}"
+            slot_key = f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}"
             try:
                 claim = json.loads(store.get_setting(slot_key, '{}') or '{}')
             except ValueError:
@@ -763,8 +765,13 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     fresh, prompt_text=prompt_text, llm_call=llm_call,
                     api_url=api_url, api_key=api_key, model=model, now_dt=now_dt,
                 )
-            except Exception:
-                return _record({'status': 'failed', 'error': 'TRIAGE_FAILED', 'fresh_signals': len(fresh)})
+            except Exception as exc:
+                return _record({
+                    'status': 'failed',
+                    'error': 'TRIAGE_FAILED',
+                    'error_type': type(exc).__name__,
+                    'fresh_signals': len(fresh),
+                })
 
             if verdict.get('decision') != 'notify' or not verdict.get('message'):
                 return _record({'status': 'suppressed', 'fresh_signals': len(fresh)})
@@ -941,6 +948,14 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
             kroot = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
             wf_db = (home / 'kanban' / 'john-workflow.db') if home else None
             install_root = (home.parents[2] if home and home.name == 'owner' and home.parent.name == 'profiles' else None)
+            sync_pwa = bool(args.get('sync_personal_wa', False))
+            triage_res = None
+            if sync_pwa:
+                triage_res = _maybe_run_personal_wa_triage(
+                    store, caller.aliases, now_ts=now_ms(),
+                    home=home, knowledge_root=kroot,
+                    dispatch_native=dispatch_native, caller_chat_id=caller.chat_id,
+                )
             signals = collect_signals(
                 store, caller.aliases, workflow_db=wf_db, knowledge_root=kroot,
                 home=home, install_root=install_root, api_key=read_config('OPENAI_API_KEY', '') or '',
@@ -950,13 +965,16 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
             except ValueError:
                 cooldowns = {}
             fresh, _ = filter_fresh_signals(signals, cooldowns)
-            return {
-                'dry_run': True,
+            out = {
+                'dry_run': not sync_pwa,
                 'quiet_hours_now': is_quiet_hours(datetime.now(WIB)),
                 'total_signals': len(signals),
                 'fresh_signals': len(fresh),
                 'signals': signals,
             }
+            if sync_pwa:
+                out['personal_wa_triage'] = triage_res
+            return out
 
         if action == 'configure':
             schedule = _validate_schedule(args.get('schedule') or DEFAULT_SCHEDULE)
