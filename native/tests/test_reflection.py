@@ -336,6 +336,174 @@ class ReflectionTests(unittest.TestCase):
         self.assertFalse((self.kroot / 'chats' / safe_chat_key(small_group)).exists())
         self.assertFalse((self.kroot / 'chats' / safe_chat_key(self.owner_chat)).exists())
 
+    def test_multi_file_compaction_isolates_oversized_files_per_folder(self):
+        from john.reflection import run_reflection
+
+        for stem in ('rafid_corrections.md', 'mami_corrections.md'):
+            lines = [f'# Koreksi {stem}'] + [
+                f'- [2026-11-30 10:{i:02d} WIB] {stem} aturan {i}' for i in range(28)
+            ]
+            (self.kroot / 'learned' / stem).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+        for stem in ('rafid_comm.md', 'mami_comm.md'):
+            lines = [f'# Pref {stem}'] + [
+                f'- [2026-11-30 11:{i:02d} WIB] {stem} pref {i}' for i in range(28)
+            ]
+            (self.kroot / 'preferences' / stem).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+        seen_per_file = []
+
+        def fake_llm(payload_raw):
+            payload = json.loads(payload_raw)
+            if 'file' in payload:
+                seen_per_file.append(payload['file'])
+                return json.dumps({'bullets': [f"ringkas khusus {payload['file']}"]})
+            return json.dumps({
+                'episode_bullets': ['Kompaksi multi file aman.'],
+                'consolidated_corrections': ['MERGED_CORRECTIONS_DO_NOT_USE'],
+                'consolidated_preferences': ['MERGED_PREFS_DO_NOT_USE'],
+            })
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, state_db=self.state_db, llm_call=fake_llm,
+        )
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(
+            sorted(seen_per_file),
+            [
+                'learned/mami_corrections.md',
+                'learned/rafid_corrections.md',
+                'preferences/mami_comm.md',
+                'preferences/rafid_comm.md',
+            ],
+        )
+        for folder, fname in (
+            ('learned', 'rafid_corrections.md'),
+            ('learned', 'mami_corrections.md'),
+            ('preferences', 'rafid_comm.md'),
+            ('preferences', 'mami_comm.md'),
+        ):
+            text = (self.kroot / folder / fname).read_text(encoding='utf-8')
+            self.assertIn(f'ringkas khusus {folder}/{fname}', text)
+            self.assertNotIn('MERGED_CORRECTIONS_DO_NOT_USE', text)
+            self.assertNotIn('MERGED_PREFS_DO_NOT_USE', text)
+
+    def test_multi_file_compaction_uses_consolidated_files_dict_without_extra_calls(self):
+        from john.reflection import run_reflection
+
+        for stem in ('a_corrections.md', 'b_corrections.md'):
+            lines = [f'# {stem}'] + [f'- [2026-11-30 10:{i:02d} WIB] {stem} {i}' for i in range(28)]
+            (self.kroot / 'learned' / stem).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+        calls = []
+
+        def fake_llm(payload_raw):
+            calls.append(json.loads(payload_raw))
+            return json.dumps({
+                'episode_bullets': [],
+                'consolidated_corrections': ['IGNORED'],
+                'consolidated_preferences': [],
+                'consolidated_files': {
+                    'learned/a_corrections.md': ['ringkas A'],
+                    'learned/b_corrections.md': ['ringkas B'],
+                },
+            })
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=self.now_ms,
+            knowledge_root=self.kroot, state_db=self.state_db, llm_call=fake_llm,
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(sorted(res['compacted_files']), ['learned/a_corrections.md', 'learned/b_corrections.md'])
+        self.assertIn('ringkas A', (self.kroot / 'learned' / 'a_corrections.md').read_text(encoding='utf-8'))
+        self.assertIn('ringkas B', (self.kroot / 'learned' / 'b_corrections.md').read_text(encoding='utf-8'))
+
+    def test_sunday_runs_weekly_review_even_without_owner_work(self):
+        from john.evolution import record_commitment
+        from john.reflection import run_reflection
+
+        # 2026-12-06 is Sunday, no owner turns or today_bullets
+        sunday_dt = datetime(2026, 12, 6, 23, 50, tzinfo=WIB)
+        sunday_ms = int(sunday_dt.timestamp() * 1000)
+        record_commitment(self.kroot, 'besok gw kirim dokumen', now=sunday_ms - 3600_000)
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=sunday_ms,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            llm_call=lambda _p: self.fail('no owner work -> distill_day must not run'),
+            weekly_llm_call=lambda _p: '- Ada 1 komitmen terbuka minggu ini.',
+        )
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(res['weekly_review_status'], 'completed')
+        self.assertTrue((self.kroot / 'episodes' / 'weekly-2026-W49.md').is_file())
+
+    def test_distill_day_failure_still_runs_deterministic_cleanup_and_personal_wa_purge(self):
+        from john.knowledge import safe_chat_key
+        from john.personal_wa import PersonalWaStore
+        from john.reflection import run_reflection
+        from john.store import Store
+
+        now_dt = datetime(2026, 12, 4, 23, 50, tzinfo=WIB)
+        now_sec = now_dt.timestamp()
+        now_ms_val = int(now_sec * 1000)
+
+        # Seed owner turn so distill_day runs and fails
+        sconn = sqlite3.connect(self.state_db)
+        sconn.execute("INSERT INTO sessions(id,source,started_at) VALUES ('s1','whatsapp',?)", (now_sec - 600,))
+        sconn.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s1','user','hari ini bahas arsitektur',?)", (now_sec - 300,))
+        sconn.commit()
+        sconn.close()
+
+        # Seed 16 old episodes (>14) and 16 old chat summaries (>14)
+        for day in range(1, 17):
+            (self.kroot / 'episodes' / f'2026-11-{day:02d}.md').write_text('# Old\n- old\n', encoding='utf-8')
+        chat_dir = self.kroot / 'chats' / safe_chat_key('123@g.us')
+        chat_dir.mkdir(parents=True, exist_ok=True)
+        for day in range(1, 17):
+            (chat_dir / f'2026-11-{day:02d}.md').write_text('# Old chat\n- old\n', encoding='utf-8')
+
+        # Seed old chat_daily_log (>2 days)
+        store = Store(self.db)
+        try:
+            store.append_chat_log(
+                '123@g.us', chat_name='Grup', chat_type='group',
+                ts=datetime(2026, 11, 28, 10, 0, tzinfo=WIB).timestamp(),
+                sender='Teman', body='pesan lama', message_id='old-1',
+            )
+        finally:
+            store.close()
+
+        # Seed >7-day old message in personal_wa.db (isolated under self.root/personal-wa)
+        pwa_dir = self.root / 'personal-wa'
+        pwa = PersonalWaStore(pwa_dir / 'personal_wa.db')
+        try:
+            with pwa.db:
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('999@s.whatsapp.net', 'stale-1', 'Budi', '999@s.whatsapp.net', 0, ?, 'lama 9 hari', '', '', '', ?)''',
+                    (now_sec - 9 * 86400, now_sec - 9 * 86400),
+                )
+        finally:
+            pwa.close()
+
+        def failing_llm(_payload):
+            raise RuntimeError('502 Bad Gateway')
+
+        res = run_reflection(
+            self.db, self.owner_aliases, now=now_ms_val,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            personal_wa_dir=pwa_dir, llm_call=failing_llm,
+        )
+        self.assertEqual(res['status'], 'failed')
+        self.assertEqual(res['error'], 'REFLECTION_LLM_FAILED')
+        self.assertEqual(res['owner_llm_error'], 'REFLECTION_LLM_FAILED')
+        self.assertEqual(res['pruned_episodes'], 2)
+        self.assertEqual(res['pruned_chat_summaries'], 2)
+        self.assertEqual(res['pruned_chat_logs'], 1)
+        self.assertEqual(res['pruned_personal_messages'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

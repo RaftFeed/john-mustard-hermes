@@ -219,6 +219,61 @@ class EvolutionTests(unittest.TestCase):
         self.assertTrue(parsed['ok'])
         self.assertEqual(parsed['result']['status'], 'pending')
 
+    def test_frozen_filenames_derived_dynamically_include_all_six(self):
+        from john import evolution, frozen, reflection
+
+        expected_names = sorted(Path(p).name for p in frozen.FROZEN_PATTERNS)
+        self.assertEqual(len(expected_names), 6)
+        self.assertIn('agenda.py', expected_names)
+        self.assertIn('jobs.py', expected_names)
+
+        summary = evolution.evolution_context_summary(self.kroot)
+        for name in expected_names:
+            self.assertIn(name, summary)
+
+        with self.assertRaises(ValueError) as ctx:
+            evolution.create_core_proposal(
+                self.kroot,
+                target_file='native/plugins/john/heartbeat.py',
+                slug='not-frozen',
+                evidence='e',
+                rationale='r',
+                suggested_change='s',
+                now=self.now_ms,
+            )
+        for name in expected_names:
+            self.assertIn(name, str(ctx.exception))
+
+        for rel_path in frozen.FROZEN_PATTERNS:
+            self.assertIn(rel_path, reflection._REFLECTION_SYSTEM_PROMPT)
+
+        hb_md = (Path(__file__).parents[1] / 'host' / 'HEARTBEAT.md').read_text(encoding='utf-8')
+        for name in expected_names:
+            self.assertIn(name, hb_md)
+
+    def test_commitments_acquire_exclusive_lock_on_record_and_close(self):
+        from john import evolution
+
+        locked_paths = []
+        real_lock = evolution.exclusive_lock
+
+        def spy_lock(path):
+            locked_paths.append(Path(path))
+            return real_lock(path)
+
+        orig_lock = evolution.exclusive_lock
+        evolution.exclusive_lock = spy_lock
+        try:
+            evolution.record_commitment(self.kroot, 'nanti gw cek lock', now=self.now_ms)
+            items = evolution.list_commitments(self.kroot, status='open')
+            self.assertEqual(len(items), 1)
+            evolution.close_commitment(self.kroot, items[0]['id'], status='done')
+        finally:
+            evolution.exclusive_lock = orig_lock
+
+        expected_lock = self.kroot.resolve() / '.commitments.lock'
+        self.assertEqual(locked_paths, [expected_lock, expected_lock])
+
 
 if __name__ == '__main__':
     unittest.main()

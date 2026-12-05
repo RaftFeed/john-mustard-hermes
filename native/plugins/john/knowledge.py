@@ -44,11 +44,33 @@ def _read_safe(path, max_chars=MAX_FILE_CHARS):
     return text[:max_chars] if len(text) > max_chars else text
 
 
+def _word_boundary_pattern(token):
+    escaped = re.escape(token)
+    if re.match(r'\w', token) and re.search(r'\w\Z', token):
+        return re.compile(rf'\b{escaped}\b')
+    return re.compile(rf'(?<!\w){escaped}(?!\w)')
+
+
 def _keyword_match(filename, hints, content=''):
-    name = filename.casefold().removesuffix('.md').replace('_', ' ')
+    raw_name = filename.casefold().removesuffix('.md')
+    spaced_name = re.sub(r'[_-]+', ' ', raw_name)
     body = content.casefold() if content else ''
-    return any(str(hint).casefold() in name or (body and str(hint).casefold() in body)
-               for hint in hints if hint)
+    body_spaced = body.replace('_', ' ') if body else ''
+    for hint in hints:
+        token = str(hint or '').strip().casefold()
+        if not token:
+            continue
+        pattern = _word_boundary_pattern(token)
+        if pattern.search(raw_name) or pattern.search(spaced_name):
+            return True
+        if body and (pattern.search(body) or pattern.search(body_spaced)):
+            return True
+        normalized = re.sub(r'[_-]+', ' ', token)
+        if normalized != token:
+            norm_pat = _word_boundary_pattern(normalized)
+            if norm_pat.search(spaced_name) or (body_spaced and norm_pat.search(body_spaced)):
+                return True
+    return False
 
 
 def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
@@ -167,6 +189,14 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 _add(f'KONTEKS WA PRIBADI: {chat_key}/{stem}', excerpt, p_path)
                 p_budget += len(excerpt)
 
+    if include_evolution:
+        try:
+            from .evolution import evolution_context_summary
+            summary = evolution_context_summary(root)
+            _add('EVOLUSI & KOMITMEN', summary)
+        except Exception:
+            pass
+
     if hints:
         folders = []
         if include_facts:
@@ -184,14 +214,6 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 if content and _keyword_match(path.name, hints, content):
                     _add(f'{label}: {path.stem}', content, path)
 
-    if include_evolution:
-        try:
-            from .evolution import evolution_context_summary
-            summary = evolution_context_summary(root)
-            _add('EVOLUSI & KOMITMEN', summary)
-        except Exception:
-            pass
-
     return '\n\n'.join(parts)
 
 
@@ -200,6 +222,10 @@ STOP_WORDS = frozenset({
     'saya', 'kita', 'untuk', 'dengan', 'dari', 'ke', 'di', 'pada', 'juga', 'aja',
     'saja', 'sih', 'dong', 'deh', 'ya', 'yah', 'kan', 'lagi', 'mau', 'bisa',
     'tolong', 'coba', 'nanti', 'besok', 'hari', 'jam', 'the', 'and', 'for',
+    'apa', 'kalo', 'kalau', 'udah', 'sudah', 'buat', 'sama', 'atau', 'tapi',
+    'sana', 'sini', 'tau', 'tahu', 'gas', 'yuk', 'iya', 'oke', 'sip', 'nya',
+    'gak', 'engga', 'ngga', 'tidak', 'bukan', 'belum', 'baru', 'cuma', 'cuman',
+    'banget', 'bgt', 'nih', 'tuh', 'kok',
 })
 
 

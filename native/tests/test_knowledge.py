@@ -189,6 +189,38 @@ class KnowledgeLoadingTests(unittest.TestCase):
                                chat_id='12345@g.us', include_chat_summaries=False)
         self.assertNotIn('deadline Jumat', ctx_off)
 
+    def test_keyword_match_uses_word_boundaries_not_substrings(self):
+        from john.knowledge import _keyword_match
+        self.assertFalse(_keyword_match('papi_notes.md', ['api'], 'tapi kemarin lupa'))
+        self.assertTrue(_keyword_match('api_keys.md', ['api'], 'kunci produksi'))
+        self.assertTrue(_keyword_match('style.md', ['tabel'], 'jangan pakai _tabel_ markdown'))
+        self.assertTrue(_keyword_match('jadwal_kuliah.md', ['kuliah'], 'catatan'))
+
+    def test_extract_topic_hints_filters_indonesian_fillers(self):
+        from john.knowledge import extract_topic_hints
+        hints = extract_topic_hints(
+            'apa kalo udah buat sama tapi gak tau nih kok banget bgt cuman jadwal rapat'
+        )
+        self.assertEqual(hints, ['jadwal', 'rapat'])
+
+    def test_evolution_summary_loaded_before_keyword_hints_when_budget_full(self):
+        from john.evolution import record_commitment
+        from john.knowledge import load_context
+        for i in range(10):
+            (self.knowledge / 'facts' / f'alpha_{i}.md').write_text(
+                f'alpha detail {i} ' + ('x' * 1900),
+                encoding='utf-8',
+            )
+        record_commitment(self.knowledge, 'besok gw cek server produksi')
+        ctx = load_context(
+            'rafid',
+            topic_hints=['alpha'],
+            knowledge_root=self.knowledge,
+            include_evolution=True,
+        )
+        self.assertIn('EVOLUSI & KOMITMEN', ctx)
+        self.assertIn('besok gw cek server produksi', ctx)
+
 
 if __name__ == '__main__':
     unittest.main()

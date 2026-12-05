@@ -13,12 +13,15 @@ escape the knowledge root.
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
+from urllib.parse import urlsplit, urlunsplit
 
 from .knowledge import default_knowledge_root
+from .locks import exclusive_lock
 
 WIB = timezone(timedelta(hours=7))
 DEFAULT_ROOT = default_knowledge_root(__file__)
 
+MAX_WORLD_BULLETS = 50
 AUTO_WRITE_CATEGORIES = frozenset({'preferences', 'world', 'learned'})
 EXPLICIT_ONLY_CATEGORIES = frozenset({'people', 'facts'})
 
@@ -38,6 +41,11 @@ def _stamp(now=None):
     return (now or datetime.now(WIB)).strftime('%Y-%m-%d %H:%M WIB')
 
 
+def _strip_url_query_fragment(url):
+    parts = urlsplit(str(url or ''))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, '', ''))
+
+
 def _write_note(folder, filename, heading, note, *, knowledge_root=None, now=None):
     root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
     directory = (root / folder).resolve()
@@ -48,40 +56,50 @@ def _write_note(folder, filename, heading, note, *, knowledge_root=None, now=Non
     if not note:
         raise ValueError('empty learning note')
     directory.mkdir(parents=True, exist_ok=True)
-    existing = path.read_text(encoding='utf-8') if path.is_file() else f'# {heading}\n'
-    recorded = {line.split('] ', 1)[-1].strip()
-                for line in existing.splitlines() if line.startswith('- [')}
-    if note not in recorded:
-        if not existing.endswith('\n'):
-            existing += '\n'
-        existing += f'- [{_stamp(now)}] {note}\n'
-        path.write_text(existing, encoding='utf-8')
+    lock_path = path.with_name(f'.{path.name}.lock')
+    with exclusive_lock(lock_path):
+        existing = path.read_text(encoding='utf-8') if path.is_file() else f'# {heading}\n'
+        lines = existing.splitlines()
+        bullets = [ln for ln in lines if ln.startswith('- [')]
+        recorded = {ln.split('] ', 1)[-1].strip() for ln in bullets}
+        if note not in recorded:
+            non_bullets = [ln for ln in lines if not ln.startswith('- [')]
+            if not non_bullets:
+                non_bullets = [f'# {heading}']
+            bullets.append(f'- [{_stamp(now)}] {note}')
+            if folder == 'world' and len(bullets) > MAX_WORLD_BULLETS:
+                bullets = bullets[-MAX_WORLD_BULLETS:]
+            content = '\n'.join([*non_bullets, *bullets]) + '\n'
+            tmp = path.with_suffix(path.suffix + '.new')
+            tmp.write_text(content, encoding='utf-8')
+            tmp.replace(path)
     return path
 
 
 def record_preference(sender, note, *, knowledge_root=None, now=None):
     """Append a communication-style preference for *sender*."""
     return _write_note('preferences', f'{_stem(sender)}_comm.md',
-                       f'Preferensi komunikasi — {_stem(sender)}', note,
+                       f'Preferensi komunikasi - {_stem(sender)}', note,
                        knowledge_root=knowledge_root, now=now)
 
 
 def record_correction(sender, pattern, *, knowledge_root=None, now=None):
     """Append a correction pattern so John stops repeating the mistake."""
     return _write_note('learned', f'{_stem(sender)}_corrections.md',
-                       f'Koreksi — {_stem(sender)}', pattern,
+                       f'Koreksi - {_stem(sender)}', pattern,
                        knowledge_root=knowledge_root, now=now)
 
 
 def record_world(topic, note, *, knowledge_root=None, now=None):
     """Append world knowledge (topics discussed, URLs shared)."""
     return _write_note('world', f'{_stem(topic)}.md',
-                       f'World — {topic}', note,
+                       f'World - {topic}', note,
                        knowledge_root=knowledge_root, now=now)
 
 
 def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=None,
-               sender=None, allow_preferences=True, allow_commitments=False):
+               sender=None, allow_preferences=True, allow_commitments=False,
+               allow_corrections=True, allow_world=True):
     """Deterministically learn from one turn. Returns paths written."""
     if not enabled:
         return []
@@ -93,7 +111,7 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
     sender = sender or getattr(source, 'user_id', '') or getattr(source, 'user_name', '') or 'umum'
     written = []
     try:
-        if any(marker in lowered for marker in CORRECTION_MARKERS):
+        if allow_corrections and any(marker in lowered for marker in CORRECTION_MARKERS):
             written.append(record_correction(sender, text, knowledge_root=knowledge_root, now=now))
         if allow_preferences and any(marker in lowered for marker in PREFERENCE_MARKERS):
             written.append(record_preference(sender, text, knowledge_root=knowledge_root, now=now))
@@ -102,9 +120,11 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
             if any(marker in lowered for marker in COMMITMENT_MARKERS):
                 root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
                 written.append(record_commitment(root, text, now=now))
-        for url in URL_RE.findall(text):
-            host = url.split('//', 1)[-1].split('/', 1)[0] or 'tautan'
-            written.append(record_world(host, url, knowledge_root=knowledge_root, now=now))
+        if allow_world:
+            for url in URL_RE.findall(text):
+                clean_url = _strip_url_query_fragment(url)
+                host = clean_url.split('//', 1)[-1].split('/', 1)[0] or 'tautan'
+                written.append(record_world(host, clean_url, knowledge_root=knowledge_root, now=now))
     except (OSError, ValueError):
         return written
     return written
