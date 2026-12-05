@@ -607,7 +607,7 @@ def _resolve_secret(key, default=''):
 
 
 def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
-                                    knowledge_root=None, llm_call=None):
+                                    knowledge_root=None, llm_call=None, dispatch_native=None):
     try:
         from contextlib import closing
         from .identity import Caller
@@ -617,6 +617,13 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
             DEFAULT_LLM_URL as TRIAGE_URL,
             run_triage_cycle,
         )
+
+        if dispatch_native is None:
+            try:
+                from .tools import dispatch_business_cron
+                dispatch_native = dispatch_business_cron
+            except Exception:
+                dispatch_native = None
 
         install_root = None
         if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
@@ -645,6 +652,7 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
                 caller,
                 knowledge_root=knowledge_root,
                 home=home,
+                dispatch_native=dispatch_native,
                 llm_call=llm_call,
                 api_url=api_url,
                 api_key=api_key,

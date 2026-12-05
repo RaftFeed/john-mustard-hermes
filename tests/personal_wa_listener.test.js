@@ -369,3 +369,142 @@ test('selective media candidate filter and queuing respect relevance keywords an
   assert.equal(fs.existsSync(meta0.tmp_path), true);
   assert.equal(queued[1].mime_type, 'application/pdf');
 });
+
+test('maybeQueueSelectiveMedia unlinks tmp file if store.enqueueMedia returns false or throws', async (t) => {
+  const { dir, defer } = makeTempDir(t);
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+
+  const wlGroup = '1203630111222@g.us';
+  const tmpDir = path.join(dir, 'tmp');
+  store.addWhitelist(wlGroup, 'InformatIEEEon', 'kuliah');
+
+  let mode = 'false';
+  store.enqueueMedia = () => {
+    if (mode === 'throw') throw new Error('sqlite busy');
+    return false;
+  };
+
+  const listener = createPersonalWaListener({
+    store,
+    sessionDir: path.join(dir, 'session'),
+    tmpDir,
+    downloadMedia: async () => Buffer.from('fake-jpeg-bytes'),
+  });
+
+  const out1 = listener.processUpsert({
+    messages: [{
+      key: { remoteJid: wlGroup, participant: '628111@s.whatsapp.net', id: 'img-false', fromMe: false },
+      pushName: 'Koor',
+      messageTimestamp: 1796300200,
+      message: { imageMessage: { mimetype: 'image/jpeg', caption: 'jadwal kuliah', fileLength: 15 } },
+    }],
+  });
+  const res1 = await out1.mediaPromise;
+  assert.deepEqual(res1, [false]);
+  assert.deepEqual(fs.readdirSync(tmpDir), []);
+
+  mode = 'throw';
+  const out2 = listener.processUpsert({
+    messages: [{
+      key: { remoteJid: wlGroup, participant: '628111@s.whatsapp.net', id: 'img-throw', fromMe: false },
+      pushName: 'Koor',
+      messageTimestamp: 1796300210,
+      message: { imageMessage: { mimetype: 'image/jpeg', caption: 'jadwal praktikum', fileLength: 15 } },
+    }],
+  });
+  const res2 = await out2.mediaPromise;
+  assert.deepEqual(res2, [false]);
+  assert.deepEqual(fs.readdirSync(tmpDir), []);
+});
+
+test('reconnect clears pending reconnectTimer and mediaDownloader uses current activeSock.updateMediaMessage', async (t) => {
+  const { EventEmitter } = await import('node:events');
+  const { dir, defer } = makeTempDir(t);
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+
+  const wlGroup = '1203630111222@g.us';
+  const tmpDir = path.join(dir, 'tmp');
+  store.addWhitelist(wlGroup, 'Grup Kuliah', 'kuliah');
+
+  const socks = [];
+  const reuploadRequestsSeen = [];
+  const scheduledCallbacks = [];
+  const clearedIds = [];
+  let nextTimerId = 100;
+
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, delay, ...args) => {
+    if (delay === 5000) {
+      const id = nextTimerId++;
+      scheduledCallbacks.push({ id, fn });
+      return id;
+    }
+    return origSetTimeout(fn, delay, ...args);
+  });
+  t.mock.method(globalThis, 'clearTimeout', (id) => {
+    if (typeof id === 'number' && id >= 100) {
+      clearedIds.push(id);
+      return;
+    }
+    return origClearTimeout(id);
+  });
+
+  const fakeBaileys = {
+    DisconnectReason: { loggedOut: 401 },
+    useMultiFileAuthState: async () => ({ state: { creds: { registered: true } }, saveCreds: async () => {} }),
+    fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1] }),
+    downloadMediaMessage: async (msg, type, opts, ctx) => {
+      reuploadRequestsSeen.push(ctx?.reuploadRequest);
+      return Buffer.from('downloaded-image');
+    },
+    makeWASocket: () => {
+      const ev = new EventEmitter();
+      const idx = socks.length + 1;
+      const sock = {
+        ev,
+        updateMediaMessage: async () => `reupload-${idx}`,
+        end: () => {},
+      };
+      socks.push(sock);
+      return sock;
+    },
+  };
+
+  const listener = createPersonalWaListener({
+    store,
+    sessionDir: path.join(dir, 'session'),
+    tmpDir,
+    baileysModule: fakeBaileys,
+  });
+  defer(() => listener.stop());
+
+  await listener.start();
+  assert.equal(socks.length, 1);
+
+  // Rapid duplicate close events must clear the prior reconnectTimer before scheduling a new one
+  socks[0].ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'drop-1' } } });
+  socks[0].ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'drop-2' } } });
+  assert.equal(scheduledCallbacks.length, 2);
+  assert.deepEqual(clearedIds, [scheduledCallbacks[0].id]);
+
+  // Trigger the active reconnect timer -> creates sock2 as activeSock
+  scheduledCallbacks[1].fn();
+  await new Promise((resolve) => origSetTimeout(resolve, 20));
+  assert.equal(socks.length, 2);
+
+  // Media download after reconnect must reference sock2.updateMediaMessage dynamically
+  const outcome = listener.processUpsert({
+    messages: [{
+      key: { remoteJid: wlGroup, participant: '628111@s.whatsapp.net', id: 'img-reconn', fromMe: false },
+      pushName: 'Dosen',
+      messageTimestamp: 1796300300,
+      message: { imageMessage: { mimetype: 'image/jpeg', caption: 'jadwal ujian', fileLength: 16 } },
+    }],
+  });
+  await outcome.mediaPromise;
+  assert.equal(reuploadRequestsSeen.length, 1);
+  assert.equal(reuploadRequestsSeen[0], socks[1].updateMediaMessage);
+});

@@ -473,6 +473,8 @@ def _execute_proposed_mutation(store, caller, proposal, *, chat_meta, knowledge_
             remind_at = event_at - 3600000
         if remind_at is None:
             raise ValueError('Waktu pengingat/acara wajib diisi.')
+        if event_at is not None and remind_at > event_at:
+            raise ValueError('Waktu pengingat tidak boleh setelah waktu acara.')
         task_type = 'acara' if event_at is not None else 'reminder'
         created = store.add_reminder(
             caller,
@@ -506,6 +508,10 @@ def _execute_proposed_mutation(store, caller, proposal, *, chat_meta, knowledge_
                     changes['remind_at'] = proposal['event_at_ms'] - 3600000
             elif proposal.get('remind_at_ms') is not None:
                 changes['remind_at'] = proposal['remind_at_ms']
+            effective_event_at = changes.get('event_at', before.get('event_at'))
+            effective_remind_at = changes.get('remind_at', before.get('remind_at'))
+            if effective_event_at is not None and effective_remind_at is not None and effective_remind_at > effective_event_at:
+                raise ValueError('Waktu pengingat tidak boleh setelah waktu acara.')
             if proposal.get('title') and proposal.get('update_title'):
                 changes['message'] = proposal['title']
         if not changes:
@@ -600,6 +606,9 @@ def apply_candidates(store, caller, candidates, *, chat_meta, messages_by_id,
             event_at_ms = event_parsed
             remind_at_ms = remind_parsed
 
+        if event_at_ms is not None and remind_at_ms is not None and remind_at_ms > event_at_ms:
+            downgrade_reason = downgrade_reason or 'invalid_timestamp'
+
         target_id = raw.get('target_id')
         is_cancel = bool(raw.get('cancel'))
         if action in {'update_todo', 'update_reminder'}:
@@ -660,16 +669,22 @@ def apply_candidates(store, caller, candidates, *, chat_meta, messages_by_id,
             downgrade_reason = f'confidence_below_floor ({confidence:.2f} < {floor:.2f})'
 
         if can_auto:
-            target_table, resolved_id, before_obj, after_obj = _execute_proposed_mutation(
-                store,
-                caller,
-                proposal,
-                chat_meta=chat_meta,
-                knowledge_root=knowledge_root,
-                home=home,
-                dispatch_native=dispatch_native,
-                now_ts=ts_val,
-            )
+            try:
+                target_table, resolved_id, before_obj, after_obj = _execute_proposed_mutation(
+                    store,
+                    caller,
+                    proposal,
+                    chat_meta=chat_meta,
+                    knowledge_root=knowledge_root,
+                    home=home,
+                    dispatch_native=dispatch_native,
+                    now_ts=ts_val,
+                )
+            except (ValueError, LookupError, PermissionError, OSError) as exc:
+                can_auto = False
+                downgrade_reason = f'mutation_failed: {type(exc).__name__}'
+
+        if can_auto:
             with store.db:
                 cur = store.db.execute(
                     '''INSERT INTO personal_wa_actions
@@ -1069,7 +1084,7 @@ def undo_action(store, caller, action_id=None, *, knowledge_root=None, home=None
         cid = after.get('id')
         if cid and knowledge_root:
             from .evolution import close_commitment
-            close_commitment(knowledge_root, cid, status='dismissed', now=ts_val)
+            close_commitment(knowledge_root, cid, status='dismissed')
     else:
         raise ValueError(f'Target tabel undo tidak didukung: {table}')
 

@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 import re
+import time
 import urllib.parse
 import urllib.request
 
@@ -132,10 +133,68 @@ def extract_image_text(path, mime_type='image/jpeg', *, vision_call=None,
     return _clean_extracted(out, limit=1200)
 
 
+def purge_stale_tmp_files(tmp_root, max_age_hours=24):
+    """Delete stale regular temp files inside tmp_root while rejecting symlinks."""
+    if not tmp_root:
+        return 0
+    root_path = Path(tmp_root)
+    if root_path.is_symlink() or not root_path.exists() or not root_path.is_dir():
+        return 0
+    root_resolved = root_path.resolve()
+    cutoff = time.time() - max(0.0, float(max_age_hours)) * 3600.0
+    removed = 0
+    try:
+        entries = list(root_resolved.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            resolved = entry.resolve()
+            if resolved == root_resolved or not resolved.is_relative_to(root_resolved):
+                continue
+            if entry.stat().st_mtime <= cutoff:
+                entry.unlink(missing_ok=True)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def process_media_queue(pwa_store, *, tmp_root, vision_call=None, pdf_extract=None,
                         api_url=DEFAULT_LLM_URL, api_key='', vision_model=DEFAULT_VISION_MODEL,
                         max_items=10):
     """Extract text from queued selective media and always delete validated temp files."""
+    orphaned_rows = pwa_store.db.execute(
+        '''SELECT q.id, q.media_key_json
+           FROM media_queue q
+           WHERE q.status = 'ready'
+             AND NOT EXISTS (
+                 SELECT 1 FROM whitelist w
+                 WHERE w.chat_id = q.chat_id AND w.enabled = 1
+             )'''
+    ).fetchall()
+    for orphan in orphaned_rows:
+        safe_orphan = None
+        try:
+            meta = json.loads(orphan['media_key_json'] or '{}')
+            raw_tmp = meta.get('tmp_path', '') if isinstance(meta, dict) else ''
+            if raw_tmp:
+                safe_orphan = _safe_tmp_path(raw_tmp, tmp_root)
+        except Exception:
+            safe_orphan = None
+        if safe_orphan is not None:
+            try:
+                safe_orphan.unlink(missing_ok=True)
+            except OSError:
+                pass
+        with pwa_store.db:
+            pwa_store.db.execute(
+                "UPDATE media_queue SET status = 'skipped' WHERE id = ?",
+                (orphan['id'],),
+            )
+
     rows = pwa_store.db.execute(
         '''SELECT q.id, q.message_row_id, q.chat_id, q.media_key_json, q.mime_type, q.file_size,
                   m.body AS msg_body, m.media_kind
@@ -147,9 +206,6 @@ def process_media_queue(pwa_store, *, tmp_root, vision_call=None, pdf_extract=No
            LIMIT ?''',
         (max(1, min(50, int(max_items or 10))),),
     ).fetchall()
-
-    if not rows:
-        return {'processed': 0, 'extracted': 0, 'failed': 0}
 
     processed = 0
     extracted = 0
@@ -215,4 +271,5 @@ def process_media_queue(pwa_store, *, tmp_root, vision_call=None, pdf_extract=No
                 except OSError:
                     pass
 
+    purge_stale_tmp_files(tmp_root)
     return {'processed': processed, 'extracted': extracted, 'failed': failed}

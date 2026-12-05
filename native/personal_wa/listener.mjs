@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
@@ -393,53 +394,6 @@ export class PersonalWaStore {
     return Number(res?.changes || 0) > 0;
   }
 
-  getMessageRowId(chatId, messageId) {
-    const normChat = normalizeJid(chatId);
-    const msgId = cleanText(messageId, 200);
-    if (!normChat || !msgId) return 0;
-    const row = this.db
-      .prepare('SELECT id FROM messages WHERE chat_id = ? AND message_id = ?')
-      .get(normChat, msgId);
-    return Number(row?.id || 0);
-  }
-
-  enqueueMedia({
-    messageRowId,
-    chatId,
-    tmpPath,
-    filename = '',
-    mimeType = '',
-    fileSize = 0,
-    nowMs = Date.now(),
-  }) {
-    const normChat = normalizeJid(chatId);
-    const rowId = Number(messageRowId || 0);
-    if (!normChat || rowId <= 0 || !tmpPath) return false;
-    const existing = this.db
-      .prepare('SELECT id FROM media_queue WHERE message_row_id = ? LIMIT 1')
-      .get(rowId);
-    if (existing) return false;
-    const metaJson = JSON.stringify({
-      tmp_path: String(tmpPath),
-      filename: cleanText(filename, 120),
-    });
-    const res = this.db
-      .prepare(
-        `INSERT INTO media_queue
-         (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 'ready', ?)`,
-      )
-      .run(
-        rowId,
-        normChat,
-        metaJson,
-        cleanText(mimeType, 120),
-        Math.max(0, Number(fileSize) || 0),
-        Math.floor(nowMs),
-      );
-    return Number(res?.changes || 0) > 0;
-  }
-
   insertMessage(record) {
     const normChat = normalizeJid(record.chatId);
     const msgId = cleanText(record.messageId, 200);
@@ -733,6 +687,8 @@ export function createPersonalWaListener({
     if (payload.fileLength > MAX_MEDIA_BYTES) {
       return false;
     }
+    let finalPath = '';
+    let stagingPath = '';
     try {
       const buffer = await mediaDownloader(msg);
       if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > MAX_MEDIA_BYTES) {
@@ -741,8 +697,8 @@ export function createPersonalWaListener({
       mkdirSync(resolvedTmpDir, { recursive: true, mode: 0o700 });
       const safeId = String(payload.messageId || Date.now()).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
       const ext = mediaExtensionFor(payload);
-      const finalPath = path.join(resolvedTmpDir, `${Date.now()}_${safeId}.${ext}`);
-      const stagingPath = `${finalPath}.new`;
+      finalPath = path.join(resolvedTmpDir, `${Date.now()}_${safeId}.${ext}`);
+      stagingPath = `${finalPath}.new`;
       writeFileSync(stagingPath, buffer, { mode: 0o600 });
       renameSync(stagingPath, finalPath);
       if (process.platform !== 'win32') {
@@ -752,7 +708,7 @@ export function createPersonalWaListener({
           // Best-effort.
         }
       }
-      return store.enqueueMedia({
+      const queued = store.enqueueMedia({
         messageRowId,
         chatId: payload.chatId,
         tmpPath: finalPath,
@@ -760,7 +716,23 @@ export function createPersonalWaListener({
         mimeType: payload.mimeType || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
         fileSize: buffer.length,
       });
+      if (!queued) {
+        try {
+          unlinkSync(finalPath);
+        } catch {
+          // Best-effort cleanup.
+        }
+      }
+      return queued;
     } catch {
+      for (const orphan of [stagingPath, finalPath]) {
+        if (!orphan) continue;
+        try {
+          unlinkSync(orphan);
+        } catch {
+          // Best-effort cleanup.
+        }
+      }
       return false;
     }
   }
@@ -887,7 +859,7 @@ export function createPersonalWaListener({
               mediaMsg,
               'buffer',
               {},
-              { logger: silentLogger, reuploadRequest: sock.updateMediaMessage },
+              { logger: silentLogger, reuploadRequest: activeSock?.updateMediaMessage },
             );
           } catch (err) {
             lastErr = err;
@@ -977,7 +949,12 @@ export function createPersonalWaListener({
         state.status = 'disconnected';
         state.last_error = String(lastDisconnect?.error?.message || `closed (${code || 'unknown'})`);
         if (!stopped) {
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
           reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
             if (!stopped) {
               start().catch((err) => {
                 state.status = 'error';

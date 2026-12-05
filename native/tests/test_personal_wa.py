@@ -943,6 +943,312 @@ class PersonalWaPluginTests(unittest.TestCase):
                     bot.close()
                 self.assertFalse(any(s.get('kind') == 'personal_wa_health' for s in hb_signals))
 
+    def test_heartbeat_personal_wa_triage_passes_dispatch_native_and_syncs_cron(self):
+        from datetime import datetime, timedelta, timezone
+        import time
+        from john.heartbeat import _maybe_run_personal_wa_triage
+        from john.personal_wa import PersonalWaStore
+        from john.store import Store
+
+        kroot = self.root / 'knowledge'
+        kroot.mkdir(parents=True)
+        session_dir = self.pwa_dir / 'session'
+        session_dir.mkdir(parents=True)
+        (session_dir / 'creds.json').write_text('{"me":{"id":"628111"}}', encoding='utf-8')
+        self._seed_whitelist_and_message(msg_id='m-cron-1', body='Kumpulkan laporan dan hadiri rapat besok')
+
+        wib = timezone(timedelta(hours=7))
+        future_dt = datetime.now(wib) + timedelta(days=2)
+        deadline_iso = future_dt.replace(hour=17, minute=0, second=0, microsecond=0).isoformat()
+        event_iso = future_dt.replace(hour=10, minute=0, second=0, microsecond=0).isoformat()
+
+        dispatch_calls = []
+
+        def fake_dispatch(name, args):
+            dispatch_calls.append((name, dict(args)))
+            action = args.get('action')
+            if action == 'list':
+                return {'success': True, 'jobs': []}
+            if action == 'create':
+                return {'success': True, 'id': f'job-{len(dispatch_calls)}'}
+            return {'success': True}
+
+        bot = Store(self.bot_db)
+        try:
+            bot.set_setting('john_heartbeat_chat', '90001@lid')
+            res = _maybe_run_personal_wa_triage(
+                bot,
+                ('628111', '90001@lid'),
+                now_ts=int(time.time() * 1000),
+                home=self.root / 'hermes_home',
+                knowledge_root=kroot,
+                dispatch_native=fake_dispatch,
+                llm_call=lambda s, u: json.dumps({
+                    'candidates': [
+                        {
+                            'action': 'create_todo',
+                            'confidence': 0.92,
+                            'source_message_id': 'm-cron-1',
+                            'title': 'Kumpulkan Laporan Cron',
+                            'deadline': deadline_iso,
+                        },
+                        {
+                            'action': 'create_reminder',
+                            'confidence': 0.92,
+                            'source_message_id': 'm-cron-1',
+                            'title': 'Rapat Cron Sync',
+                            'event_at': event_iso,
+                        },
+                    ]
+                }),
+            )
+            self.assertIsNotNone(res)
+            self.assertEqual(res['auto_applied'], 2)
+            created_names = [args.get('name', '') for _, args in dispatch_calls if args.get('action') == 'create']
+            self.assertTrue(any(name.startswith('john.todo.') for name in created_names))
+            self.assertTrue(any(name.startswith('john.reminder.') for name in created_names))
+
+            # Omitting dispatch_native defaults safely without raising when cronjob_tools is absent
+            self._seed_whitelist_and_message(msg_id='m-cron-2', body='Tugas cadangan tanpa dispatch')
+            res_default = _maybe_run_personal_wa_triage(
+                bot,
+                ('628111', '90001@lid'),
+                now_ts=int(time.time() * 1000),
+                home=self.root / 'hermes_home',
+                knowledge_root=kroot,
+                llm_call=lambda s, u: json.dumps({
+                    'candidates': [
+                        {
+                            'action': 'create_todo',
+                            'confidence': 0.92,
+                            'source_message_id': 'm-cron-2',
+                            'title': 'Tugas Fallback Aman',
+                            'deadline': deadline_iso,
+                        }
+                    ]
+                }),
+            )
+            self.assertIsNotNone(res_default)
+            self.assertEqual(res_default['auto_applied'], 1)
+        finally:
+            bot.close()
+
+    def test_undo_create_commitment_dismisses_without_typeerror(self):
+        from john.evolution import _load_commitments
+        from john.identity import Caller
+        from john.personal_wa import execute_personal_wa
+
+        kroot = self.root / 'knowledge'
+        kroot.mkdir(parents=True)
+        self.config['JOHN_KNOWLEDGE_ROOT'] = str(kroot)
+        self._seed_whitelist_and_message(
+            msg_id='m-commit-undo',
+            body='Oke nanti malam gw kirim ringkasan ke grup',
+            from_me=1,
+        )
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+        res = execute_personal_wa(
+            'john_personal_wa',
+            {'action': 'sync_now'},
+            caller=caller,
+            read_config=self.config.get,
+            llm_call=lambda s, u: json.dumps({
+                'candidates': [{
+                    'action': 'create_commitment',
+                    'confidence': 0.93,
+                    'source_message_id': 'm-commit-undo',
+                    'title': 'Kirim ringkasan ke grup',
+                }]
+            }),
+        )
+        self.assertEqual(res['auto_applied'], 1)
+        action_id = res['actions'][0]['id']
+        self.assertEqual(_load_commitments(kroot)[0]['status'], 'open')
+
+        undone = self._run_tool({'action': 'undo', 'id': action_id})
+        self.assertTrue(undone['ok'])
+        self.assertEqual(undone['result']['target_table'], 'commitments')
+        self.assertEqual(_load_commitments(kroot)[0]['status'], 'dismissed')
+
+    def test_invalid_remind_after_event_and_mutation_failure_downgrade_cleanly(self):
+        from john.identity import Caller
+        from john.personal_wa import PersonalWaStore
+        from john.personal_wa_triage import _execute_proposed_mutation, apply_candidates, run_triage_cycle
+        from john.store import Store
+
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+        bot = Store(self.bot_db)
+        try:
+            chat_meta = {'chat_id': '1203630111222@g.us', 'chat_name': 'Grup Kuliah'}
+            msgs = {'m-bad-ts': {'message_id': 'm-bad-ts', 'body': 'Acara tanggal 6', 'from_me': 0}}
+            out = apply_candidates(
+                bot,
+                caller,
+                [{
+                    'action': 'create_reminder',
+                    'confidence': 0.95,
+                    'source_message_id': 'm-bad-ts',
+                    'title': 'Acara Waktu Terbalik',
+                    'event_at': '2026-12-06T10:00:00+07:00',
+                    'remind_at': '2026-12-06T11:00:00+07:00',
+                }],
+                chat_meta=chat_meta,
+                messages_by_id=msgs,
+                now_ts=1796300000000,
+            )
+            self.assertEqual(len(out['applied']), 0)
+            self.assertEqual(len(out['pending']), 1)
+            self.assertEqual(out['pending'][0]['reason'], 'invalid_timestamp')
+
+            with self.assertRaises(ValueError):
+                _execute_proposed_mutation(
+                    bot,
+                    caller,
+                    {
+                        'action': 'create_reminder',
+                        'title': 'Reminder Terbalik',
+                        'event_at_ms': 1796400000000,
+                        'remind_at_ms': 1796403600000,
+                    },
+                    chat_meta=chat_meta,
+                )
+
+            existing = bot.add_reminder(
+                caller,
+                'Rapat Rutin',
+                1796400000000 - 3600000,
+                event_at=1796400000000,
+                task_type='acara',
+            )
+            with self.assertRaises(ValueError):
+                _execute_proposed_mutation(
+                    bot,
+                    caller,
+                    {
+                        'action': 'update_reminder',
+                        'target_id': existing['id'],
+                        'title': 'Rapat Rutin',
+                        'remind_at_ms': 1796403600000,
+                    },
+                    chat_meta=chat_meta,
+                )
+        finally:
+            bot.close()
+
+        # Failing _execute_proposed_mutation downgrades to pending and still marks message processed_at
+        self._seed_whitelist_and_message(
+            msg_id='m-mut-fail',
+            body='Nanti gw kirim file',
+            from_me=1,
+        )
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        bot = Store(self.bot_db)
+        try:
+            res = run_triage_cycle(
+                pwa,
+                bot,
+                caller,
+                knowledge_root=None,
+                llm_call=lambda s, u: json.dumps({
+                    'candidates': [{
+                        'action': 'create_commitment',
+                        'confidence': 0.95,
+                        'source_message_id': 'm-mut-fail',
+                        'title': 'Kirim file tanpa kroot',
+                    }]
+                }),
+                now=1796300500000,
+            )
+            self.assertEqual(res['auto_applied'], 0)
+            self.assertEqual(res['pending_added'], 1)
+            self.assertEqual(res['pending'][0]['reason'], 'mutation_failed: ValueError')
+            self.assertEqual(res['processed_messages'], 1)
+            row = pwa.db.execute("SELECT processed_at FROM messages WHERE message_id='m-mut-fail'").fetchone()
+            self.assertIsNotNone(row['processed_at'])
+        finally:
+            pwa.close()
+            bot.close()
+
+    def test_media_queue_skips_unwhitelisted_and_purges_stale_tmp_rejecting_symlinks(self):
+        import os
+        import time
+        from john.personal_wa import PersonalWaStore
+        from john.personal_wa_media import process_media_queue, purge_stale_tmp_files
+
+        tmp_dir = self.pwa_dir / 'tmp'
+        tmp_dir.mkdir(parents=True)
+        orphan_file = tmp_dir / 'removed_chat.jpg'
+        orphan_file.write_bytes(b'orphan-image')
+        outside_file = self.root / 'outside_keep.txt'
+        outside_file.write_text('keep-me', encoding='utf-8')
+        stale_file = tmp_dir / 'stale_part.new'
+        stale_file.write_bytes(b'stale')
+        old_mtime = time.time() - (26 * 3600)
+        os.utime(stale_file, (old_mtime, old_mtime))
+        fresh_file = tmp_dir / 'fresh_part.jpg'
+        fresh_file.write_bytes(b'fresh')
+
+        link_file = tmp_dir / 'link_to_outside.jpg'
+        symlink_created = False
+        try:
+            os.symlink(outside_file, link_file)
+            symlink_created = True
+        except OSError:
+            symlink_created = False
+
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            pwa.whitelist_add(chat_id='1203630111222@g.us', chat_name='Removed Chat', role_label='kuliah')
+            pwa.whitelist_remove(chat_id='1203630111222@g.us')
+            with pwa.db:
+                for mid, fpath in (('m-unwl-1', str(orphan_file)), ('m-unwl-2', str(outside_file))):
+                    pwa.db.execute(
+                        '''INSERT INTO messages
+                           (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                           VALUES ('1203630111222@g.us', ?, 'Dosen', '628555@s.whatsapp.net', 0, 1796300000.0, 'jadwal', '', 'image', 'image/jpeg', NULL)''',
+                        (mid,),
+                    )
+                    row_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+                    pwa.db.execute(
+                        '''INSERT INTO media_queue
+                           (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                           VALUES (?, '1203630111222@g.us', ?, 'image/jpeg', 12, 'ready', 1796300000000)''',
+                        (row_id, json.dumps({'tmp_path': fpath})),
+                    )
+
+            res = process_media_queue(pwa, tmp_root=tmp_dir)
+            self.assertEqual(res, {'processed': 0, 'extracted': 0, 'failed': 0})
+
+            statuses = [r[0] for r in pwa.db.execute('SELECT status FROM media_queue ORDER BY id ASC').fetchall()]
+            self.assertEqual(statuses, ['skipped', 'skipped'])
+            self.assertFalse(orphan_file.exists())
+            self.assertTrue(outside_file.is_file())
+            self.assertFalse(stale_file.exists())
+            self.assertTrue(fresh_file.is_file())
+            if symlink_created:
+                self.assertTrue(link_file.is_symlink())
+                self.assertTrue(outside_file.is_file())
+                link_file.unlink()
+            else:
+                # Verify purge_stale_tmp_files skips entries reported as symlinks
+                from unittest.mock import patch
+                orig_is_symlink = Path.is_symlink
+                stale2 = tmp_dir / 'mocked_symlink.jpg'
+                stale2.write_bytes(b'x')
+                os.utime(stale2, (old_mtime, old_mtime))
+
+                def fake_is_symlink(self_path):
+                    if self_path.name == 'mocked_symlink.jpg':
+                        return True
+                    return orig_is_symlink(self_path)
+
+                with patch.object(Path, 'is_symlink', fake_is_symlink):
+                    removed = purge_stale_tmp_files(tmp_dir, max_age_hours=24)
+                self.assertEqual(removed, 0)
+                self.assertTrue(stale2.is_file())
+        finally:
+            pwa.close()
+
 
 if __name__ == '__main__':
     unittest.main()
