@@ -545,6 +545,64 @@ class HeartbeatTests(unittest.TestCase):
         with patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-from-env', 'HERMES_HOME': str(hermes_dir)}, clear=True):
             self.assertEqual(_resolve_secret('OPENAI_API_KEY', '', home=profile_dir), 'sk-from-env')
 
+    def test_runtime_workflow_db_path_unreachable_bridge_and_empty_notes_hygiene(self):
+        from john.heartbeat import _scan_infra_health, _scan_memory_hygiene, run_heartbeat
+        from john.store import Store
+
+        fake_home = self.root / 'owner_home'
+        (fake_home / 'runtime').mkdir(parents=True)
+        wf_path = fake_home / 'runtime' / 'john-workflow.db'
+        _init_workflow_db(wf_path)
+        wconn = sqlite3.connect(wf_path)
+        wconn.execute("INSERT INTO tasks(id,title,body) VALUES ('wf1','Fix bug','body')")
+        wconn.execute(
+            "INSERT INTO john_workflow(task_id,origin,request_key,state,stage,stagnant,updated) "
+            "VALUES ('wf1', ?, 'rk1', 'blocked', 'dev', 1, ?)",
+            (self.owner_chat, self.now_sec - 100),
+        )
+        wconn.commit()
+        wconn.close()
+
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO bot_settings(key,value,updated_at) VALUES ('john_heartbeat_chat',?,1)", (self.owner_chat,))
+        conn.execute("INSERT INTO notes(chat_id,key,content,updated_at) VALUES (?,'empty_note','   ',1)", (self.owner_chat,))
+        conn.commit()
+        conn.close()
+
+        # Empty-content notes must not trigger permanent memory_hygiene noise
+        store = Store(self.db)
+        try:
+            self.assertEqual(_scan_memory_hygiene(store, self.owner_aliases, self.kroot, self.now_dt), [])
+        finally:
+            store.close()
+
+        # run_heartbeat discovers home/runtime/john-workflow.db automatically
+        sent = []
+        res = run_heartbeat(
+            self.db, self.owner_aliases, now=self.now_ms,
+            home=fake_home, knowledge_root=self.kroot,
+            llm_call=lambda s, u: 'Lord, workflow wf1 sedang blocked.',
+            send_fn=lambda t, m: sent.append((t, m)) or True,
+        )
+        self.assertEqual(res['status'], 'sent')
+        self.assertIn('workflow_stalled', res['signal_kinds'])
+
+        # Unreachable WA bridge must report an infra issue rather than silently passing
+        (fake_home / 'config.yaml').write_text('model:\n  default: cx/gpt-6-luna\n', encoding='utf-8')
+
+        def bridge_down_get(url, **_kw):
+            if url.endswith('/v1/models'):
+                return 200, {'data': [{'id': 'cx/gpt-6-luna'}]}
+            raise ConnectionRefusedError('bridge dead')
+
+        infra = _scan_infra_health(
+            fake_home,
+            http_get=bridge_down_get,
+            disk_usage_fn=lambda _p: type('Disk', (), {'total': 100, 'used': 10, 'free': 90})(),
+        )
+        self.assertEqual(len(infra), 1)
+        self.assertIn('WhatsApp bridge tidak dapat dijangkau', infra[0]['issues'])
+
 
 if __name__ == '__main__':
     unittest.main()

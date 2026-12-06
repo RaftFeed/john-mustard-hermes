@@ -53,7 +53,7 @@ class FishVoice(TTSProvider):
         reference = voice or self.read_config('FISH_AUDIO_VOICE_ID', '')
         if reference:
             payload['reference_id'] = reference
-        selected_model = model or self.read_config('FISH_AUDIO_MODEL', 's2.1-pro-free')
+        selected_model = model or self.read_config('FISH_AUDIO_MODEL', '') or 's2.1-pro-free'
         audio = self.fetch(key, payload, selected_model)
         if not isinstance(audio, bytes) or not audio or len(audio) > 5 * 1024 * 1024:
             raise ValueError('Audio hasil sintesis kosong atau tidak valid.')

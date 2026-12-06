@@ -332,10 +332,10 @@ def activate_release(repo, sha, root):
         restart_attempted = True
         checked(['systemctl', '--user', 'restart', 'john-native'])
         wait_healthy(root)
-        if restart_personal_wa:
-            subprocess.run(['systemctl', '--user', 'restart', 'john-personal-wa'], check=False)
         if current.resolve() != release.resolve():
             raise RuntimeError('Startup guard restored another release; activation rejected.')
+        if restart_personal_wa:
+            subprocess.run(['systemctl', '--user', 'restart', 'john-personal-wa'], check=False)
     except Exception:
         if restart_attempted:
             subprocess.run(['systemctl', '--user', 'stop', 'john-native'], check=False)

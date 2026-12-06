@@ -43,12 +43,13 @@ def _local_settings():
     """Model, bahasa dan prompt dari config Hermes; default aman bila gagal."""
     try:
         from hermes_cli.config import load_config
-        local = (load_config().get('stt') or {}).get('local') or {}
+        stt_cfg = load_config().get('stt') or {}
+        local = stt_cfg.get('local') or {}
     except Exception:  # config rusak tidak boleh mematikan transkripsi
-        local = {}
+        stt_cfg, local = {}, {}
     model = str(local.get('model') or DEFAULT_MODEL)
     language = str(local.get('language') or DEFAULT_LANGUAGE)
-    prompt = local.get('initial_prompt')
+    prompt = local.get('initial_prompt') or stt_cfg.get('prompt')
     prompt = prompt.strip() if isinstance(prompt, str) and prompt.strip() else None
     return model, language, prompt
 
@@ -66,7 +67,7 @@ def _clean_audio(source, work_dir, ffmpeg):
     except Exception as exc:
         logger.warning('Pembersihan audio gagal (%s); memakai audio asli.', exc)
         return None
-    return target if os.path.getsize(target) > 0 else None
+    return target if os.path.isfile(target) and os.path.getsize(target) > 0 else None
 
 
 def _load_model(model_name):

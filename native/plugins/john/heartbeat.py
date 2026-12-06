@@ -244,7 +244,8 @@ def _scan_memory_hygiene(store, aliases, knowledge_root, now_dt):
             existing_facts = {p.stem for p in facts_dir.glob('*.md')} if facts_dir.is_dir() else set()
             placeholders = ','.join('?' for _ in aliases)
             for row in store.db.execute(
-                f"SELECT DISTINCT key FROM notes WHERE chat_id IN ({placeholders}) AND key != 'preferensi_komunikasi_john'",
+                f"SELECT DISTINCT key FROM notes WHERE chat_id IN ({placeholders}) "
+                f"AND key != 'preferensi_komunikasi_john' AND TRIM(COALESCE(content, '')) != ''",
                 aliases,
             ):
                 stem = _safe_stem(row['key'])
@@ -368,13 +369,18 @@ def _scan_infra_health(home, *, api_key='', http_get=None, disk_usage_fn=None):
             if status >= 500:
                 issues.append(f'WhatsApp bridge HTTP {status}')
             elif isinstance(bridge, dict):
-                if bridge.get('connected') is False or bridge.get('ready') is False or str(bridge.get('status', '')).lower() in {'disconnected', 'error', 'down'}:
+                bridge_status = str(bridge.get('status', '') or '').strip().lower()
+                if (
+                    bridge.get('connected') is False
+                    or bridge.get('ready') is False
+                    or bridge_status not in {'', 'connected', 'ok', 'ready'}
+                ):
                     issues.append('WhatsApp bridge tidak terhubung')
         except urllib.error.HTTPError as err:
             if err.code >= 500:
                 issues.append(f'WhatsApp bridge HTTP {err.code}')
         except Exception:
-            pass
+            issues.append('WhatsApp bridge tidak dapat dijangkau')
 
     if not issues:
         return []
@@ -544,7 +550,7 @@ def _call_loopback_llm(prompt_text, user_payload, *, api_url=DEFAULT_LLM_URL, ap
             {'role': 'system', 'content': prompt_text},
             {'role': 'user', 'content': user_payload},
         ],
-        'max_tokens': 300,
+        'max_tokens': 600,
         'temperature': 0.3,
         'reasoning_effort': 'low',
     }
@@ -556,8 +562,11 @@ def _call_loopback_llm(prompt_text, user_payload, *, api_url=DEFAULT_LLM_URL, ap
         data = json.loads(resp.read(1024 * 1024).decode('utf-8'))
     choices = data.get('choices') or []
     if not choices:
-        return ''
-    return str(((choices[0].get('message') or {}).get('content')) or '').strip()
+        raise ValueError('EMPTY_HEARTBEAT_RESPONSE')
+    content = str(((choices[0].get('message') or {}).get('content')) or '').strip()
+    if not content:
+        raise ValueError('EMPTY_HEARTBEAT_RESPONSE')
+    return content
 
 
 def _sanitize_bubble(text):
@@ -644,6 +653,10 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
             except Exception:
                 dispatch_native = None
 
+        if knowledge_root is None:
+            kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '', home=home)
+            knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
+
         install_root = None
         if home is not None and Path(home).name == 'owner' and Path(home).parent.name == 'profiles':
             install_root = Path(home).parents[2]
@@ -658,9 +671,6 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
             return None
         caller = Caller(target_chat, aliases, True)
 
-        if knowledge_root is None:
-            kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '', home=home)
-            knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
         api_url = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_URL', '', home=home) or _resolve_secret('JOHN_HEARTBEAT_API_URL', TRIAGE_URL, home=home)
         api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
         model = _resolve_secret('JOHN_PERSONAL_WA_TRIAGE_MODEL', '', home=home) or TRIAGE_MODEL
@@ -679,8 +689,8 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
                 model=model,
                 now=now_ts,
             )
-    except Exception:
-        return None
+    except Exception as exc:
+        return {'error': type(exc).__name__}
 
 
 def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=False,
@@ -722,18 +732,24 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
 
             if not force and is_quiet_hours(now_dt):
+                triage_err = None
                 if saved_chat and (not curr_aliases or saved_chat in curr_aliases) and (not orig_aliases or saved_chat in orig_aliases):
-                    _maybe_run_personal_wa_triage(
+                    t_res = _maybe_run_personal_wa_triage(
                         store, curr_aliases or orig_aliases, now_ts=now_ts,
                         home=home, knowledge_root=knowledge_root, llm_call=llm_call,
                     )
-                return _record({'status': 'quiet_hours'})
+                    if isinstance(t_res, dict) and t_res.get('error'):
+                        triage_err = t_res['error']
+                out_quiet = {'status': 'quiet_hours'}
+                if triage_err:
+                    out_quiet['personal_wa_triage_error'] = triage_err
+                return _record(out_quiet)
 
             if not saved_chat or (curr_aliases and saved_chat not in curr_aliases) or (orig_aliases and saved_chat not in orig_aliases):
                 return _record({'status': 'failed', 'error': 'OWNER_NOT_AUTHORIZED'})
 
             if workflow_db is None and home is not None:
-                workflow_db = Path(home) / 'kanban' / 'john-workflow.db'
+                workflow_db = Path(home) / 'runtime' / 'john-workflow.db'
             if knowledge_root is None:
                 kroot_env = _resolve_secret('JOHN_KNOWLEDGE_ROOT', '', home=home)
                 knowledge_root = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
@@ -743,10 +759,11 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 install_root = Path(home).parents[2]
             api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
 
-            _maybe_run_personal_wa_triage(
+            triage_res = _maybe_run_personal_wa_triage(
                 store, curr_aliases or orig_aliases, now_ts=now_ts,
                 home=home, knowledge_root=knowledge_root, llm_call=llm_call,
             )
+            triage_err = triage_res.get('error') if isinstance(triage_res, dict) else None
 
             signals = collect_signals(
                 store, curr_aliases or orig_aliases, now=now_ts,
@@ -762,7 +779,10 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 store.set_setting(_KEY_COOLDOWNS, json.dumps(pruned))
 
             if not fresh:
-                return _record({'status': 'quiet', 'total_signals': len(signals), 'fresh_signals': 0})
+                quiet_payload = {'status': 'quiet', 'total_signals': len(signals), 'fresh_signals': 0}
+                if triage_err:
+                    quiet_payload['personal_wa_triage_error'] = triage_err
+                return _record(quiet_payload)
 
             slot_key = f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}"
             try:
@@ -964,7 +984,7 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
                 home = None
             kroot_env = read_config('JOHN_KNOWLEDGE_ROOT', '') or ''
             kroot = Path(kroot_env) if kroot_env else default_knowledge_root(__file__)
-            wf_db = (home / 'kanban' / 'john-workflow.db') if home else None
+            wf_db = (home / 'runtime' / 'john-workflow.db') if home else None
             install_root = (home.parents[2] if home and home.name == 'owner' and home.parent.name == 'profiles' else None)
             sync_pwa = bool(args.get('sync_personal_wa', False))
             triage_res = None

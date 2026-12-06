@@ -75,23 +75,35 @@ def _default_read_config(adapter=None):
     return read_config
 
 
-def _resolve_contact_name(participant_id, *, database, session):
-    if not participant_id or not database:
+def _resolve_contact_name(participant_id, *, database, session, chat_id=''):
+    if not participant_id:
         return ''
-    aliases = transport_aliases(participant_id, session)
-    phone = next((item for item in sorted(aliases) if re.fullmatch(r'\d+', item)), None)
-    if not phone:
-        return ''
+    if database:
+        aliases = transport_aliases(participant_id, session)
+        from .persona import _primary_phone
+        phone = _primary_phone(aliases)
+        if phone:
+            try:
+                with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as connection:
+                    connection.execute('PRAGMA busy_timeout=5000')
+                    rows = connection.execute(
+                        'SELECT name FROM contacts WHERE phone IN (?, ?) LIMIT 2',
+                        (phone, '+' + phone),
+                    ).fetchall()
+                    if len(rows) == 1 and rows[0][0]:
+                        return _clean_text(rows[0][0], limit=60)
+            except (OSError, sqlite3.Error, ValueError):
+                pass
     try:
-        with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
-            rows = connection.execute(
-                'SELECT name FROM contacts WHERE phone IN (?, ?) LIMIT 2',
-                (phone, '+' + phone),
-            ).fetchall()
-            if len(rows) == 1 and rows[0][0]:
-                return _clean_text(rows[0][0], limit=60)
-    except (OSError, sqlite3.Error, ValueError):
-        return ''
+        from .mentions import lookup_bridge_contact_name, lookup_chat_member_name
+        fallback = (
+            (lookup_chat_member_name(chat_id, participant_id) if chat_id else '')
+            or lookup_bridge_contact_name(participant_id, session_dir=session, database=database)
+        )
+        if fallback:
+            return _clean_display_name(fallback)
+    except Exception:
+        pass
     return ''
 
 
@@ -233,16 +245,17 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
     if data.get('fromMe'):
         return False
     sender_id = str(data.get('senderId') or data.get('from') or '').strip()
-    from .mentions import remember_chat_member_name, remember_chat_participants
-    remember_chat_participants(chat_id, [
-        sender_id,
-        data.get('quotedParticipant'),
-        *(data.get('mentionedIds') or ()),
-    ])
-    remember_chat_member_name(chat_id, sender_id, data.get('senderName'))
     bot_ids = {normalize(item) for item in (data.get('botIds') or []) if isinstance(item, str) and item}
     if sender_id and normalize(sender_id) in bot_ids:
         return False
+    from .mentions import remember_chat_member_name, remember_chat_participants
+    candidates = [
+        sender_id,
+        data.get('quotedParticipant'),
+        *(data.get('mentionedIds') or ()),
+    ]
+    remember_chat_participants(chat_id, [item for item in candidates if item and normalize(item) not in bot_ids])
+    remember_chat_member_name(chat_id, sender_id, data.get('senderName'))
     reader = read_config or _default_read_config(adapter)
     body = _clean_text(data.get('body') or '', limit=500)
     image_path = _allowed_image_path(data, read_config=reader)
@@ -265,13 +278,13 @@ def observe_unmentioned_message(adapter, data, *, read_config=None, now=None):
         return False
     database = reader('JOHN_DB_PATH', '') or ''
     session = reader('JOHN_WHATSAPP_SESSION', '') or ''
-    sender_label = _resolve_contact_name(sender_id, database=database, session=session)
+    sender_label = _resolve_contact_name(sender_id, database=database, session=session, chat_id=chat_id)
     if not sender_label:
         sender_label = _clean_display_name(data.get('senderName')) or 'Anggota'
 
     quote_author = ''
     if data.get('quotedParticipant'):
-        quote_author = _resolve_contact_name(str(data['quotedParticipant']), database=database, session=session)
+        quote_author = _resolve_contact_name(str(data['quotedParticipant']), database=database, session=session, chat_id=chat_id)
     quote_snippet = _clean_text(data.get('quotedText') or '', limit=160) if data.get('hasQuotedMessage') else ''
 
     entry = {
@@ -331,24 +344,28 @@ def observe_skipped_group_event(event, *, read_config=None, now=None):
         return False
     reader = read_config or _default_read_config()
     sender_id = str(getattr(source, 'user_id', '') or raw.get('senderId') or raw.get('from') or '').strip()
+    bot_ids = {normalize(item) for item in (raw.get('botIds') or []) if isinstance(item, str) and item}
+    if sender_id and normalize(sender_id) in bot_ids:
+        return False
     from .mentions import remember_chat_member_name, remember_chat_participants
-    remember_chat_participants(chat_id, [
+    candidates = [
         sender_id,
         getattr(event, 'reply_to_author_id', None),
         raw.get('quotedParticipant'),
         *(raw.get('mentionedIds') or ()),
-    ])
+    ]
+    remember_chat_participants(chat_id, [item for item in candidates if item and normalize(item) not in bot_ids])
     remember_chat_member_name(chat_id, sender_id, getattr(source, 'user_name', None) or raw.get('senderName'))
     body = _clean_text(raw.get('body') or getattr(event, 'text', '') or '', limit=500)
     if not body:
         return False
     database = reader('JOHN_DB_PATH', '') or ''
     session = reader('JOHN_WHATSAPP_SESSION', '') or ''
-    sender_label = _resolve_contact_name(sender_id, database=database, session=session)
+    sender_label = _resolve_contact_name(sender_id, database=database, session=session, chat_id=chat_id)
     if not sender_label:
         sender_label = _clean_display_name(getattr(source, 'user_name', None) or raw.get('senderName')) or 'Anggota'
     quoted_who = str(getattr(event, 'reply_to_author_id', None) or raw.get('quotedParticipant') or '').strip()
-    quote_author = _resolve_contact_name(quoted_who, database=database, session=session) if quoted_who else ''
+    quote_author = _resolve_contact_name(quoted_who, database=database, session=session, chat_id=chat_id) if quoted_who else ''
     quote_snippet = _clean_text(raw.get('quotedText') or '', limit=160) if raw.get('hasQuotedMessage') else ''
     entry = {
         'message_id': str(getattr(event, 'message_id', '') or raw.get('messageId') or ''),

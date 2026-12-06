@@ -74,6 +74,7 @@ def _keyword_match(filename, hints, content=''):
 
 
 def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
+                 include_people=True, include_preferences=True,
                  include_facts=True, include_inventory=True, include_world=True,
                  include_episodes=False, include_evolution=False,
                  chat_id=None, include_chat_summaries=False,
@@ -113,10 +114,12 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
             keys.append(stem)
 
     for sender_key in keys:
-        people_path = root / 'people' / f'{sender_key}.md'
-        pref_path = root / 'preferences' / f'{sender_key}_comm.md'
-        _add('PENGIRIM', _read_safe(people_path), people_path)
-        _add('PREFERENSI', _read_safe(pref_path), pref_path)
+        if include_people:
+            people_path = root / 'people' / f'{sender_key}.md'
+            _add('PENGIRIM', _read_safe(people_path), people_path)
+        if include_preferences:
+            pref_path = root / 'preferences' / f'{sender_key}_comm.md'
+            _add('PREFERENSI', _read_safe(pref_path), pref_path)
 
     if include_inventory:
         inv_path = root / 'tools' / 'inventory.md'
@@ -139,6 +142,15 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 if content:
                     _add(f'EPISODE: {ep_path.stem}', content, ep_path)
                     ep_budget += len(content)
+            weekly_files = sorted(
+                [p for p in ep_dir.glob('weekly-*.md') if re.fullmatch(r'weekly-\d{4}-W\d{2}', p.stem)],
+                key=lambda p: p.stem,
+                reverse=True,
+            )[:1]
+            for wk_path in weekly_files:
+                content = _read_safe(wk_path, max_chars=800)
+                if content:
+                    _add(f'REVIEW MINGGUAN: {wk_path.stem}', content, wk_path)
 
     if include_chat_summaries and chat_id:
         chat_key = safe_chat_key(chat_id)

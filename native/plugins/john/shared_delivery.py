@@ -14,13 +14,22 @@ def primary_whatsapp_config(chat_id):
     from agent.secret_scope import get_secret
     from gateway.config import Platform, load_gateway_config
     from cron.scheduler_preflight import _primary_profile_routes_for_current_home
-    from .identity import owner_aliases
+    from .identity import owner_aliases, read_profile_env
 
     home = get_hermes_home().resolve()
     primary = get_default_hermes_root().resolve()
     if home != primary / 'profiles/owner':
         return None
-    if chat_id not in owner_aliases(get_secret('JOHN_OWNER_IDS', '') or ''):
+    configured_owner_ids = (get_secret('JOHN_OWNER_IDS', '') or '').strip()
+    if not configured_owner_ids:
+        configured_owner_ids = (read_profile_env(home).get('JOHN_OWNER_IDS', '') or '').strip()
+    if not configured_owner_ids:
+        return None
+    try:
+        allowed_owner_aliases = owner_aliases(configured_owner_ids)
+    except (PermissionError, ValueError):
+        return None
+    if chat_id not in allowed_owner_aliases:
         return None
     routes = _primary_profile_routes_for_current_home()
     if not any(route.platform == 'whatsapp' and route.chat_id and

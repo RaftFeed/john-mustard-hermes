@@ -477,6 +477,28 @@ class GroupContextTests(unittest.TestCase):
             self.assertEqual(loader._effective_busy_input_mode(tg_group), 'interrupt')
             self.assertEqual(loader._effective_busy_text_mode(tg_group), 'interrupt')
 
+    def test_passive_group_video_does_not_force_video_directive_on_unrelated_text_turn(self):
+        import importlib.util
+        vid = self.cache_dir / 'earlier.mp4'
+        vid.write_bytes(b'fake-mp4')
+        observe_unmentioned_message(self.adapter, {
+            'chatId': '12345@g.us', 'isGroup': True, 'senderId': '90002@lid',
+            'botIds': ['90000@lid'], 'messageId': 'm-vid-old',
+            'body': 'nih video tadi', 'hasMedia': True, 'mediaType': 'video', 'mediaUrls': [str(vid)],
+        }, read_config=self.config.get)
+        text_event = self._addressed_event(text='@John Mustard rapat jam berapa?', msg_id='m-unrelated')
+        if importlib.util.find_spec('agent') is None:
+            agent_pkg = SimpleNamespace()
+            secret_mod = SimpleNamespace(get_secret=lambda k, d='': self.config.get(k, d))
+            agent_pkg.secret_scope = secret_mod
+            ctx_mgr = patch.dict(sys.modules, {'agent': agent_pkg, 'agent.secret_scope': secret_mod})
+        else:
+            ctx_mgr = patch('agent.secret_scope.get_secret', side_effect=lambda k, d='': self.config.get(k, d))
+        with ctx_mgr:
+            self.assertIsNone(pre_gateway_dispatch(text_event))
+        self.assertNotIn('[Lampiran video terdeteksi:', text_event.channel_prompt)
+        self.assertIn('KONTEKS OBROLAN GRUP TERAKHIR', text_event.channel_prompt)
+
 
 if __name__ == '__main__':
     unittest.main()

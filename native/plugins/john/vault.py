@@ -42,8 +42,12 @@ class Vault:
 
     def get(self, caller, ident):
         if not caller.owner:
-            row = self.store.db.execute('SELECT * FROM vault_files WHERE id=? AND owner_id=? AND deleted_at IS NULL',
-                                        (record_id(ident), caller.chat_id)).fetchone()
+            owners = tuple(dict.fromkeys(a for a in (caller.chat_id, *(caller.aliases or ())) if a))
+            placeholders = ','.join('?' for _ in owners)
+            row = self.store.db.execute(
+                f'SELECT * FROM vault_files WHERE id=? AND owner_id IN ({placeholders}) AND deleted_at IS NULL',
+                (record_id(ident), *owners),
+            ).fetchone()
         else:
             row = self.store.db.execute('SELECT * FROM vault_files WHERE id=? AND deleted_at IS NULL',
                                         (record_id(ident),)).fetchone()

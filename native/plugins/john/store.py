@@ -175,7 +175,14 @@ class Store:
         digits = re.sub(r'\D', '', str(digits or ''))
         if not digits:
             return False
-        row = self.db.execute('SELECT id FROM contacts WHERE phone=?', (digits,)).fetchone()
+        norm = '62' + digits[1:] if digits.startswith('0') else digits
+        candidates = [norm, '+' + norm]
+        if norm != digits:
+            candidates.append(digits)
+        if norm.startswith('62') and len(norm) > 2:
+            candidates.append('0' + norm[2:])
+        placeholders = ','.join('?' for _ in candidates)
+        row = self.db.execute(f'SELECT id FROM contacts WHERE phone IN ({placeholders})', candidates).fetchone()
         return row is not None
 
     def save_contact(self, caller, name, phone, *, role='', notes='', relationship=''):

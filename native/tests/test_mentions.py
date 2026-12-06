@@ -755,6 +755,63 @@ class MentionResolutionTests(unittest.TestCase):
             self.assertTrue(res_tag.success)
             self.assertTrue(any('after direct john_tag_members send' in line for line in info_logs.output))
 
+    def test_outbound_dash_sanitization_authoritative_numeric_guard_and_tag_digits_and_logbook_group_block(self):
+        from john.mentions import sanitize_outbound_dashes
+
+        # Em/en dashes sanitized in prose, preserved in inline code, code blocks, and URLs
+        raw = 'Halo \u2014 jadwal 08.00\u201310.00, kode `a\u2014b`, link https://ex.test/a\u2013b\n```\nx\u2014y\n```'
+        cleaned = sanitize_outbound_dashes(raw)
+        self.assertIn('Halo - jadwal 08.00-10.00', cleaned)
+        self.assertIn('`a\u2014b`', cleaned)
+        self.assertIn('https://ex.test/a\u2013b', cleaned)
+        self.assertIn('```\nx\u2014y\n```', cleaned)
+
+        # Authoritative group must not resolve non-member numeric phone/LID
+        cache_group_participants(self.group_id, ['90002@lid', '58995838566582@lid'], authoritative=True)
+        txt, mentions = resolve_outbound_mentions(
+            'Cek @089514718700 dan @51934979461357 ya',
+            chat_id=self.group_id,
+            database=str(self.db_path),
+            session_dir=str(self.session_dir),
+        )
+        self.assertEqual(mentions, [])
+        self.assertNotIn('@51934979461357', txt.replace('@51934979461357', '', 1))
+
+        # john_logbook must be blocked in WhatsApp groups (including status/sync)
+        group_sess = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': self.group_id,
+            'HERMES_SESSION_USER_ID': '90002@lid',
+            'HERMES_SESSION_CHAT_TYPE': 'group',
+        }
+        res_lb = json.loads(execute('john_logbook', {'action': 'status'},
+                                    read_session=group_sess.get, read_config=self.config.get))
+        self.assertFalse(res_lb['ok'])
+        self.assertEqual(res_lb['error_type'], 'PermissionError')
+
+        # john_tag_members must not wildcard-tag members on short digits in target name like "Andi 1"
+        group_data = {
+            'name': 'Test Group',
+            'isGroup': True,
+            'members': [
+                {'id': '111000111@lid', 'username': 'Budi'},
+                {'id': '222000111@lid', 'username': 'Cici'},
+            ],
+            'participants': ['111000111@lid', '222000111@lid'],
+        }
+        chat_resp = MagicMock()
+        chat_resp.read.return_value = json.dumps(group_data).encode('utf-8')
+        with patch('urllib.request.urlopen') as mock_urlopen:
+            mock_urlopen.return_value.__enter__.return_value = chat_resp
+            res_tag = json.loads(execute(
+                'john_tag_members',
+                {'action': 'members', 'targets': ['Andi 1']},
+                read_session=group_sess.get,
+                read_config=self.config.get,
+            ))
+        self.assertFalse(res_tag['ok'])
+        self.assertEqual(res_tag['error_type'], 'ValueError')
+
 
 if __name__ == '__main__':
     unittest.main()

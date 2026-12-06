@@ -66,7 +66,8 @@ def record_video(event, *, read_config, clock=time.monotonic, fallback_video_pat
         return False
     values = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': source.chat_id,
               'HERMES_SESSION_USER_ID': source.user_id, 'HERMES_SESSION_CHAT_TYPE': source.chat_type}
-    resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '')
+    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or None
+    resolve_caller(values.get, read_config('JOHN_OWNER_IDS', '') or '', mapping_dir=session_dir)
     roots = (read_config('JOHN_MEDIA_CACHE_ROOTS', '') or '').split(',')
     path = permitted(candidate, roots)
     key = (source.chat_id, source.user_id, str(event.message_id or ''))
@@ -83,7 +84,8 @@ def record_video(event, *, read_config, clock=time.monotonic, fallback_video_pat
 
 
 def current_video(read_session, read_config, *, clock=time.monotonic):
-    resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '')
+    session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or None
+    resolve_caller(read_session, read_config('JOHN_OWNER_IDS', '') or '', mapping_dir=session_dir)
     key = tuple(read_session('HERMES_SESSION_' + field, '') for field in ['CHAT_ID', 'USER_ID', 'MESSAGE_ID'])
     with _lock:
         record = _videos.get(key)

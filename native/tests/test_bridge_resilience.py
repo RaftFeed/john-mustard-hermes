@@ -323,6 +323,45 @@ class BridgeResilienceTests(unittest.TestCase):
             run = subprocess.run([node, '--input-type=commonjs', '-e', harness], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_patches_upstream_mention_all_send_block_repairs_align_helper_and_skips_fromme_pushname(self):
+        # Simulate live upstream bridge.js where send-media already had alignedMedia while /send had mentionAll
+        live_like = (
+            SAMPLE_BRIDGE
+            + "\nconst app = { post() {} };\n"
+            + "const connectionState = 'connected';\n"
+            + "let sock = { ev: { on() {} } };\n"
+            + "const messageStore = { remember() {} };\n"
+            + "function splitLongMessage(m) { return [m]; }\n"
+            + "function formatOutgoingMessage(m) { return m; }\n"
+            + "function buildTextSendPayload(text, opts) { return { content: { text, mentions: opts.mentions }, options: {} }; }\n"
+            + "function sendWithTimeout() {}\n"
+            + "function addMentions(p, m) { return p; }\n"
+            + "function recordContactNames() {}\n"
+            + "  sock.ev.on('messages.upsert', async ({ messages, type }) => {\n"
+            + "    if (type !== 'notify' && type !== 'append') return;\n"
+            + br._OLD_PUSHNAME_LOOP + "\n  });\n"
+            + br._OLD_SEND_BLOCK_MENTION_ALL
+            + "\n      const sent = await sendWithTimeout(chatId, payload, options);\n"
+            + "    }\n    res.json({ success: true });\n  } catch (err) { res.status(500).json({ error: err.message }); }\n});\n"
+            + "app.post('/send-media', async (req, res) => {\n  try {\n    let msgPayload = { caption: '' };\n"
+            + br._NEW_SEND_MEDIA_BLOCK + "\n  } catch {} });\n"
+        )
+        patched = br.patch_bridge_source(live_like)
+        self.assertIn('async function alignGroupMentions(', patched)
+        self.assertIn("messageId: 'suppressed'", patched)
+        self.assertIn('mentionedJid: aligned.mentions', patched)
+        self.assertIn('mentionAll: i === 0 ? isMentionAll : undefined', patched)
+        self.assertIn('if (m?.pushName && !m?.key?.fromMe)', patched)
+        self.assertEqual(br.patch_bridge_source(patched), patched)
+
+        node = shutil.which('node')
+        if node:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'bridge.js'
+                path.write_text(patched, encoding='utf-8')
+                check = subprocess.run([node, '--check', str(path)], capture_output=True, text=True)
+                self.assertEqual(check.returncode, 0, check.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

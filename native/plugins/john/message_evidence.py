@@ -19,18 +19,19 @@ def message_evidence(event):
         if isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
             moment = datetime.fromtimestamp(stamp / 1000 if stamp > 10**12 else stamp, timezone.utc)
         else:
-            moment = event.timestamp
+            moment = getattr(event, 'timestamp', None)
         at = moment.astimezone(timezone.utc).isoformat() if isinstance(moment, datetime) and moment.tzinfo else ''
     except (ValueError, OverflowError, OSError):
         at = ''
-    content = raw.get('body') if isinstance(raw.get('body'), str) else event.text or ''
-    return {'message_id': str(event.message_id or ''), 'at': at, 'text': content[:16000]}
+    raw_body = raw.get('body')
+    content = raw_body if isinstance(raw_body, str) and raw_body.strip() else (getattr(event, 'text', None) or '')
+    return {'message_id': str(getattr(event, 'message_id', '') or ''), 'at': at, 'text': str(content)[:16000]}
 
 
 def capture_message(event):
-    source = event.source
-    if (not source or source.chat_type != 'dm' or event.internal or
-            getattr(source.platform, 'value', '') != 'whatsapp' or not event.message_id):
+    source = getattr(event, 'source', None)
+    if (not source or source.chat_type != 'dm' or getattr(event, 'internal', False) or
+            getattr(source.platform, 'value', '') != 'whatsapp' or not getattr(event, 'message_id', None)):
         return
     key = (source.chat_id, source.user_id, str(event.message_id))
     with _lock:

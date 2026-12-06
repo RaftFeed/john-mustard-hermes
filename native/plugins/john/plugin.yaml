@@ -11,7 +11,11 @@ provides_tools:
   - john_attached_video
   - john_tag_members
   - john_workflow
+  - john_runtime
   - john_briefing
+  - john_heartbeat
+  - john_reflection
+  - john_evolve
   - john_personal_wa
 provides_hooks:
   - pre_gateway_dispatch

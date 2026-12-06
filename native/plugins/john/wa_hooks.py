@@ -46,7 +46,11 @@ def _scan_sys_modules(patchers):
     for mod in list(sys.modules.values()):
         if mod is None:
             continue
-        cls = getattr(mod, 'WhatsAppAdapter', None)
+        try:
+            mod_dict = vars(mod)
+        except TypeError:
+            continue
+        cls = mod_dict.get('WhatsAppAdapter')
         if not _is_whatsapp_adapter_class(cls):
             continue
         for patcher in patchers:
@@ -118,6 +122,12 @@ def _hook_platform_registry():
                     current = list(_PATCHERS)
                 for patcher in current:
                     _apply_to_target(cls, mod, patcher)
+                try:
+                    entry = (getattr(platform_registry, '_entries', None) or {}).get('whatsapp')
+                    if entry is not None:
+                        _apply_all_to_entry(entry, current)
+                except Exception:
+                    pass
             return adapter
 
         hooked_create._john_wa_hooks = True

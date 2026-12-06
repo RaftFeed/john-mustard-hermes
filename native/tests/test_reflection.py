@@ -577,6 +577,87 @@ class ReflectionTests(unittest.TestCase):
         self.assertEqual(res['status'], 'completed')
         self.assertEqual(captured.get('api_key'), 'sk-reflection-profile')
 
+    def test_call_reflection_llm_injects_json_word_and_rejects_empty_response(self):
+        from unittest.mock import MagicMock, patch
+        from john.reflection import _call_reflection_llm
+
+        sent_bodies = []
+
+        class _FakeResp:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def read(self, _n=-1):
+                return json.dumps(self._payload).encode('utf-8')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(req, timeout=0):
+            sent_bodies.append(json.loads(req.data.decode('utf-8')))
+            if len(sent_bodies) == 1:
+                return _FakeResp({'choices': [{'message': {'content': '{"bullets": ["ok"]}'}}]})
+            return _FakeResp({'choices': [{'message': {'content': ''}}]})
+
+        fake_opener = MagicMock(open=fake_open)
+        with patch('urllib.request.build_opener', return_value=fake_opener):
+            out = _call_reflection_llm('{"messages": ["tes"]}')
+            self.assertEqual(out, '{"bullets": ["ok"]}')
+            self.assertIn('json', sent_bodies[0]['messages'][1]['content'].casefold())
+            with self.assertRaises(ValueError):
+                _call_reflection_llm('{"messages": ["tes"]}')
+
+    def test_failed_chat_summaries_report_failure_and_post_midnight_targets_yesterday(self):
+        from john.knowledge import load_context
+        from john.reflection import prune_old_episodes, run_reflection
+        from john.store import Store
+
+        store = Store(self.db)
+        try:
+            for i in range(4):
+                store.append_chat_log(
+                    '12345@g.us', chat_name='InformatIEEEon', chat_type='group',
+                    ts=datetime(2026, 12, 3, 18, i, tzinfo=WIB).timestamp(),
+                    sender='Teman', body=f'diskusi proyek ke-{i}', message_id=f'f-{i}',
+                )
+        finally:
+            store.close()
+
+        # 1. Failing chat LLM must report failed status and failed_chats, never silent completed/idle
+        dec3_ms = int(datetime(2026, 12, 3, 23, 50, tzinfo=WIB).timestamp() * 1000)
+        fail_res = run_reflection(
+            self.db, self.owner_aliases, now=dec3_ms,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            chat_llm_call=lambda _p: (_ for _ in ()).throw(RuntimeError('HTTP 502')),
+        )
+        self.assertEqual(fail_res['status'], 'failed')
+        self.assertEqual(len(fail_res['failed_chats']), 1)
+        self.assertEqual(fail_res['failed_chats'][0]['error_type'], 'RuntimeError')
+
+        # 2. Post-midnight run (00:15 WIB Dec 4) targets Dec 3 and summarizes it cleanly
+        dec4_early_ms = int(datetime(2026, 12, 4, 0, 15, tzinfo=WIB).timestamp() * 1000)
+        ok_res = run_reflection(
+            self.db, self.owner_aliases, now=dec4_early_ms,
+            knowledge_root=self.kroot, state_db=self.state_db,
+            chat_llm_call=lambda _p: json.dumps({'bullets': ['Sepakat tes jawab masuk.']}),
+        )
+        self.assertEqual(ok_res['status'], 'completed')
+        self.assertEqual(len(ok_res['summarized_chats']), 1)
+
+        # 3. Weekly reviews are loaded into owner episode context and pruned beyond 8 weeks
+        for wk in range(1, 11):
+            (self.kroot / 'episodes' / f'weekly-2026-W{wk:02d}.md').write_text(
+                f'# Review W{wk:02d}\n- highlight minggu {wk}\n', encoding='utf-8'
+            )
+        removed = prune_old_episodes(self.kroot)
+        self.assertEqual(removed, 2)
+        ctx = load_context('rafid', knowledge_root=self.kroot, include_episodes=True)
+        self.assertIn('highlight minggu 10', ctx)
+        self.assertNotIn('highlight minggu 1\n', ctx)
+
 
 if __name__ == '__main__':
     unittest.main()

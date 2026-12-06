@@ -16,7 +16,7 @@ def account_managed(agent):
     return (str(getattr(agent, 'base_url', '') or '').rstrip('/') in
             {'http://127.0.0.1:20128/v1', 'http://localhost:20128/v1', 'https://ai.raftfeed.dev/v1'}
             and getattr(agent, 'model', '') in
-            {'ag/gemini-3.8-flash-low', 'ag/gemini-3.8-flash-high'})
+            {'ag/gemini-3.8-flash-low', 'ag/gemini-3.8-flash-high', 'ag/gemini-4-hydrogen-medium'})
 
 
 def managed(agent):

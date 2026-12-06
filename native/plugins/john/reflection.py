@@ -38,6 +38,7 @@ JOB_NAME = 'john.nightly_reflection'
 SCRIPT_NAME = 'john-nightly-reflection.py'
 DEFAULT_TIME = '23:50'
 MAX_EPISODE_DAYS = 14
+MAX_WEEKLY_REVIEWS = 8
 COMPACT_BULLET_THRESHOLD = 25
 MAX_TRANSCRIPT_TURNS = 80
 MAX_TRANSCRIPT_CHARS = 16000
@@ -56,6 +57,7 @@ _KEY_RESULT = 'john_reflection_result'
 
 _TIME_RE = re.compile(r'^([01]\d|2[0-3]):([0-5]\d)$')
 _DATE_STEM_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+_WEEKLY_STEM_RE = re.compile(r'^weekly-\d{4}-W\d{2}$')
 
 _FROZEN_PATHS_TEXT = ', '.join(sorted(frozen.FROZEN_PATTERNS))
 
@@ -93,7 +95,7 @@ _COMPACT_FILE_SYSTEM_PROMPT = (
 
 _CHAT_SUMMARY_SYSTEM_PROMPT = (
     'Kamu modul perangkum harian untuk satu ruang chat atau grup WhatsApp.\n'
-    'Tugas: rangkum topik penting, keputusan, agenda, atau info berguna dari transkrip hari ini.\n'
+    'Tugas: rangkum topik penting, keputusan, kesepakatan/kebiasaan grup, agenda, atau info berguna dari transkrip hari ini.\n'
     'Aturan keras:\n'
     '- Keluarkan HANYA JSON valid: {"bullets": [str]}.\n'
     '- Maksimal 5 poin faktual singkat (<=160 karakter/poin).\n'
@@ -141,24 +143,29 @@ def _clean_bullet(text, limit=180):
 
 def _dedupe_bullet_file(knowledge_root, folder, path):
     """Remove exact duplicate `- [...] text` bullets while keeping order."""
+    lock_path = path.with_name(f'.{path.name}.lock')
     try:
-        lines = path.read_text(encoding='utf-8').splitlines()
+        with exclusive_lock(lock_path):
+            try:
+                lines = path.read_text(encoding='utf-8').splitlines()
+            except OSError:
+                return 0
+            seen = set()
+            kept = []
+            removed = 0
+            for line in lines:
+                if line.startswith('- ['):
+                    body = line.split('] ', 1)[-1].strip().casefold()
+                    if body in seen:
+                        removed += 1
+                        continue
+                    seen.add(body)
+                kept.append(line)
+            if removed > 0:
+                _safe_write(knowledge_root, folder, path.name, '\n'.join(kept) + '\n')
+            return removed
     except OSError:
         return 0
-    seen = set()
-    kept = []
-    removed = 0
-    for line in lines:
-        if line.startswith('- ['):
-            body = line.split('] ', 1)[-1].strip().casefold()
-            if body in seen:
-                removed += 1
-                continue
-            seen.add(body)
-        kept.append(line)
-    if removed > 0:
-        _safe_write(knowledge_root, folder, path.name, '\n'.join(kept) + '\n')
-    return removed
 
 
 def run_deterministic_hygiene(store, knowledge_root, *, owner_aliases_set=None):
@@ -304,7 +311,7 @@ def read_today_owner_messages(state_db_path, today_str):
     return turns
 
 
-def read_today_learning_bullets(knowledge_root, today_str):
+def read_today_learning_bullets(knowledge_root, today_str, *, owner_stems=None):
     """Collect bullets recorded on today_str plus any oversized learned/preferences files."""
     root = Path(knowledge_root)
     today_prefix = f'- [{today_str}'
@@ -321,9 +328,14 @@ def read_today_learning_bullets(knowledge_root, today_str):
             except OSError:
                 continue
             bullets = [ln for ln in lines if ln.startswith('- [')]
-            for ln in bullets:
-                if ln.startswith(today_prefix):
-                    today_bullets.append(f'{folder}/{path.name}: {_redact(ln, 200)}')
+            include_in_owner_episode = True
+            if folder == 'preferences' and owner_stems is not None:
+                stem_base = path.stem.removesuffix('_comm').casefold()
+                include_in_owner_episode = stem_base in owner_stems
+            if include_in_owner_episode:
+                for ln in bullets:
+                    if ln.startswith(today_prefix):
+                        today_bullets.append(f'{folder}/{path.name}: {_redact(ln, 200)}')
             if folder in ('learned', 'preferences') and len(bullets) > COMPACT_BULLET_THRESHOLD:
                 oversized[f'{folder}/{path.name}'] = [_redact(ln.split('] ', 1)[-1], 180) for ln in bullets[-60:]]
     return today_bullets, oversized
@@ -332,11 +344,16 @@ def read_today_learning_bullets(knowledge_root, today_str):
 def _call_reflection_llm(user_payload, *, system_prompt=_REFLECTION_SYSTEM_PROMPT, max_tokens=800,
                          api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL):
     target = _validate_loopback_url(api_url)
+    user_content = str(user_payload or '')
+    if 'json' not in user_content.casefold():
+        # OpenAI Responses API requires the word "json" inside user input messages when
+        # response_format={"type": "json_object"} is set (system maps to instructions only).
+        user_content = 'Kembalikan output dalam format JSON valid sesuai instruksi sistem.\n' + user_content
     body = {
         'model': model,
         'messages': [
             {'role': 'system', 'content': system_prompt},
-            {'role': 'user', 'content': user_payload},
+            {'role': 'user', 'content': user_content},
         ],
         'max_tokens': max_tokens,
         'temperature': 0.1,
@@ -351,16 +368,27 @@ def _call_reflection_llm(user_payload, *, system_prompt=_REFLECTION_SYSTEM_PROMP
         data = json.loads(resp.read(1024 * 1024).decode('utf-8'))
     choices = data.get('choices') or []
     if not choices:
-        return '{}'
-    return str(((choices[0].get('message') or {}).get('content')) or '{}').strip()
+        raise ValueError('EMPTY_LLM_RESPONSE')
+    content = str(((choices[0].get('message') or {}).get('content')) or '').strip()
+    if not content:
+        raise ValueError('EMPTY_LLM_RESPONSE')
+    return content
 
 
 def _parse_json_object(raw):
     text = str(raw or '').strip()
     if text.startswith('```'):
-        text = re.sub(r'^```(?:json)?\s*', '', text)
+        text = re.sub(r'^```(?:json)?\s*', '', text, flags=re.IGNORECASE)
         text = re.sub(r'\s*```$', '', text)
-    parsed = json.loads(text)
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        start = text.find('{')
+        end = text.rfind('}')
+        if start >= 0 and end > start:
+            parsed = json.loads(text[start:end + 1])
+        else:
+            raise
     if not isinstance(parsed, dict):
         raise ValueError('Output refleksi bukan objek JSON.')
     return parsed
@@ -403,7 +431,7 @@ def distill_day(today_str, turns, today_bullets, oversized, *, llm_call=None,
     }
 
 
-def prune_old_episodes(knowledge_root, *, keep=MAX_EPISODE_DAYS):
+def prune_old_episodes(knowledge_root, *, keep=MAX_EPISODE_DAYS, keep_weekly=MAX_WEEKLY_REVIEWS):
     directory = Path(knowledge_root) / 'episodes'
     if not directory.is_dir():
         return 0
@@ -414,6 +442,17 @@ def prune_old_episodes(knowledge_root, *, keep=MAX_EPISODE_DAYS):
     removed = 0
     while len(dated) > keep:
         oldest = dated.pop(0)
+        try:
+            oldest.unlink()
+            removed += 1
+        except OSError:
+            break
+    weekly = sorted(
+        [p for p in directory.glob('weekly-*.md') if _WEEKLY_STEM_RE.match(p.stem)],
+        key=lambda p: p.stem,
+    )
+    while len(weekly) > keep_weekly:
+        oldest = weekly.pop(0)
         try:
             oldest.unlink()
             removed += 1
@@ -511,6 +550,7 @@ def summarize_active_chats(store, knowledge_root, today_str, *, owner_aliases_se
     eligible.sort(key=lambda item: (-len(item[1]['messages']), item[0]))
 
     summarized = []
+    failed_chats = []
     for cid, info in eligible[:max_chats]:
         chat_key = safe_chat_key(cid)
         if not chat_key:
@@ -520,7 +560,8 @@ def summarize_active_chats(store, knowledge_root, today_str, *, owner_aliases_se
                 today_str, info, llm_call=llm_call,
                 api_url=api_url, api_key=api_key, model=model,
             )
-        except Exception:
+        except Exception as exc:
+            failed_chats.append({'chat': chat_key, 'error_type': type(exc).__name__})
             continue
         if not bullets:
             continue
@@ -534,6 +575,7 @@ def summarize_active_chats(store, knowledge_root, today_str, *, owner_aliases_se
     pruned_logs = store.prune_chat_logs(cutoff_date)
     return {
         'summarized_chats': summarized,
+        'failed_chats': failed_chats,
         'pruned_chat_summaries': pruned_summaries,
         'pruned_chat_logs': pruned_logs,
     }
@@ -555,6 +597,7 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
     if not db_path.is_file():
         return {
             'summarized_personal_chats': [],
+            'failed_personal_chats': [],
             'pruned_personal_summaries': 0,
             'pruned_personal_messages': 0,
         }
@@ -567,6 +610,7 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
     raw_cutoff_ms = int(raw_cutoff_sec * 1000)
 
     summarized = []
+    failed_personal_chats = []
     pruned_messages = 0
 
     with closing(PersonalWaStore(db_path)) as pwa_store:
@@ -613,7 +657,8 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
                     api_url=api_url, api_key=api_key, model=model,
                     min_messages=1,
                 )
-            except Exception:
+            except Exception as exc:
+                failed_personal_chats.append({'chat': chat_key, 'error_type': type(exc).__name__})
                 continue
             if not bullets:
                 continue
@@ -633,13 +678,15 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
     pruned_summaries = prune_old_personal_chat_summaries(knowledge_root)
     return {
         'summarized_personal_chats': summarized,
+        'failed_personal_chats': failed_personal_chats,
         'pruned_personal_summaries': pruned_summaries,
         'pruned_personal_messages': pruned_messages,
     }
 
 
 def _compact_single_file(rel_key, bullets, today_str, *, llm_call=None,
-                         api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL):
+                         api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL,
+                         errors_out=None):
     if not bullets:
         return []
     payload = json.dumps({
@@ -653,7 +700,9 @@ def _compact_single_file(rel_key, bullets, today_str, *, llm_call=None,
     ))
     try:
         parsed = _parse_json_object(caller_fn(payload))
-    except Exception:
+    except Exception as exc:
+        if errors_out is not None:
+            errors_out.append({'file': rel_key, 'error_type': type(exc).__name__})
         return []
     raw_items = parsed.get('bullets')
     if not isinstance(raw_items, list):
@@ -667,7 +716,7 @@ def _compact_single_file(rel_key, bullets, today_str, *, llm_call=None,
 
 def _compact_oversized_files(knowledge_root, oversized, distilled, today_str, *,
                              llm_call=None, api_url=DEFAULT_LLM_URL, api_key='',
-                             model=DEFAULT_LLM_MODEL):
+                             model=DEFAULT_LLM_MODEL, owner_stems=None, errors_out=None):
     compacted = []
     stamp = f'{today_str} 23:50 WIB'
     folder_counts = {}
@@ -680,28 +729,62 @@ def _compact_oversized_files(knowledge_root, oversized, distilled, today_str, *,
         folder, filename = rel_key.split('/', 1)
         items = consolidated_files.get(rel_key) or []
         if not items:
-            if folder_counts.get(folder, 0) <= 1:
+            stem_base = Path(filename).stem.removesuffix('_comm').casefold()
+            can_use_owner_single = (
+                folder_counts.get(folder, 0) <= 1
+                and (folder != 'preferences' or owner_stems is None or stem_base in owner_stems)
+            )
+            if can_use_owner_single:
                 items = (distilled.get('consolidated_corrections') if folder == 'learned'
                          else distilled.get('consolidated_preferences')) or []
             else:
                 items = _compact_single_file(
                     rel_key, oversized[rel_key], today_str,
                     llm_call=llm_call, api_url=api_url, api_key=api_key, model=model,
+                    errors_out=errors_out,
                 )
         if not items:
             continue
         path = Path(knowledge_root) / folder / filename
-        heading = f'# {path.stem}'
+        lock_path = path.with_name(f'.{path.name}.lock')
         try:
-            first = path.read_text(encoding='utf-8').splitlines()[0]
-            if first.startswith('# '):
-                heading = first
-        except (OSError, IndexError):
-            pass
-        lines = [heading, *(f'- [{stamp}] {item}' for item in items)]
-        _safe_write(knowledge_root, folder, filename, '\n'.join(lines) + '\n')
-        compacted.append(rel_key)
+            with exclusive_lock(lock_path):
+                non_bullets = []
+                try:
+                    existing_lines = path.read_text(encoding='utf-8').splitlines()
+                    non_bullets = [ln for ln in existing_lines if not ln.startswith('- [')]
+                except OSError:
+                    pass
+                if not non_bullets:
+                    non_bullets = [f'# {path.stem}']
+                lines = [*non_bullets, *(f'- [{stamp}] {item}' for item in items)]
+                _safe_write(knowledge_root, folder, filename, '\n'.join(lines) + '\n')
+                compacted.append(rel_key)
+        except OSError as exc:
+            if errors_out is not None:
+                errors_out.append({'file': rel_key, 'error_type': type(exc).__name__})
     return compacted
+
+
+def _owner_learning_stems(store, aliases):
+    stems = {'rafid'}
+    for alias in aliases or ():
+        s = _safe_stem(str(alias).split('@', 1)[0])
+        if s:
+            stems.add(s)
+    try:
+        numeric = {re.sub(r'\D', '', str(a).split('@', 1)[0]) for a in (aliases or ()) if a}
+        numeric = {d for d in numeric if d}
+        if numeric:
+            candidates = sorted(numeric | {f'+{d}' for d in numeric})
+            placeholders = ','.join('?' for _ in candidates)
+            for row in store.db.execute(f'SELECT name FROM contacts WHERE phone IN ({placeholders})', candidates):
+                s = _safe_stem(row['name'])
+                if s:
+                    stems.add(s)
+    except Exception:
+        pass
+    return stems
 
 
 def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=None,
@@ -711,7 +794,8 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
     database = _resolve_db_path(database)
     now_ts = now_ms() if now is None else int(now)
     now_dt = datetime.fromtimestamp(now_ts / 1000.0, WIB)
-    today_str = now_dt.strftime('%Y-%m-%d')
+    target_dt = now_dt - timedelta(days=1) if now_dt.hour < 4 else now_dt
+    today_str = target_dt.strftime('%Y-%m-%d')
 
     try:
         store = Store(database)
@@ -748,8 +832,11 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
             aliases = owner_aliases(owner_ids_str) if owner_ids_str else set(original_owner_aliases_tuple or ())
 
             hygiene = run_deterministic_hygiene(store, knowledge_root, owner_aliases_set=aliases)
+            owner_stems = _owner_learning_stems(store, aliases)
             turns = read_today_owner_messages(state_db, today_str)
-            today_bullets, oversized = read_today_learning_bullets(knowledge_root, today_str)
+            today_bullets, oversized = read_today_learning_bullets(
+                knowledge_root, today_str, owner_stems=owner_stems,
+            )
             owner_dms = _owner_dm_chat_ids(aliases)
             chat_logs = store.read_chat_logs_for_date(today_str)
             has_chat_work = any(
@@ -775,11 +862,15 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 'core_proposal': None,
             }
             owner_llm_error = None
+            owner_llm_error_type = None
+            evolution_error = None
+            compaction_errors = []
             episode_written = False
             compacted = []
             draft_saved = None
             proposal_saved = None
             weekly_status = None
+            weekly_error = None
 
             if has_owner_work:
                 try:
@@ -787,8 +878,9 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                         today_str, turns, today_bullets, oversized,
                         llm_call=llm_call, api_url=api_url, api_key=api_key, model=model,
                     )
-                except Exception:
+                except Exception as exc:
                     owner_llm_error = 'REFLECTION_LLM_FAILED'
+                    owner_llm_error_type = type(exc).__name__
                 else:
                     if distilled['episode_bullets']:
                         lines = [
@@ -801,6 +893,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                     compacted = _compact_oversized_files(
                         knowledge_root, oversized, distilled, today_str,
                         llm_call=llm_call, api_url=api_url, api_key=api_key, model=model,
+                        owner_stems=owner_stems, errors_out=compaction_errors,
                     )
 
                     try:
@@ -828,8 +921,8 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                                 now=now_ts,
                             )
                             proposal_saved = saved_p['id']
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        evolution_error = type(exc).__name__
 
             pruned_episodes = prune_old_episodes(knowledge_root)
             if has_chat_work:
@@ -840,9 +933,10 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                     api_url=api_url, api_key=api_key, model=model,
                 )
             else:
-                cutoff_date = (now_dt - timedelta(days=2)).strftime('%Y-%m-%d')
+                cutoff_date = (target_dt - timedelta(days=2)).strftime('%Y-%m-%d')
                 chat_summary_res = {
                     'summarized_chats': [],
+                    'failed_chats': [],
                     'pruned_chat_summaries': prune_old_chat_summaries(knowledge_root),
                     'pruned_chat_logs': store.prune_chat_logs(cutoff_date),
                 }
@@ -856,7 +950,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 now_sec=(now_ts / 1000.0),
             )
 
-            if now_dt.weekday() == 6:
+            if target_dt.weekday() == 6:
                 try:
                     from . import evolution
                     weekly_res = evolution.run_weekly_review(
@@ -864,8 +958,11 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                         now=now_ts, llm_call=(weekly_llm_call or llm_call), home=home,
                     )
                     weekly_status = weekly_res.get('status')
-                except Exception:
+                    if weekly_status == 'failed':
+                        weekly_error = weekly_res.get('error') or 'WEEKLY_REVIEW_FAILED'
+                except Exception as exc:
                     weekly_status = 'failed'
+                    weekly_error = type(exc).__name__
 
             any_progress = bool(
                 episode_written
@@ -876,7 +973,14 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 or personal_res['summarized_personal_chats']
                 or weekly_status == 'completed'
             )
-            if owner_llm_error and not any_progress:
+            any_llm_failure = bool(
+                owner_llm_error
+                or chat_summary_res.get('failed_chats')
+                or personal_res.get('failed_personal_chats')
+                or compaction_errors
+                or weekly_status == 'failed'
+            )
+            if any_llm_failure and not any_progress:
                 status = 'failed'
             elif not has_owner_work and not has_chat_work and not any_progress:
                 status = 'idle'
@@ -895,14 +999,23 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 'core_proposal_saved': proposal_saved,
                 'weekly_review_status': weekly_status,
                 'summarized_chats': chat_summary_res['summarized_chats'],
+                'failed_chats': chat_summary_res.get('failed_chats', []),
                 'pruned_chat_summaries': chat_summary_res['pruned_chat_summaries'],
                 'pruned_chat_logs': chat_summary_res['pruned_chat_logs'],
                 **personal_res,
             }
             if owner_llm_error:
                 result['owner_llm_error'] = owner_llm_error
-                if status == 'failed':
-                    result['error'] = owner_llm_error
+                if owner_llm_error_type:
+                    result['owner_llm_error_type'] = owner_llm_error_type
+            if compaction_errors:
+                result['compaction_errors'] = compaction_errors
+            if evolution_error:
+                result['evolution_error'] = evolution_error
+            if weekly_error:
+                result['weekly_review_error'] = weekly_error
+            if status == 'failed':
+                result['error'] = owner_llm_error or 'REFLECTION_LLM_FAILED'
             return _record(result)
     finally:
         store.close()
@@ -1021,12 +1134,17 @@ def execute_reflection(name, args, *, caller, read_config, dispatch_native=None)
                 [p.stem for p in ep_dir.glob('*.md') if _DATE_STEM_RE.match(p.stem)],
                 reverse=True,
             )[:5] if ep_dir.is_dir() else []
+            weekly_reviews = sorted(
+                [p.stem for p in ep_dir.glob('weekly-*.md') if _WEEKLY_STEM_RE.match(p.stem)],
+                reverse=True,
+            )[:3] if ep_dir.is_dir() else []
             return {
                 'time_wib': saved_time,
                 'paused': paused,
                 'job_id': job_id or None,
                 'job_enabled': job_enabled,
                 'recent_episodes': episodes,
+                'recent_weekly_reviews': weekly_reviews,
                 'last_run': last_result or None,
             }
 

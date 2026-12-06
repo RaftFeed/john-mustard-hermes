@@ -243,7 +243,7 @@ class PersonalWaStore:
         if not raw_name:
             raise ValueError('Berikan chat_id atau chat_name untuk memilih chat.')
 
-        candidates = self.list_chats(whitelisted_only=whitelisted_only, limit=200)
+        candidates = self.list_chats(whitelisted_only=whitelisted_only, query=raw_name, limit=200)
         needle = raw_name.casefold()
         exact = [item for item in candidates if item['chat_name'].casefold() == needle]
         matches = exact if exact else [item for item in candidates if needle in item['chat_name'].casefold()]

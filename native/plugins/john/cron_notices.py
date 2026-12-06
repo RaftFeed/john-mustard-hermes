@@ -2,6 +2,11 @@
 from functools import wraps
 
 
+def _is_john_managed_cron(name):
+    raw = str(name or '')
+    return raw in {'john.daily_briefing', 'john.heartbeat', 'john.nightly_reflection'} or raw.startswith('john.daily_briefing.')
+
+
 def install():
     from cron import scheduler
     original = scheduler._summarize_cron_failure_for_delivery
@@ -11,7 +16,7 @@ def install():
     @wraps(original)
     def summarize(job, error):
         name = job.get('name')
-        if not job.get('no_agent') or name not in {'john.daily_briefing', 'john.heartbeat', 'john.nightly_reflection'}:
+        if not job.get('no_agent') or not _is_john_managed_cron(name):
             return original(job, error)
         if name == 'john.heartbeat':
             if 'SEND_OUTCOME_UNKNOWN' in (error or ''):
@@ -31,7 +36,7 @@ def install():
 
     @wraps(nudge)
     def brief_nudge(job):
-        if job.get('no_agent') and job.get('name') in {'john.daily_briefing', 'john.heartbeat', 'john.nightly_reflection'}:
+        if job.get('no_agent') and _is_john_managed_cron(job.get('name')):
             return ''
         return nudge(job)
 

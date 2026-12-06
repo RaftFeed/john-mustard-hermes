@@ -505,24 +505,28 @@ function readLidMappingFile(sessionDir, fileName) {
   }
 }
 
-export function expandWhitelistAliases(baseSet, sessionDir) {
-  const expanded = new Set();
+export function expandWhitelistAliasMap(baseSet, sessionDir) {
+  const aliasMap = new Map();
+  const canonicals = [];
   for (const raw of baseSet || []) {
     const norm = normalizeJid(raw);
-    if (norm) expanded.add(norm);
+    if (norm && !aliasMap.has(norm)) {
+      aliasMap.set(norm, norm);
+      canonicals.push(norm);
+    }
   }
   if (!sessionDir || !existsSync(sessionDir)) {
-    return expanded;
+    return aliasMap;
   }
-  for (const jid of Array.from(expanded)) {
+  for (const jid of canonicals) {
     const phoneMatch = /^(\d{5,20})@s\.whatsapp\.net$/.exec(jid);
     if (phoneMatch) {
       const phoneDigits = phoneMatch[1];
       const mappedLid = readLidMappingFile(sessionDir, `lid-mapping-${phoneDigits}.json`);
       if (mappedLid) {
         const reversePhone = readLidMappingFile(sessionDir, `lid-mapping-${mappedLid}_reverse.json`);
-        if (reversePhone === phoneDigits) {
-          expanded.add(`${mappedLid}@lid`);
+        if (reversePhone === phoneDigits && !aliasMap.has(`${mappedLid}@lid`)) {
+          aliasMap.set(`${mappedLid}@lid`, jid);
         }
       }
       continue;
@@ -533,13 +537,17 @@ export function expandWhitelistAliases(baseSet, sessionDir) {
       const mappedPhone = readLidMappingFile(sessionDir, `lid-mapping-${lidDigits}_reverse.json`);
       if (mappedPhone) {
         const forwardLid = readLidMappingFile(sessionDir, `lid-mapping-${mappedPhone}.json`);
-        if (forwardLid === lidDigits) {
-          expanded.add(`${mappedPhone}@s.whatsapp.net`);
+        if (forwardLid === lidDigits && !aliasMap.has(`${mappedPhone}@s.whatsapp.net`)) {
+          aliasMap.set(`${mappedPhone}@s.whatsapp.net`, jid);
         }
       }
     }
   }
-  return expanded;
+  return aliasMap;
+}
+
+export function expandWhitelistAliases(baseSet, sessionDir) {
+  return new Set(expandWhitelistAliasMap(baseSet, sessionDir).keys());
 }
 
 export async function loadBaileys({ baileysPath = '', hermesSource = '' } = {}) {
@@ -699,10 +707,11 @@ export function createPersonalWaListener({
   mkdirSync(resolvedSession, { recursive: true, mode: 0o700 });
   mkdirSync(resolvedTmpDir, { recursive: true, mode: 0o700 });
 
-  let whitelistCache = expandWhitelistAliases(store.getWhitelistSet(), resolvedSession);
+  let whitelistMap = expandWhitelistAliasMap(store.getWhitelistSet(), resolvedSession);
   let lastWhitelistRefresh = Date.now();
   let refreshTimer = null;
   let reconnectTimer = null;
+  let reconnectDelayMs = 5000;
   let stopped = false;
   let activeSock = null;
   let cleanupSocketResilience = null;
@@ -719,18 +728,43 @@ export function createPersonalWaListener({
   };
 
   function reloadWhitelist() {
-    whitelistCache = expandWhitelistAliases(store.getWhitelistSet(), resolvedSession);
+    whitelistMap = expandWhitelistAliasMap(store.getWhitelistSet(), resolvedSession);
     lastWhitelistRefresh = Date.now();
-    return whitelistCache;
+    return new Set(whitelistMap.keys());
   }
 
-  function isWhitelisted(remoteJid) {
+  function resolveWhitelistedChatId(remoteJid) {
     const norm = normalizeJid(remoteJid);
-    if (!norm) return false;
+    if (!norm) return '';
     if (Date.now() - lastWhitelistRefresh >= WHITELIST_REFRESH_MS) {
       reloadWhitelist();
     }
-    return whitelistCache.has(norm);
+    return whitelistMap.get(norm) || '';
+  }
+
+  function isWhitelisted(remoteJid) {
+    return Boolean(resolveWhitelistedChatId(remoteJid));
+  }
+
+  function scheduleReconnect(delayMs = reconnectDelayMs) {
+    if (stopped) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    const waitMs = Math.max(2000, Math.min(60_000, Number(delayMs) || 5000));
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (!stopped) {
+        start().catch((err) => {
+          state.status = 'error';
+          state.last_error = String(err?.message || err);
+          reconnectDelayMs = Math.min(waitMs * 2, 60_000);
+          scheduleReconnect(reconnectDelayMs);
+        });
+      }
+    }, waitMs);
+    reconnectTimer.unref?.();
   }
 
   function recordDirectoryItems(items, fallbackType = '') {
@@ -867,7 +901,8 @@ export function createPersonalWaListener({
       store.upsertDirectory(normJid, dmName, type);
 
       // Drop non-whitelisted messages immediately in RAM before extraction or SQLite insert.
-      if (!isWhitelisted(normJid)) {
+      const canonicalChatId = resolveWhitelistedChatId(normJid);
+      if (!canonicalChatId) {
         droppedCount += 1;
         continue;
       }
@@ -876,6 +911,9 @@ export function createPersonalWaListener({
       if (!payload.messageId || (!payload.body && !payload.mediaKind)) {
         continue;
       }
+      // Canonicalize LID/phone alias JID to the whitelist row's chat_id so triage, search,
+      // media OCR, and reflection always match whitelist.chat_id.
+      payload.chatId = canonicalChatId;
       const inserted = store.insertMessage(payload);
       if (inserted) {
         storedCount += 1;
@@ -934,8 +972,12 @@ export function createPersonalWaListener({
       // Fallback below.
     }
     if (!version && typeof fetchLatestBaileysVersion === 'function') {
-      const fallback = await fetchLatestBaileysVersion();
-      version = fallback?.version;
+      try {
+        const fallback = await fetchLatestBaileysVersion();
+        version = fallback?.version;
+      } catch {
+        // Proceed with Baileys built-in default version.
+      }
     }
 
     const silentLogger = {
@@ -1038,6 +1080,7 @@ export function createPersonalWaListener({
         state.qr_pending = false;
         state.status = 'connected';
         state.last_error = '';
+        reconnectDelayMs = 5000;
         try {
           if (typeof sock.groupFetchAllParticipating === 'function') {
             const groups = await sock.groupFetchAllParticipating();
@@ -1061,20 +1104,7 @@ export function createPersonalWaListener({
         state.status = 'disconnected';
         state.last_error = String(lastDisconnect?.error?.message || `closed (${code || 'unknown'})`);
         if (!stopped) {
-          if (reconnectTimer) {
-            clearTimeout(reconnectTimer);
-            reconnectTimer = null;
-          }
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            if (!stopped) {
-              start().catch((err) => {
-                state.status = 'error';
-                state.last_error = String(err?.message || err);
-              });
-            }
-          }, 5000);
-          reconnectTimer.unref?.();
+          scheduleReconnect(reconnectDelayMs);
         }
       }
     });

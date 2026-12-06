@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import logging
 import re
 import sqlite3
 
@@ -9,6 +10,8 @@ from .identity import resolve_caller
 from .logbook import Logbook
 from .store import Store, now_ms
 from .tools import configured_vault
+
+logger = logging.getLogger(__name__)
 
 
 PHOTO_CAPTURE_RE = re.compile(
@@ -65,8 +68,9 @@ def capture_photo(event, *, read_config):
                 'Jam Sheets dan berita memakai waktu pesan dan chat asli yang disimpan otomatis. '
                 'Jangan meminta jam mulai/selesai atau lokasi untuk Sheets. '
                 'Deskripsi, tanggal transaksi, tipe, nominal dan kategori harus faktual.]'}
-    except Exception:
-        if requested and is_allowed:
+    except Exception as exc:
+        logger.warning('capture_photo failed (%s)', type(exc).__name__)
+        if requested and (is_allowed or store is None):
             return {'action': 'rewrite', 'text': (event.text or '') +
                     '\n[John logbook: draft belum tersimpan; jangan mengklaim penyimpanan atau sinkronisasi berhasil.]'}
         return None
@@ -86,13 +90,26 @@ def is_owner_sender(event, *, read_config):
     if not source or getattr(source.platform, 'value', '') != 'whatsapp':
         return False
     from .identity import owner_aliases
-    from .persona import transport_aliases
-    owner_ids = read_config('JOHN_OWNER_IDS', '') or ''
+    from .persona import normalize
+    owner_ids = (read_config('JOHN_OWNER_IDS', '') or '').strip()
     if not owner_ids:
         return False
-    session = read_config('JOHN_WHATSAPP_SESSION', '') or ''
-    aliases = transport_aliases(source.user_id, session)
-    return bool(aliases & owner_aliases(owner_ids))
+    try:
+        owners = owner_aliases(owner_ids)
+        if getattr(source, 'chat_type', '') == 'dm':
+            values = {
+                'HERMES_SESSION_PLATFORM': 'whatsapp',
+                'HERMES_SESSION_CHAT_ID': source.chat_id,
+                'HERMES_SESSION_CHAT_TYPE': source.chat_type,
+                'HERMES_SESSION_USER_ID': source.user_id,
+            }
+            session = read_config('JOHN_WHATSAPP_SESSION', '') or ''
+            return resolve_caller(values.get, owner_ids, mapping_dir=session or None).owner
+        norm_sender = normalize(source.user_id)
+        bare_sender = norm_sender.split('@', 1)[0]
+        return bool(norm_sender in owners or (bare_sender and bare_sender in owners))
+    except (ValueError, PermissionError):
+        return False
 
 
 def check_plain_text_reset(event, *, read_config):
@@ -193,13 +210,13 @@ def route_sticker_to_vision(event, *, read_config=None):
         mime = str(media_types[index] if index < len(media_types) else '').strip()
         path = Path(str(url))
         is_webp = path.suffix.lower() == '.webp' or mime.lower() == 'image/webp'
-        is_sticker_turn = msg_type == 'sticker'
-        if not is_sticker_turn and not is_webp:
+        is_sticker_item = is_webp or (msg_type == 'sticker' and index == 0)
+        if not is_sticker_item:
             urls.append(url)
             types.append(mime)
             continue
         if path.suffix.lower() != '.webp' or not _is_allowed_sticker_path(url, read_config=read_config):
-            if not is_sticker_turn and mime and mime != 'unknown':
+            if not (msg_type == 'sticker' and index == 0) and mime and mime != 'unknown':
                 urls.append(url)
                 types.append(mime)
             continue
@@ -243,6 +260,16 @@ def _pending_key(chat_id):
     return PENDING_PREFIX + str(chat_id)
 
 
+def _pending_scope(event):
+    source = getattr(event, 'source', None)
+    chat_id = str(getattr(source, 'chat_id', '') or '')
+    chat_type = str(getattr(source, 'chat_type', '') or '')
+    user_id = str(getattr(source, 'user_id', '') or '')
+    if chat_type == 'group' and user_id:
+        return f'{chat_id}:{user_id}'
+    return chat_id
+
+
 def read_pending_action(store, chat_id, *, now=None):
     try:
         data = json.loads(store.get_setting(_pending_key(chat_id), '') or 'null')
@@ -267,18 +294,32 @@ def clear_pending_action(store, chat_id):
 
 def resolve_pending_action(event, store):
     """Return rewritten text when this message completes a pending action."""
-    pending = read_pending_action(store, event.source.chat_id)
+    scope = _pending_scope(event)
+    pending = read_pending_action(store, scope)
     if not pending:
         return None
-    clear_pending_action(store, event.source.chat_id)
+    clear_pending_action(store, scope)
+    try:
+        from .quick_lists import requested_lists
+        if requested_lists(getattr(event, 'text', '') or ''):
+            return None
+    except Exception:
+        pass
     if is_continuation_fragment(event.text, previous_ended_with_question=True):
         return f"{pending['instruction']}: {str(event.text).strip()}"
     return None
 
 
 def remember_instruction(event, store):
+    if getattr(event, 'media_urls', None):
+        return
+    if getattr(event, 'reply_to_text', None):
+        return
+    raw = getattr(event, 'raw_message', None)
+    if isinstance(raw, dict) and raw.get('hasQuotedMessage'):
+        return
     if is_instruction_only(event.text):
-        write_pending_action(store, event.source.chat_id, str(event.text).strip())
+        write_pending_action(store, _pending_scope(event), str(event.text).strip())
 
 
 def pre_gateway_dispatch(event, **kwargs):
@@ -296,25 +337,41 @@ def pre_gateway_dispatch(event, **kwargs):
     source = getattr(event, 'source', None)
     if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_id:
         raw = event.raw_message if isinstance(event.raw_message, dict) else {}
-        remember_chat_participants(source.chat_id, [
+        from .persona import normalize as _norm_jid
+        raw_bots = raw.get('botIds') or ()
+        bot_set = {_norm_jid(b) for b in raw_bots if isinstance(b, str) and b} if isinstance(raw_bots, list) else set()
+        candidates = [
             source.user_id,
             getattr(event, 'reply_to_author_id', None),
             raw.get('quotedParticipant'),
             *(raw.get('mentionedIds') or ()),
+        ]
+        remember_chat_participants(source.chat_id, [
+            item for item in candidates if item and _norm_jid(item) not in bot_set
         ])
-        remember_chat_member_name(
-            source.chat_id,
-            source.user_id,
-            getattr(source, 'user_name', None) or raw.get('senderName'),
-        )
+        if _norm_jid(source.user_id) not in bot_set:
+            remember_chat_member_name(
+                source.chat_id,
+                source.user_id,
+                getattr(source, 'user_name', None) or raw.get('senderName'),
+            )
     route_sticker_to_vision(event, read_config=get_secret)
     from .message_evidence import capture_message
     capture_message(event)
-    reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
-    if reset_rewrite is not None:
-        return reset_rewrite
     db_path = get_secret('JOHN_DB_PATH', '') or ''
     is_wa = bool(source and getattr(source.platform, 'value', '') == 'whatsapp')
+    reset_rewrite = check_plain_text_reset(event, read_config=get_secret)
+    if reset_rewrite is not None:
+        if db_path and is_wa:
+            try:
+                reset_store = Store(db_path)
+                try:
+                    clear_pending_action(reset_store, _pending_scope(event))
+                finally:
+                    reset_store.close()
+            except Exception:
+                pass
+        return reset_rewrite
     cached_sender = None
 
     def _sender_name():
@@ -379,9 +436,9 @@ def pre_gateway_dispatch(event, **kwargs):
         context = speaker_prompt(event, read_config=get_secret)
         if context:
             event.channel_prompt = '\n\n'.join(filter(None, [event.channel_prompt, context]))
-    except (OSError, ValueError, PermissionError, sqlite3.Error):
+    except (OSError, ValueError, PermissionError, sqlite3.Error) as exc:
         # No invented speaker identity or cross-user preference on unavailable data.
-        pass
+        logger.warning('speaker_prompt skipped (%s)', type(exc).__name__)
     fallback_video = None
     if source and getattr(source.platform, 'value', '') == 'whatsapp' and source.chat_type == 'group':
         try:
@@ -392,13 +449,15 @@ def pre_gateway_dispatch(event, **kwargs):
         except Exception:
             fallback_video = None
     try:
-        if record_video(event, read_config=get_secret, fallback_video_path=fallback_video):
+        from .attachments import _select_video_candidate
+        has_direct_video = bool(_select_video_candidate(event))
+        if record_video(event, read_config=get_secret, fallback_video_path=fallback_video) and has_direct_video:
             event.channel_prompt = '\n\n'.join(filter(None, [
                 event.channel_prompt,
                 '[Lampiran video terdeteksi: panggil tool john_attached_video untuk melihat dan mendengar isi video sebelum menjawab.]',
             ]))
-    except (OSError, ValueError, PermissionError):
-        pass  # A failed capture must never grant a replacement filesystem path.
+    except (OSError, ValueError, PermissionError) as exc:
+        logger.warning('record_video skipped (%s)', type(exc).__name__)
     try:
         learning_enabled = (get_secret('JOHN_LEARNING_ENABLED', '') or '') == '1'
         chat_type = getattr(getattr(event, 'source', None), 'chat_type', '')
@@ -413,8 +472,8 @@ def pre_gateway_dispatch(event, **kwargs):
                        allow_commitments=owner_sender,
                        allow_corrections=owner_sender,
                        allow_world=owner_sender)
-    except (OSError, ValueError, TypeError):
-        pass  # Learning is best-effort and never blocks the turn.
+    except (OSError, ValueError, TypeError, PermissionError) as exc:
+        logger.warning('learning apply_hook skipped (%s)', type(exc).__name__)
     photo_result = capture_photo(event, read_config=get_secret)
     if photo_result is not None:
         return photo_result

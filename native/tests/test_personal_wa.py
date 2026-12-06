@@ -1322,6 +1322,106 @@ class PersonalWaPluginTests(unittest.TestCase):
         ))
         self.assertFalse(denied['ok'])
 
+    def test_ocr_resets_processed_at_chat_lookup_beyond_200_and_bad_json_isolation(self):
+        from john.identity import Caller
+        from john.personal_wa import PersonalWaStore
+        from john.personal_wa_media import process_media_queue
+        from john.personal_wa_triage import run_triage_cycle, undo_action
+        from john.store import Store
+
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            # 1. resolve_chat_target finds chats beyond top-200 recent directory entries
+            with pwa.db:
+                for i in range(215):
+                    pwa.db.execute(
+                        'INSERT INTO chat_directory(chat_id, chat_name, chat_type, updated_at) VALUES (?,?,?,?)',
+                        (f'120363000{i:04d}@g.us', f'Chat Nomor {i}', 'group', 1000 + i),
+                    )
+            found_id, found_name = pwa.resolve_chat_target(chat_name='Chat Nomor 0', whitelisted_only=False)
+            self.assertEqual(found_id, '1203630000000@g.us')
+            self.assertEqual(found_name, 'Chat Nomor 0')
+
+            # 2. OCR appending extracted text resets processed_at = NULL so triage re-reads it
+            pwa.whitelist_add(chat_id='1203630111@g.us', chat_name='Grup A', role_label='kuliah')
+            pwa.whitelist_add(chat_id='1203630222@g.us', chat_name='Grup B', role_label='kerja')
+            tmp_dir = self.pwa_dir / 'tmp'
+            tmp_dir.mkdir(exist_ok=True)
+            img = tmp_dir / 'jadwal.jpg'
+            img.write_bytes(b'\xff\xd8\xff\xe0fakejpeg')
+            with pwa.db:
+                cur = pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111@g.us', 'm-img', 'Dosen', '6282@s.whatsapp.net', 0, 1000.0, '', '', 'image', 'jadwal', 1005.0)'''
+                )
+                msg_row_id = cur.lastrowid
+                pwa.db.execute(
+                    '''INSERT INTO media_queue
+                       (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                       VALUES (?, '1203630111@g.us', ?, 'image/jpeg', 16, 'ready', 1000000)''',
+                    (msg_row_id, json.dumps({'tmp_path': str(img)})),
+                )
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630222@g.us', 'm-ok', 'Bos', '6283@s.whatsapp.net', 0, 1000.0, 'Kumpul laporan besok 2026-12-09 10:00 WIB', '', '', '', NULL)'''
+                )
+
+            media_res = process_media_queue(pwa, tmp_root=tmp_dir, vision_call=lambda _b, _m: 'Ujian Senin 08:00 WIB')
+            self.assertEqual(media_res['extracted'], 1)
+            row = pwa.db.execute('SELECT body, processed_at FROM messages WHERE id=?', (msg_row_id,)).fetchone()
+            self.assertIn('[OCR/PDF]: Ujian Senin 08:00 WIB', row['body'])
+            self.assertIsNone(row['processed_at'])
+
+            # 3. Malformed JSON on chat 1 raises & keeps messages unprocessed, while chat 2 still succeeds
+            caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+            bot = Store(self.bot_db)
+            try:
+                def flaky_llm(_sys, usr):
+                    data = json.loads(usr)
+                    if data['chat']['chat_id'] == '1203630111@g.us':
+                        return '{"candidates": [{"truncated": '
+                    return json.dumps({
+                        'candidates': [{
+                            'action': 'create_todo', 'confidence': 0.92,
+                            'source_message_id': 'm-ok', 'title': 'Kumpul laporan kerja',
+                        }]
+                    })
+
+                tri = run_triage_cycle(pwa, bot, caller, llm_call=flaky_llm, now=1796300000000)
+                self.assertEqual(tri['auto_applied'], 1)
+                self.assertEqual(len(tri['errors']), 1)
+                self.assertEqual(tri['errors'][0]['chat_id'], '1203630111@g.us')
+                still_unprocessed = pwa.db.execute(
+                    'SELECT processed_at FROM messages WHERE id=?', (msg_row_id,)
+                ).fetchone()['processed_at']
+                self.assertIsNone(still_unprocessed)
+
+                # 4. undo_action tolerates legacy NULL description/assignee/category
+                with bot.db:
+                    todo_id = bot.db.execute(
+                        "INSERT INTO todos(chat_id, task, description, assignee, category, done) VALUES (?,?,NULL,NULL,NULL,0)",
+                        ('90001@lid', 'Legacy Task'),
+                    ).lastrowid
+                    act_id = bot.db.execute(
+                        '''INSERT INTO personal_wa_actions
+                           (action_type, target_table, target_id, source_chat_id, source_chat_name,
+                            source_message_id, source_snippet, confidence, before_json, after_json, status, created_at)
+                           VALUES ('update_todo', 'todos', ?, '1203630222@g.us', 'Grup B', 'm-x', 's', 0.9, ?, ?, 'applied', 1000)''',
+                        (
+                            todo_id,
+                            json.dumps({'task': 'Legacy Task', 'description': None, 'assignee': None, 'category': None, 'done': 0, 'deleted_at': None}),
+                            json.dumps({'task': 'Legacy Task', 'deadline': 9999999999999}),
+                        ),
+                    ).lastrowid
+                undone = undo_action(bot, caller, act_id)
+                self.assertTrue(undone['undone'])
+            finally:
+                bot.close()
+        finally:
+            pwa.close()
+
 
 if __name__ == '__main__':
     unittest.main()

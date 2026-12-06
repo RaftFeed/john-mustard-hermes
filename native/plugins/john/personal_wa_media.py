@@ -107,6 +107,7 @@ def _default_vision_call(image_bytes, mime_type, *, api_url=DEFAULT_LLM_URL,
         ],
         'max_tokens': 500,
         'temperature': 0.1,
+        'reasoning_effort': 'low',
     }
     headers = {'Content-Type': 'application/json'}
     if api_key:
@@ -248,7 +249,7 @@ def process_media_queue(pwa_store, *, tmp_root, vision_call=None, pdf_extract=No
                     addition = f'[OCR/PDF]: {text}'
                     combined = f'{existing_body}\n{addition}' if existing_body else addition
                     pwa_store.db.execute(
-                        'UPDATE messages SET body = ? WHERE id = ?',
+                        'UPDATE messages SET body = ?, processed_at = NULL WHERE id = ?',
                         (combined[:MAX_MESSAGE_BODY_CHARS], msg_row_id),
                     )
                     extracted += 1

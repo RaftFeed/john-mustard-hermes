@@ -91,6 +91,24 @@ class PendingActionTests(unittest.TestCase):
         self.assertEqual(resolve_pending_action(event('beli ayam', 'c1'), store),
                          'catat: beli ayam')
 
+    def test_group_pending_action_isolates_sender_and_ignores_media_or_quoted_messages(self):
+        from john.inbound import remember_instruction, resolve_pending_action
+        store = FakeStore()
+        g_a = SimpleNamespace(text='catat', source=SimpleNamespace(chat_id='123@g.us', chat_type='group', user_id='u1'))
+        g_b = SimpleNamespace(text='halo semua', source=SimpleNamespace(chat_id='123@g.us', chat_type='group', user_id='u2'))
+        g_a2 = SimpleNamespace(text='beli susu', source=SimpleNamespace(chat_id='123@g.us', chat_type='group', user_id='u1'))
+        remember_instruction(g_a, store)
+        self.assertIsNone(resolve_pending_action(g_b, store))
+        self.assertEqual(resolve_pending_action(g_a2, store), 'catat: beli susu')
+
+        # Photo or quoted reply with 'catat' already has content and must not arm pending_action
+        photo_ev = SimpleNamespace(text='catat', media_urls=['/tmp/struk.jpg'], source=SimpleNamespace(chat_id='dm1'))
+        quote_ev = SimpleNamespace(text='catat', reply_to_text='agenda rapat', source=SimpleNamespace(chat_id='dm2'))
+        remember_instruction(photo_ev, store)
+        remember_instruction(quote_ev, store)
+        self.assertIsNone(resolve_pending_action(event('makasih', 'dm1'), store))
+        self.assertIsNone(resolve_pending_action(event('makasih', 'dm2'), store))
+
 
 if __name__ == '__main__':
     unittest.main()

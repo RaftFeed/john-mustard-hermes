@@ -274,6 +274,47 @@ class EvolutionTests(unittest.TestCase):
         expected_lock = self.kroot.resolve() / '.commitments.lock'
         self.assertEqual(locked_paths, [expected_lock, expected_lock])
 
+    def test_long_proposal_slug_is_closable_preserves_body_status_and_protects_promoted_draft(self):
+        from john.evolution import (
+            create_core_proposal,
+            mark_proposal,
+            promote_skill_draft,
+            save_skill_draft,
+        )
+        from john.learning import apply_hook
+        from types import SimpleNamespace
+
+        long_slug = 'very-long-proposal-slug-exceeding-forty-eight-characters-total'
+        prop = create_core_proposal(
+            self.kroot,
+            target_file='native/host/SOUL.md',
+            slug=long_slug,
+            evidence='Status: tetap terlihat di evidence',
+            rationale='Rasional panjang',
+            suggested_change='Ubah aturan',
+            now=self.now_ms,
+        )
+        closed = mark_proposal(self.kroot, prop['id'], 'applied_by_owner')
+        self.assertEqual(closed['status'], 'applied_by_owner')
+        self.assertIn('Status: tetap terlihat di evidence', closed['evidence'])
+
+        # Promoted draft must not be silently overwritten back to draft
+        save_skill_draft(self.kroot, slug='keep-promoted', description='d', instructions='Status: kept\nStep 1', now=self.now_ms)
+        skills_dir = self.root / 'skills_out'
+        skills_dir.mkdir()
+        promote_skill_draft(self.kroot, 'keep-promoted', skills_dir)
+        after = save_skill_draft(self.kroot, slug='keep-promoted', description='d2', instructions='Step 2', now=self.now_ms)
+        self.assertEqual(after['status'], 'promoted')
+        self.assertIn('Status: kept', (skills_dir / 'keep-promoted' / 'SKILL.md').read_text(encoding='utf-8'))
+
+        # learning.apply_hook passing datetime now into record_commitment must not TypeError
+        ev = SimpleNamespace(
+            text='besok gw beresin laporan',
+            source=SimpleNamespace(user_id='rafid', user_name='Rafid'),
+        )
+        written = apply_hook(ev, knowledge_root=self.kroot, enabled=True, now=self.now_dt, allow_commitments=True)
+        self.assertTrue(written)
+
 
 if __name__ == '__main__':
     unittest.main()

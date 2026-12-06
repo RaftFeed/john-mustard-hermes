@@ -246,3 +246,87 @@ class PersonaContextTests(unittest.TestCase):
 
         tag_schema = next(item for item in SCHEMAS if item['name'] == 'john_tag_members')
         self.assertNotIn('NO_REPLY', tag_schema['description'])
+
+    def test_group_notes_loaded_only_for_own_group_with_single_connection(self):
+        from unittest.mock import patch
+        with closing(sqlite3.connect(self.database)) as conn:
+            conn.executemany('INSERT INTO notes VALUES (?,?,?,?,?)', [
+                (10, '12345@g.us', 'aturan_balas_tes', 'Kalau ada yang bilang tes jawab masuk.', 10),
+                (11, '12345@g.us', 'aturan_balas_mus', 'Kalau ada yang bilang mus jawab tard.', 11),
+                (12, '67890@g.us', 'rahasia_grup_lain', 'JANGAN BOCOR KE GRUP 12345', 12),
+            ])
+            conn.commit()
+        with patch('john.persona.sqlite3.connect', wraps=sqlite3.connect) as mock_connect:
+            group_prompt, group_data = self.context(self.event('90001@lid', group=True))
+        self.assertEqual(mock_connect.call_count, 1)
+        keys = [item['key'] for item in group_data['group_notes']]
+        self.assertEqual(keys, ['aturan_balas_mus', 'aturan_balas_tes'])
+        self.assertIn('group_notes', group_prompt)
+        self.assertNotIn('JANGAN BOCOR KE GRUP 12345', group_prompt)
+        self.assertNotIn('PRIVATE BANK RECORD', group_prompt)
+
+        # DM prompt must not load group_notes
+        _, dm_data = self.context(self.event('90001@lid', group=False))
+        self.assertNotIn('group_notes', dm_data)
+
+    def test_owner_lid_smaller_than_phone_still_resolves_contact_name(self):
+        from john.persona import verified_sender_name
+        with closing(sqlite3.connect(self.database)) as conn:
+            conn.execute('INSERT INTO contacts VALUES (?,?,?,?)', ('Rafid', '6285236467838', 'owner', 'Owner'))
+            conn.commit()
+        cfg = {
+            **self.config,
+            'JOHN_OWNER_IDS': '6285236467838,228140156772422@lid',
+        }
+        ev = self.event('228140156772422@lid', group=False)
+        text = speaker_prompt(ev, read_config=cfg.get)
+        data = json.loads(text[text.index('{'):])
+        self.assertEqual(data['speaker_name'], 'Rafid')
+        self.assertEqual(data['relationship'], 'Owner')
+        self.assertEqual(verified_sender_name(ev, read_config=cfg.get), 'Rafid')
+
+    def test_owner_learned_world_and_people_do_not_leak_to_non_owner_dm_or_group(self):
+        kroot = self.root / 'knowledge'
+        for sub in ('learned', 'world', 'people', 'preferences'):
+            (kroot / sub).mkdir(parents=True, exist_ok=True)
+        (kroot / 'learned' / 'rafid_corrections.md').write_text('# Koreksi\n- rahasia koreksi rafid\n', encoding='utf-8')
+        (kroot / 'world' / 'secret_url.md').write_text('# World\n- https://rahasia.example\n', encoding='utf-8')
+        (kroot / 'people' / 'mami.md').write_text('# Mami\n- Catatan: catatan privat owner tentang mami\n', encoding='utf-8')
+        (kroot / 'people' / 'rafid.md').write_text('# Rafid\n- Owner bio\n', encoding='utf-8')
+        (kroot / 'preferences' / 'mami_comm.md').write_text('# Pref\n- suka singkat\n', encoding='utf-8')
+        self.config['JOHN_KNOWLEDGE_ROOT'] = str(kroot)
+
+        # Non-owner DM mentioning rafid & secret_url must NOT receive learned/, world/, or people/
+        mami_dm = self.event('90002@lid', group=False)
+        mami_dm.text = 'tanya soal rafid dan secret_url'
+        dm_text, dm_data = self.context(mami_dm)
+        self.assertNotIn('rahasia koreksi rafid', dm_text)
+        self.assertNotIn('https://rahasia.example', dm_text)
+        self.assertNotIn('catatan privat owner tentang mami', dm_text)
+        self.assertIn('suka singkat', dm_data.get('knowledge_base', ''))
+
+        # Group chat must NOT receive people/ or DM preferences/
+        mami_grp = self.event('90002@lid', group=True)
+        mami_grp.text = 'tanya soal rafid dan secret_url'
+        grp_text, _ = self.context(mami_grp)
+        self.assertNotIn('catatan privat owner tentang mami', grp_text)
+        self.assertNotIn('suka singkat', grp_text)
+        self.assertNotIn('rahasia koreksi rafid', grp_text)
+
+        # Owner DM still receives learned/, world/, and people/
+        owner_dm = self.event('90001@lid', group=False)
+        owner_dm.text = 'cek rafid dan secret_url'
+        owner_text, _ = self.context(owner_dm)
+        self.assertIn('rahasia koreksi rafid', owner_text)
+        self.assertIn('https://rahasia.example', owner_text)
+        self.assertIn('Owner bio', owner_text)
+
+    def test_family_group_word_boundary_does_not_misclassify_friend_groups(self):
+        for friend_name in ('Hiburan Malam', 'Kontribusi Dev', 'Wilayah Barat', 'Portfolio Tim'):
+            evt = self.event('90001@lid', raw={'chatName': friend_name})
+            _, data = self.context(evt)
+            self.assertIn('gw/lu', data['default_tone'], msg=friend_name)
+        for family_name in ("( っ'-')╮ =͟͟͞͞🏀HS2R", 'Grup Ibu-Ibu', 'Rumah_Tangga'):
+            evt = self.event('90001@lid', raw={'chatName': family_name})
+            _, data = self.context(evt)
+            self.assertIn('tanpa gw/lu', data['default_tone'], msg=family_name)

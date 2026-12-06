@@ -75,6 +75,8 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             owner_ids = read_config('JOHN_OWNER_IDS', '')
             if owner_ids and store.get_setting('owner_ids_cache') != owner_ids:
                 store.set_setting('owner_ids_cache', owner_ids)
+            if name == 'john_logbook' and caller.chat_id.endswith('@g.us'):
+                raise PermissionError('Fitur logbook dan keuangan hanya tersedia di DM.')
             if not caller.owner and not caller.chat_id.endswith('@g.us'):
                 if name == 'john_logbook' and not any(
                     store.is_whitelisted_phone(re.sub(r'\D', '', a.split('@')[0]))
@@ -266,6 +268,7 @@ def dispatch(store, caller, name, args, read_config, read_session, dispatch_nati
             return {'shared': True, 'email': email, 'role': permission['role'],
                     'url': url, 'folder_url': f'https://drive.google.com/drive/folders/{target}'}
         if action == 'sync':
+            from .locks import exclusive_lock
             from .sheets import GoogleClient, sync_logbooks, sync_user_finance
             credentials = read_config('LOGBOOK_GOOGLE_CREDENTIALS', '')
             if not credentials:
@@ -273,19 +276,22 @@ def dispatch(store, caller, name, args, read_config, read_session, dispatch_nati
             client = GoogleClient(json.loads(Path(credentials).read_text(encoding='utf-8')))
             folder_id = read_config('LOGBOOK_FOLDER_ID', '') or ''
             finance_folder = read_config('FINANCE_FOLDER_ID', '') or ''
-            if not caller.owner:
-                url = sync_user_finance(store, caller, client, logbook.entries(caller),
-                                        folder_id=finance_folder or folder_id, book=logbook.active(caller),
-                                        owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
-                                        relocate=bool(finance_folder), vault=logbook.vault)
-                return {'synced': True, 'url': url}
-            book_active = logbook.active(caller)
-            if 'keuangan' in book_active.get('name', '').lower():
-                url = sync_user_finance(store, caller, client, logbook.entries(caller),
-                                        folder_id=finance_folder or folder_id, book=logbook.active(caller),
-                                        owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
-                                        relocate=bool(finance_folder), vault=logbook.vault)
-                return {'synced': True, 'url': url}
+            db_file = store.db.execute('PRAGMA database_list').fetchone()[2]
+            sheets_lock = Path(db_file).with_suffix('.sheets.lock') if db_file else None
+            if not caller.owner or 'keuangan' in logbook.active(caller).get('name', '').lower():
+                def _sync_finance():
+                    url = sync_user_finance(store, caller, client, logbook.entries(caller),
+                                            folder_id=finance_folder or folder_id, book=logbook.active(caller),
+                                            owner_folder_id=read_config('FINANCE_OWNER_FOLDER_ID', '') or '',
+                                            relocate=bool(finance_folder), vault=logbook.vault)
+                    store.set_setting('logbook_dirty', '0')
+                    store.set_setting('logbook_sync_error', '')
+                    store.set_setting('logbook_synced_at', str(now_ms()))
+                    return {'synced': True, 'url': url}
+                if sheets_lock is not None:
+                    with exclusive_lock(sheets_lock):
+                        return _sync_finance()
+                return _sync_finance()
             return sync_logbooks(logbook, caller, client, folder_id=folder_id,
                                   sheet_id=read_config('LOGBOOK_SHEET_ID', '') or '',
                                   owner_folder_id=read_config('LOGBOOK_OWNER_FOLDER_ID', '') or '',
@@ -341,11 +347,14 @@ def dispatch_tag_members(caller, action, args, read_config):
     from .mentions import (
         lid_for_phone,
         load_contacts,
+        lookup_bridge_contact_name,
+        lookup_chat_member_name,
         normalize_jid,
         normalize_phone,
         phone_for_lid,
         record_direct_tag_send,
         resolve_outbound_mentions,
+        sanitize_outbound_dashes,
     )
     database = read_config('JOHN_DB_PATH', '') or ''
     session_dir = read_config('JOHN_WHATSAPP_SESSION', '') or ''
@@ -357,19 +366,29 @@ def dispatch_tag_members(caller, action, args, read_config):
         for alias in c['aliases']
     }
 
-    if not members and participant_jids:
-        enriched = []
-        for jid in participant_jids:
-            norm = normalize_jid(jid)
+    raw_members = [dict(m) for m in members if isinstance(m, dict) and m.get('id')] if members else [
+        {'id': jid} for jid in participant_jids
+    ]
+    enriched = []
+    for entry in raw_members:
+        jid = entry['id']
+        norm = normalize_jid(jid)
+        p_phone = str(entry.get('phoneNumber') or '').strip()
+        if not p_phone:
             p_phone = phone_for_lid(norm, session_dir=session_dir, database=database) if norm.endswith('@lid') else normalize_phone(norm)
-            p_name = phone_to_name.get(p_phone, '') if p_phone else ''
-            entry = {'id': jid}
             if p_phone:
                 entry['phoneNumber'] = p_phone
+        if not str(entry.get('username') or '').strip():
+            p_name = (
+                (phone_to_name.get(p_phone, '') if p_phone else '')
+                or lookup_chat_member_name(caller.chat_id, norm)
+                or lookup_bridge_contact_name(norm, session_dir=session_dir, database=database)
+                or ''
+            )
             if p_name:
                 entry['username'] = p_name
-            enriched.append(entry)
-        members = enriched
+        enriched.append(entry)
+    members = enriched
 
     if action == 'list':
         return {
@@ -381,9 +400,25 @@ def dispatch_tag_members(caller, action, args, read_config):
             'members': members if members else [{'id': p} for p in participant_jids]
         }
 
+    bot_ids = set()
+    if bot_id:
+        norm_bot = normalize_jid(bot_id).lower()
+        bot_ids.add(norm_bot)
+        if norm_bot.endswith('@lid'):
+            b_phone = phone_for_lid(norm_bot, session_dir=session_dir, database=database)
+            if b_phone:
+                bot_ids.add(f'{b_phone}@s.whatsapp.net')
+        elif norm_bot.endswith('@s.whatsapp.net'):
+            b_lid = lid_for_phone(norm_bot.split('@', 1)[0], session_dir=session_dir, database=database)
+            if b_lid:
+                bot_ids.add(f'{b_lid}@lid')
+    for extra_bot in (chat_info.get('botIds') or ()):
+        if isinstance(extra_bot, str) and extra_bot:
+            bot_ids.add(normalize_jid(extra_bot).lower())
+
     target_jids = []
     if action == 'all':
-        target_jids = [jid for jid in participant_jids if jid and jid != bot_id]
+        target_jids = [jid for jid in participant_jids if jid and normalize_jid(jid).lower() not in bot_ids]
         if not target_jids:
             target_jids = list(participant_jids)
         if not target_jids:
@@ -398,12 +433,13 @@ def dispatch_tag_members(caller, action, args, read_config):
         for t in targets:
             t_str = str(t).strip().lstrip('@').lower()
             t_digits = re.sub(r'\D', '', t_str)
+            has_id_digits = len(t_digits) >= 6
             found = False
             for m in members:
                 m_id = str(m.get('id', '')).lower()
                 m_phone = str(m.get('phoneNumber', ''))
                 m_user = str(m.get('username', '')).lower()
-                if (t_str and (t_str == m_id or t_str in m_user)) or (t_digits and (t_digits in m_phone or t_digits in m_id)):
+                if (t_str and (t_str == m_id or t_str in m_user)) or (has_id_digits and (t_digits in m_phone or t_digits in m_id)):
                     if m['id'] not in matched:
                         matched.append(m['id'])
                     found = True
@@ -419,24 +455,26 @@ def dispatch_tag_members(caller, action, args, read_config):
                             break
                     if found:
                         break
-            if not found and t_digits:
+            if not found and has_id_digits:
                 norm_t_phone = normalize_phone(t_digits)
                 t_lid = lid_for_phone(norm_t_phone, session_dir=session_dir, database=database)
-                if t_lid:
+                for candidate in ([f"{t_lid}@lid"] if t_lid else []) + [f"{norm_t_phone}@s.whatsapp.net"]:
                     for jid in participant_jids:
-                        if normalize_jid(jid).lower() == f"{t_lid}@lid":
+                        if normalize_jid(jid).lower() == candidate.lower():
                             if jid not in matched:
                                 matched.append(jid)
                             found = True
                             break
+                    if found:
+                        break
             if not found:
                 for jid in participant_jids:
                     jid_lower = jid.lower()
-                    if (t_str and t_str in jid_lower) or (t_digits and t_digits in jid_lower):
+                    if (t_str and t_str in jid_lower) or (has_id_digits and t_digits in jid_lower):
                         if jid not in matched:
                             matched.append(jid)
                         found = True
-            if not found and t_digits and len(t_digits) >= 6:
+            if not found and has_id_digits:
                 norm_t_phone = normalize_phone(t_digits)
                 formatted_jid = f"{norm_t_phone}@s.whatsapp.net"
                 if formatted_jid not in matched:
@@ -475,6 +513,7 @@ def dispatch_tag_members(caller, action, args, read_config):
             tag_tokens = ' '.join(f"@{jid.split('@')[0]}" for jid in target_jids)
             full_message = tag_tokens if tag_tokens else "Halo! 👋"
 
+    full_message = sanitize_outbound_dashes(full_message)
     send_payload = {
         'chatId': caller.chat_id,
         'message': full_message,

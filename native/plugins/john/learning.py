@@ -119,7 +119,8 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
             from .evolution import COMMITMENT_MARKERS, record_commitment
             if any(marker in lowered for marker in COMMITMENT_MARKERS):
                 root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
-                written.append(record_commitment(root, text, now=now))
+                commit_now = int(now.timestamp() * 1000) if hasattr(now, 'timestamp') else now
+                written.append(record_commitment(root, text, now=commit_now))
         if allow_world:
             for url in URL_RE.findall(text):
                 clean_url = _strip_url_query_fragment(url)

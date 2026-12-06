@@ -72,18 +72,33 @@ class Logbook:
                               'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
                               ('logbook_dirty', '1', now_ms()))
 
+    @staticmethod
+    def _finance_book_names(caller):
+        seen = []
+        for ident in (caller.chat_id, *(caller.aliases or ())):
+            if ident:
+                name = f'Keuangan - {ident}'
+                if name not in seen:
+                    seen.append(name)
+        return seen
+
     def books(self, caller):
         if not caller.owner:
-            return self.store._rows('SELECT * FROM logbook_books WHERE name=? ORDER BY id',
-                                    (f"Keuangan - {caller.chat_id}",))
+            names = self._finance_book_names(caller)
+            placeholders = ','.join('?' for _ in names)
+            return self.store._rows(f'SELECT * FROM logbook_books WHERE name IN ({placeholders}) ORDER BY id', names)
         return self.store._rows('SELECT * FROM logbook_books ORDER BY id')
 
     def active(self, caller):
         if not caller.owner:
-            user_book_name = f"Keuangan - {caller.chat_id}"
-            row = self.store.db.execute('SELECT * FROM logbook_books WHERE name=?', (user_book_name,)).fetchone()
+            names = self._finance_book_names(caller)
+            placeholders = ','.join('?' for _ in names)
+            row = self.store.db.execute(
+                f'SELECT * FROM logbook_books WHERE name IN ({placeholders}) ORDER BY id LIMIT 1',
+                names,
+            ).fetchone()
             if row is None:
-                return self.create_book(caller, user_book_name)
+                return self.create_book(caller, f'Keuangan - {caller.chat_id}')
             return dict(row)
         ident = int(self.store.get_setting('logbook_active', '1'))
         row = self.store.db.execute('SELECT * FROM logbook_books WHERE id=?', (ident,)).fetchone()
@@ -149,6 +164,7 @@ class Logbook:
             else:
                 evidence = self.vault.ingest(caller, source_path)
                 if evidence['mimetype'] not in {'image/jpeg', 'image/png', 'application/pdf'}:
+                    Path(evidence['path']).unlink(missing_ok=True)
                     raise ValueError('Bukti logbook harus JPG, PNG, atau PDF.')
                 canonical_key = f'{book_id}:' + hashlib.sha256(caller.chat_id.encode() + message_id.encode() + data).hexdigest()
                 ident = self.store.db.execute('INSERT INTO logbook_entries(source,book_id,vault_id,data) VALUES (?,?,?,?)',

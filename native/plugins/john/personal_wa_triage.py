@@ -14,7 +14,7 @@ WIB = timezone(timedelta(hours=7))
 
 DEFAULT_LLM_URL = 'http://localhost:20128/v1/chat/completions'
 DEFAULT_LLM_MODEL = 'cx/gpt-6-luna'
-LLM_TIMEOUT_SECONDS = 25
+LLM_TIMEOUT_SECONDS = 45
 
 BASE_AUTO_CONFIDENCE = 0.85
 MIN_PENDING_CONFIDENCE = 0.55
@@ -69,6 +69,7 @@ _EXTRACTOR_SYSTEM_PROMPT = (
     '  "source_snippet": "<kutipan singkat <=120 char>",\n'
     '  "target_id": <int ID existing untuk update_* atau null>,\n'
     '  "cancel": <bool true jika pembatalan pada update_*>,\n'
+    '  "update_title": <bool true HANYA jika judul tugas/acara memang diubah pada update_*>,\n'
     '  "title": "<judul singkat tugas/acara/komitmen>",\n'
     '  "description": "<konteks singkat opsional <=120 char>",\n'
     '  "event_at": "<ISO 8601 +07:00 atau null>",\n'
@@ -198,7 +199,7 @@ def _call_loopback_extractor(system_prompt, user_payload, *, api_url=DEFAULT_LLM
 def _parse_extractor_json(raw_text):
     raw = str(raw_text or '').strip()
     if not raw:
-        return []
+        raise ValueError('Respons LLM ekstraksi WA #1 kosong.')
     if raw.startswith('```'):
         raw = re.sub(r'^```(?:json)?\s*', '', raw, flags=re.I)
         raw = re.sub(r'\s*```$', '', raw)
@@ -207,17 +208,16 @@ def _parse_extractor_json(raw_text):
     except ValueError:
         match = re.search(r'\{[\s\S]*\}', raw)
         if not match:
-            return []
-        try:
-            parsed = json.loads(match.group(0))
-        except ValueError:
-            return []
+            raise ValueError('Respons LLM ekstraksi WA #1 bukan JSON valid.')
+        parsed = json.loads(match.group(0))
     if isinstance(parsed, dict):
         items = parsed.get('candidates')
-        return items if isinstance(items, list) else []
+        if isinstance(items, list):
+            return items
+        raise ValueError('JSON ekstraksi WA #1 tidak memiliki list candidates.')
     if isinstance(parsed, list):
         return parsed
-    return []
+    raise ValueError('JSON ekstraksi WA #1 tidak valid.')
 
 
 def extract_candidates(chat_meta, messages, active_todos, active_reminders, *,
@@ -441,7 +441,10 @@ def _execute_proposed_mutation(store, caller, proposal, *, chat_meta, knowledge_
         return 'todos', created['id'], {}, created
 
     if action == 'update_todo':
-        target_id = int(proposal['target_id'])
+        raw_tid = proposal.get('target_id')
+        if isinstance(raw_tid, bool) or not isinstance(raw_tid, int) or raw_tid < 1:
+            raise ValueError('target_id todo tidak valid atau ambigu; edit manual lewat john_tasks.')
+        target_id = int(raw_tid)
         clause, aliases = store._scope(caller, include_shared=False)
         before_row = store.db.execute(
             f'SELECT * FROM todos WHERE id=? AND {clause} AND deleted_at IS NULL',
@@ -487,7 +490,10 @@ def _execute_proposed_mutation(store, caller, proposal, *, chat_meta, knowledge_
         return 'reminders', created['id'], {}, created
 
     if action == 'update_reminder':
-        target_id = int(proposal['target_id'])
+        raw_tid = proposal.get('target_id')
+        if isinstance(raw_tid, bool) or not isinstance(raw_tid, int) or raw_tid < 1:
+            raise ValueError('target_id agenda tidak valid atau ambigu; edit manual lewat john_agenda.')
+        target_id = int(raw_tid)
         clause, aliases = store._scope(caller, include_shared=False)
         before_row = store.db.execute(
             f'SELECT * FROM reminders WHERE id=? AND {clause} AND deleted_at IS NULL',
@@ -626,7 +632,7 @@ def apply_candidates(store, caller, candidates, *, chat_meta, messages_by_id,
                 ):
                     downgrade_reason = downgrade_reason or 'ambiguous_target'
                 elif not is_cancel and (
-                    (action == 'update_todo' and deadline_ms is None and not raw.get('update_title'))
+                    (action == 'update_todo' and deadline_ms is None and not raw.get('update_title') and not description)
                     or (action == 'update_reminder' and event_at_ms is None and remind_at_ms is None and not raw.get('update_title'))
                 ):
                     downgrade_reason = downgrade_reason or 'unclear_change'
@@ -802,6 +808,7 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
     llm_calls = 0
     all_actions = []
     all_pending = []
+    chat_errors = []
     total_skipped = 0
 
     for wl in wl_rows:
@@ -835,18 +842,22 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
         }
         messages_by_id = {m['message_id']: m for m in messages if m.get('message_id')}
 
-        candidates = extract_candidates(
-            chat_meta,
-            messages,
-            active_todos,
-            active_reminders,
-            now_dt=now_dt,
-            llm_call=llm_call,
-            api_url=api_url,
-            api_key=api_key,
-            model=model,
-        )
-        llm_calls += 1
+        try:
+            candidates = extract_candidates(
+                chat_meta,
+                messages,
+                active_todos,
+                active_reminders,
+                now_dt=now_dt,
+                llm_call=llm_call,
+                api_url=api_url,
+                api_key=api_key,
+                model=model,
+            )
+            llm_calls += 1
+        except Exception as exc:
+            chat_errors.append({'chat_id': chat_id, 'error_type': type(exc).__name__})
+            continue
 
         outcome = apply_candidates(
             store,
@@ -872,7 +883,7 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
             )
         processed_messages += len(row_ids)
 
-    return {
+    out = {
         'checked_chats': checked_chats,
         'processed_messages': processed_messages,
         'auto_applied': len(all_actions),
@@ -882,6 +893,9 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
         'actions': all_actions,
         'pending': all_pending,
     }
+    if chat_errors:
+        out['errors'] = chat_errors
+    return out
 
 
 def list_pending(store, *, limit=20):
@@ -1050,21 +1064,33 @@ def undo_action(store, caller, action_id=None, *, knowledge_root=None, home=None
         if action_type == 'create_todo':
             reverted = store.update_task(caller, target_id, {'deleted_at': ts_val})
         else:
+            def _clean_todo_restore(src, keys):
+                patch = {}
+                for key in keys:
+                    if key not in src:
+                        continue
+                    val = src[key]
+                    if val is None and key in ('description', 'assignee', 'tag'):
+                        patch[key] = ''
+                    elif val is None and key == 'category':
+                        patch[key] = 'work'
+                    elif val is None and key == 'task':
+                        continue
+                    else:
+                        patch[key] = val
+                return patch
+
             if after.get('deleted_at') is not None and before.get('deleted_at') is None:
                 reverted = store.restore_task(caller, target_id)
-                restore_patch = {
-                    key: before[key]
-                    for key in ('task', 'deadline', 'tag', 'category', 'assignee', 'description', 'done')
-                    if key in before
-                }
+                restore_patch = _clean_todo_restore(
+                    before, ('task', 'deadline', 'tag', 'category', 'assignee', 'description', 'done')
+                )
                 if restore_patch:
                     reverted = store.update_task(caller, target_id, restore_patch)
             else:
-                restore_patch = {
-                    key: before[key]
-                    for key in ('task', 'deadline', 'tag', 'category', 'assignee', 'description', 'done', 'deleted_at')
-                    if key in before
-                }
+                restore_patch = _clean_todo_restore(
+                    before, ('task', 'deadline', 'tag', 'category', 'assignee', 'description', 'done', 'deleted_at')
+                )
                 reverted = store.update_task(caller, target_id, restore_patch)
         _sync_cron_if_configured(store, caller, 'todos', reverted, home=home, dispatch_native=dispatch_native)
     elif table == 'reminders':

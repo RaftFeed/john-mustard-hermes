@@ -73,12 +73,12 @@ def _clean_text(value, limit=400):
     return text[:limit]
 
 
-def _sanitize_slug(value):
+def _sanitize_slug(value, *, max_len=48):
     raw = str(value or '').strip().casefold().replace(' ', '-')
     cleaned = _SLUG_RE.sub('-', raw).strip('-_')
     if not cleaned:
         raise ValueError('Slug tidak valid.')
-    return cleaned[:48]
+    return cleaned[:max_len]
 
 
 def _atomic_write(path, content, *, allowed_root):
@@ -160,7 +160,7 @@ def create_core_proposal(knowledge_root, *, target_file, slug, evidence, rationa
         raise ValueError(
             f'propose_core_change hanya untuk file inti beku ({_frozen_display_names()}).'
         )
-    safe_slug = _sanitize_slug(slug)
+    safe_slug = _sanitize_slug(slug, max_len=36)
     clean_ev = _clean_text(evidence, 600)
     clean_rat = _clean_text(rationale, 600)
     clean_sug = _clean_text(suggested_change, 1200)
@@ -179,6 +179,11 @@ def create_core_proposal(knowledge_root, *, target_file, slug, evidence, rationa
     stamp_wib = now_dt.strftime('%Y-%m-%d %H:%M WIB')
     proposal_id = f'{date_str}-{safe_slug}'
     path = prop_dir / f'{proposal_id}.md'
+    suffix = 2
+    while path.exists():
+        proposal_id = f'{date_str}-{safe_slug}-{suffix}'
+        path = prop_dir / f'{proposal_id}.md'
+        suffix += 1
 
     content = (
         f'# Proposal Perubahan Inti Beku: {safe_slug}\n\n'
@@ -199,7 +204,7 @@ def create_core_proposal(knowledge_root, *, target_file, slug, evidence, rationa
 def mark_proposal(knowledge_root, proposal_id, new_status):
     if new_status not in {'applied_by_owner', 'dismissed'}:
         raise ValueError('Status proposal harus applied_by_owner atau dismissed.')
-    pid = _sanitize_slug(proposal_id)
+    pid = _sanitize_slug(proposal_id, max_len=64)
     root = Path(knowledge_root).resolve()
     prop_dir = root / 'proposals'
     path = (prop_dir / f'{pid}.md').resolve()
@@ -208,8 +213,11 @@ def mark_proposal(knowledge_root, proposal_id, new_status):
     lines = path.read_text(encoding='utf-8').splitlines()
     updated = []
     replaced = False
+    in_header = True
     for line in lines:
-        if line.lower().startswith('status:'):
+        if line.startswith('## '):
+            in_header = False
+        if in_header and not replaced and line.lower().startswith('status:'):
             updated.append(f'status: {new_status}')
             replaced = True
         else:
@@ -249,7 +257,7 @@ def _parse_skill_frontmatter(path):
     }
 
 
-def save_skill_draft(knowledge_root, *, slug, description, instructions, now=None):
+def save_skill_draft(knowledge_root, *, slug, description, instructions, now=None, force=False):
     safe_slug = _sanitize_slug(slug)
     clean_desc = _clean_text(description, 240)
     clean_inst = str(instructions or '').strip().replace('\u2014', '-').replace('\u2013', '-')[:4000]
@@ -258,6 +266,10 @@ def save_skill_draft(knowledge_root, *, slug, description, instructions, now=Non
     root = Path(knowledge_root).resolve()
     drafts_dir = root / 'skill_drafts'
     path = drafts_dir / safe_slug / 'SKILL.md'
+    if not force and path.is_file():
+        existing = _parse_skill_frontmatter(path)
+        if existing and existing.get('status') in {'promoted', 'dismissed'}:
+            return existing
     now_dt = datetime.fromtimestamp((now if now is not None else now_ms()) / 1000.0, WIB)
     stamp_wib = now_dt.strftime('%Y-%m-%d %H:%M WIB')
     content = (
@@ -303,8 +315,11 @@ def _update_draft_status(knowledge_root, slug, new_status):
     lines = path.read_text(encoding='utf-8').splitlines()
     out = []
     updated = False
-    for line in lines:
-        if line.lower().startswith('status:'):
+    in_frontmatter = bool(lines and lines[0].strip() == '---')
+    for idx, line in enumerate(lines):
+        if idx > 0 and in_frontmatter and line.strip() == '---':
+            in_frontmatter = False
+        if in_frontmatter and not updated and line.lower().startswith('status:'):
             out.append(f'status: {new_status}')
             updated = True
         else:
@@ -372,7 +387,12 @@ def record_commitment(knowledge_root, text, *, now=None):
     cleaned = _clean_text(text, 280)
     if not cleaned:
         raise ValueError('Teks komitmen kosong.')
-    now_ts_ms = now_ms() if now is None else int(now)
+    if now is None:
+        now_ts_ms = now_ms()
+    elif hasattr(now, 'timestamp'):
+        now_ts_ms = int(now.timestamp() * 1000)
+    else:
+        now_ts_ms = int(now)
     now_sec = int(now_ts_ms / 1000)
     now_dt = datetime.fromtimestamp(now_sec, WIB)
     root = Path(knowledge_root).resolve()
@@ -634,10 +654,16 @@ def execute_evolve(name, args, *, caller, read_config):
     action = args.get('action')
 
     if action == 'status':
+        ep_dir = kroot / 'episodes'
+        latest_weekly = sorted(
+            [p.stem for p in ep_dir.glob('weekly-*.md') if re.fullmatch(r'weekly-\d{4}-W\d{2}', p.stem)],
+            reverse=True,
+        )[:1] if ep_dir.is_dir() else []
         return {
             'pending_proposals': list_proposals(kroot, status='pending'),
             'skill_drafts': list_skill_drafts(kroot, status='draft'),
             'open_commitments': list_commitments(kroot, status='open'),
+            'latest_weekly_review': latest_weekly[0] if latest_weekly else None,
         }
     if action == 'list_proposals':
         return {'proposals': list_proposals(kroot, status=args.get('status'))}

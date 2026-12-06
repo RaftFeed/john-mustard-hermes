@@ -22,20 +22,53 @@ def _is_bare_silence_content(content):
 
 
 def _turn_called_tag_members(turn):
+    saw_tool_result = False
     for msg in turn:
         if not isinstance(msg, dict):
             continue
         if msg.get('role') == 'tool' and (
             msg.get('name') == 'john_tag_members' or msg.get('tool_name') == 'john_tag_members'
         ):
+            saw_tool_result = True
+            raw = msg.get('content')
+            if isinstance(raw, str):
+                try:
+                    parsed = json.loads(raw)
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    if parsed.get('ok') is False:
+                        continue
+                    res = parsed.get('result')
+                    if (
+                        isinstance(res, dict)
+                        and 'members' in res
+                        and 'tagged_members' not in res
+                        and not res.get('already_delivered')
+                    ):
+                        continue
             return True
-        if msg.get('role') == 'assistant':
-            for tc in msg.get('tool_calls') or ():
-                if not isinstance(tc, dict):
-                    continue
-                fn = tc.get('function')
-                if (isinstance(fn, dict) and fn.get('name') == 'john_tag_members') or tc.get('name') == 'john_tag_members':
-                    return True
+    if saw_tool_result:
+        return False
+    for msg in turn:
+        if not isinstance(msg, dict) or msg.get('role') != 'assistant':
+            continue
+        for tc in msg.get('tool_calls') or ():
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get('function')
+            is_tag = (isinstance(fn, dict) and fn.get('name') == 'john_tag_members') or tc.get('name') == 'john_tag_members'
+            if not is_tag:
+                continue
+            raw_args = fn.get('arguments') if isinstance(fn, dict) else tc.get('arguments')
+            if isinstance(raw_args, str):
+                try:
+                    parsed_args = json.loads(raw_args)
+                    if isinstance(parsed_args, dict) and parsed_args.get('action') == 'list':
+                        continue
+                except ValueError:
+                    pass
+            return True
     return False
 
 
@@ -55,8 +88,19 @@ def timestamp(value):
     if isinstance(value, (int, float)):
         return value / 1000 if value > 1e12 else value
     if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
         try:
-            return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+            num = float(raw)
+            return num / 1000 if num > 1e12 else num
+        except ValueError:
+            pass
+        try:
+            dt = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
         except ValueError:
             return None
     return None
@@ -84,7 +128,7 @@ def select_hour(request, history, *, now=None, observed=None):
             stamp_value = timestamp(message.get('timestamp'))
             stamps[key(message)].append(stamp_value)
             api_content = message.get('api_content')
-            if isinstance(api_content, str) and api_content and api_content != message.get('content'):
+            if isinstance(api_content, (str, list)) and api_content and api_content != message.get('content'):
                 stamps[key({'role': 'user', 'content': api_content})].append(stamp_value)
     systems, turns = [], []
     for message in request:

@@ -245,3 +245,27 @@ class HourContextTests(unittest.TestCase):
         self.assertIn('[Tag terkirim langsung ke grup]', contents)
         self.assertNotIn('[NO_REPLY]', contents)
         self.assertEqual(result[-1]['content'], 'thanks')
+
+    def test_multimodal_list_api_content_preserves_today_turn_and_failed_tag_not_rewritten(self):
+        morning = datetime(2026, 12, 6, 9, 0, tzinfo=WIB).timestamp()
+        noon = datetime(2026, 12, 6, 12, 0, tzinfo=WIB).timestamp()
+        multi = [{'type': 'text', 'text': 'lihat foto ini'}, {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,abc'}}]
+        history = [
+            {'role': 'user', 'content': 'lihat foto ini', 'api_content': multi, 'timestamp': morning},
+            {'role': 'assistant', 'content': 'itu foto kucing'},
+        ]
+        request = [
+            {'role': 'system', 'content': 's'},
+            {'role': 'user', 'content': multi},
+            {'role': 'assistant', 'content': 'itu foto kucing'},
+            {'role': 'user', 'content': 'list member', 'timestamp': morning + 30},
+            {'role': 'assistant', 'content': '', 'tool_calls': [{'id': 't2', 'function': {'name': 'john_tag_members', 'arguments': '{"action":"list"}'}}]},
+            {'role': 'tool', 'tool_call_id': 't2', 'name': 'john_tag_members', 'content': '{"ok": true, "result": {"members": []}}'},
+            {'role': 'assistant', 'content': '[NO_REPLY]'},
+            {'role': 'user', 'content': 'sekarang', 'timestamp': noon},
+        ]
+        result = select_hour(request, history, now=noon)
+        contents = [m.get('content') for m in result]
+        self.assertIn(multi, contents)
+        self.assertNotIn('[Tag terkirim langsung ke grup]', contents)
+        self.assertEqual(contents[-1], 'sekarang')

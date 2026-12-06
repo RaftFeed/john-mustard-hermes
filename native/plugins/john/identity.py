@@ -40,16 +40,22 @@ def owner_aliases(configured: str) -> frozenset[str]:
 
 def transport_aliases(identifier, mapping_dir=None):
     """One phone/LID pair, checked in both bridge-owned mapping directions."""
-    match = re.fullmatch(r'([0-9]+)(?:@(s\.whatsapp\.net|c\.us|lid))?', identifier)
+    cleaned = re.sub(r':\d+(?=@)', '', str(identifier or '').strip())
+    match = re.fullmatch(r'([0-9]+)(?:@(s\.whatsapp\.net|c\.us|lid))?', cleaned)
     if not match:
         return frozenset((identifier,))
     digits, suffix = match.groups()
+    base = (
+        frozenset((digits, f'{digits}@s.whatsapp.net', f'{digits}@c.us', cleaned, identifier))
+        if suffix in {'s.whatsapp.net', 'c.us'}
+        else frozenset((cleaned, identifier))
+    )
     if mapping_dir is None:
         try:
             from hermes_constants import get_hermes_dir
             mapping_dir = get_hermes_dir('platforms/whatsapp/session', 'whatsapp/session')
         except ImportError:
-            return frozenset((identifier,))
+            return base
     root = Path(mapping_dir)
 
     def mapped(number, reverse=False):
@@ -75,9 +81,9 @@ def transport_aliases(identifier, mapping_dir=None):
         if phone and mapped(phone) == digits:
             pairs.add((phone, digits))
     if len(pairs) != 1:
-        return frozenset((identifier,))
+        return base
     phone, lid = pairs.pop()
-    return frozenset((phone, phone+'@s.whatsapp.net', phone+'@c.us', lid+'@lid', identifier))
+    return frozenset((phone, phone+'@s.whatsapp.net', phone+'@c.us', lid+'@lid', cleaned, identifier))
 
 
 def resolve_caller(read_session, configured_owner_ids: str, *, mapping_dir=None) -> Caller:
@@ -89,7 +95,7 @@ def resolve_caller(read_session, configured_owner_ids: str, *, mapping_dir=None)
         raise PermissionError('Fitur John memerlukan identitas sesi WhatsApp yang terautentikasi.')
     if chat_type == 'group' and re.fullmatch(r'\d+(?:-\d+)?@g\.us', chat_id):
         return Caller(chat_id, (chat_id,))
-    if chat_type != 'dm' or not re.fullmatch(r'\d+(?:@(s\.whatsapp\.net|c\.us|lid))?', chat_id):
+    if chat_type != 'dm' or not re.fullmatch(r'\d+(?::\d+)?(?:@(s\.whatsapp\.net|c\.us|lid))?', chat_id):
         raise PermissionError('Jenis sesi John tidak didukung.')
     aliases = owner_aliases(configured_owner_ids)
     if chat_id in aliases and user_id in aliases:

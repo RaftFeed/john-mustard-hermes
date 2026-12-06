@@ -25,7 +25,7 @@ _SEEN_MEMBER_NAMES = {}  # chat_id -> dict[jid, display_name]
 _BRIDGE_CONTACT_CACHE = {}  # session_dir -> {'mtime': float, 'names': dict[str, str]}
 _RECENT_DIRECT_TAG_SENDS = {}  # chat_id -> float timestamp
 _CACHE_TTL_SECONDS = 60.0
-_DIRECT_TAG_SUPPRESS_TTL = 20.0
+_DIRECT_TAG_SUPPRESS_TTL = 90.0
 _MAX_CACHED_CHATS = 200
 _MAX_SEEN_PER_CHAT = 128
 
@@ -35,6 +35,23 @@ _NUMERIC_MENTION_RE = re.compile(
     r'(?<![A-Za-z0-9._%+/-])@(\d{8,20})(?=$|[\s,.;:!?)\]}"\'~*_])'
 )
 _JID_MENTION_RE = re.compile(r'^\d+(?::\d+)?@(lid|s\.whatsapp\.net|c\.us)$')
+
+
+def sanitize_outbound_dashes(text):
+    """Replace em/en dashes with ASCII hyphens outside code blocks and URLs."""
+    if not isinstance(text, str) or ('\u2014' not in text and '\u2013' not in text):
+        return text
+    stashed = []
+
+    def _stash(match):
+        stashed.append(match.group(0))
+        return f'\x00DASHSTASH{len(stashed) - 1}\x00'
+
+    working = _STASH_RE.sub(_stash, text)
+    working = working.replace('\u2014', '-').replace('\u2013', '-')
+    for idx, original_chunk in enumerate(stashed):
+        working = working.replace(f'\x00DASHSTASH{idx}\x00', original_chunk)
+    return working
 
 
 def normalize_jid(value):
@@ -91,7 +108,8 @@ def lid_for_phone(phone, *, session_dir='', database=''):
             return lid
     if database:
         try:
-            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as conn:
+            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as conn:
+                conn.execute('PRAGMA busy_timeout=5000')
                 row = conn.execute(
                     'SELECT lid FROM lid_mappings WHERE phone IN (?, ?) '
                     'ORDER BY verified DESC, updated_at DESC LIMIT 1',
@@ -116,7 +134,8 @@ def phone_for_lid(lid, *, session_dir='', database=''):
             return normalize_phone(phone)
     if database:
         try:
-            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as conn:
+            with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as conn:
+                conn.execute('PRAGMA busy_timeout=5000')
                 row = conn.execute(
                     'SELECT phone FROM lid_mappings WHERE lid=? '
                     'ORDER BY verified DESC, updated_at DESC LIMIT 1',
@@ -135,7 +154,8 @@ def load_contacts(database):
         return []
     try:
         uri = Path(database).resolve().as_uri() + '?mode=ro'
-        with closing(sqlite3.connect(uri, uri=True)) as conn:
+        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
+            conn.execute('PRAGMA busy_timeout=5000')
             try:
                 rows = conn.execute('SELECT name, phone, notes FROM contacts').fetchall()
             except sqlite3.OperationalError:
@@ -459,7 +479,14 @@ def resolve_outbound_mentions(
     group_has_lids = any(p.endswith('@lid') for p in all_participants)
 
     if is_group or all_participants:
-        excluded = {alias for alias, _ in alias_pairs}
+        if authoritative and all_participants:
+            excluded = set()
+            for alias, phone in alias_pairs:
+                lid = lid_for_phone(phone, session_dir=session_dir, database=database)
+                if f'{phone}@s.whatsapp.net' in all_participants or (lid and f'{lid}@lid' in all_participants):
+                    excluded.add(alias)
+        else:
+            excluded = {alias for alias, _ in alias_pairs}
         member_aliases = chat_member_name_aliases(chat_id, exclude_aliases=excluded)
         if session_dir and all_participants:
             bridge_items = []
@@ -508,7 +535,7 @@ def resolve_outbound_mentions(
     def _replace_numeric(match):
         digits = match.group(1)
         lid_jid = f'{digits}@lid'
-        if lid_jid in all_participants or phone_for_lid(digits, session_dir=session_dir, database=database):
+        if lid_jid in all_participants or (not authoritative and phone_for_lid(digits, session_dir=session_dir, database=database)):
             _add_mention(lid_jid)
             return f'@{digits}'
 
@@ -518,7 +545,6 @@ def resolve_outbound_mentions(
             if lid and (
                 f'{lid}@lid' in all_participants
                 or (not authoritative and (group_has_lids or not all_participants))
-                or (group_has_lids and f'{phone}@s.whatsapp.net' not in all_participants)
             ):
                 _add_mention(f'{lid}@lid')
                 return f'@{lid}'
@@ -589,6 +615,43 @@ def consume_direct_tag_suppression(chat_id, *, now=None):
     return (ts - recorded) <= _DIRECT_TAG_SUPPRESS_TTL
 
 
+def clear_direct_tag_suppression(chat_id):
+    """Drop any pending direct-tag suppression token for *chat_id*."""
+    chat_key = normalize_jid(chat_id)
+    if not chat_key:
+        return
+    with _LOCK:
+        _RECENT_DIRECT_TAG_SENDS.pop(chat_key, None)
+
+
+def _turn_delivered_direct_tag(agent_messages):
+    """True when the trailing turn inside *agent_messages* directly sent a john_tag_members message."""
+    if not isinstance(agent_messages, list):
+        return False
+    last_user_idx = -1
+    for idx, msg in enumerate(agent_messages):
+        if isinstance(msg, dict) and msg.get('role') == 'user':
+            last_user_idx = idx
+    tail = agent_messages[last_user_idx + 1:] if last_user_idx >= 0 else agent_messages
+    for msg in tail:
+        if not isinstance(msg, dict) or msg.get('role') != 'tool':
+            continue
+        if msg.get('name') and msg.get('name') != 'john_tag_members':
+            continue
+        raw = msg.get('content')
+        if not isinstance(raw, str):
+            continue
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and parsed.get('ok'):
+            res = parsed.get('result')
+            if isinstance(res, dict) and res.get('already_delivered') is True:
+                return True
+    return False
+
+
 def _suppressed_send_result(wa_mod, reason=''):
     send_result_cls = getattr(wa_mod, 'SendResult', None)
     if send_result_cls is not None:
@@ -629,6 +692,12 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
             if path in ('send', 'send-media') and isinstance(payload, dict):
                 text_key = 'message' if path == 'send' else 'caption'
                 raw_text = payload.get(text_key)
+                if isinstance(raw_text, str):
+                    sanitized = sanitize_outbound_dashes(raw_text)
+                    if sanitized != raw_text:
+                        payload = dict(payload)
+                        payload[text_key] = sanitized
+                        raw_text = sanitized
                 chat_id = str(payload.get('chatId') or '')
                 if isinstance(raw_text, str) and '@' in raw_text and chat_id:
                     read_config = _adapter_read_config(self)
@@ -675,6 +744,13 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
         @wraps(original_standalone)
         async def standalone_send(pconfig, chat_id, message, *, thread_id=None, media_files=None,
                                   force_document=False, caption=None, mentions=None):
+            if isinstance(message, str) and not media_files and is_bare_silence_marker(message):
+                logger.warning('Suppressed unexpected standalone %r for %s', message.strip(), chat_id)
+                return {'success': True, 'messageId': 'suppressed', 'suppressed': True}
+            if isinstance(message, str):
+                message = sanitize_outbound_dashes(message)
+            if isinstance(caption, str):
+                caption = sanitize_outbound_dashes(caption)
             read_config = _adapter_read_config()
             database = read_config('JOHN_DB_PATH', '') or ''
             extra = getattr(pconfig, 'extra', {}) or {}
@@ -731,12 +807,6 @@ def install_silence_guard():
         platform = getattr(getattr(source, 'platform', None), 'value', getattr(source, 'platform', ''))
         if str(platform).casefold() != 'whatsapp':
             return response, intentional_silence, agent_messages
-        if not isinstance(agent_result, dict) or agent_result.get('failed'):
-            return response, intentional_silence, agent_messages
-        raw_final = str(agent_result.get('final_response') or '').strip()
-        if not is_bare_silence_marker(raw_final):
-            return response, intentional_silence, agent_messages
-
         chat_id = str(getattr(source, 'chat_id', '') or '')
         is_cron = False
         try:
@@ -745,7 +815,22 @@ def install_silence_guard():
         except Exception:
             is_cron = False
 
-        if not is_cron and chat_id and consume_direct_tag_suppression(chat_id):
+        if not isinstance(agent_result, dict) or agent_result.get('failed'):
+            if not is_cron and chat_id:
+                clear_direct_tag_suppression(chat_id)
+            return response, intentional_silence, agent_messages
+
+        delivered_tag = bool(not is_cron and _turn_delivered_direct_tag(agent_messages))
+        raw_final = str(agent_result.get('final_response') or '').strip()
+        if not is_bare_silence_marker(raw_final):
+            if delivered_tag and chat_id:
+                clear_direct_tag_suppression(chat_id)
+                logger.info('Suppressed duplicate post-tag text response for %s before chunking', chat_id)
+                return '', True, agent_messages
+            return response, intentional_silence, agent_messages
+
+        if not is_cron and chat_id and (consume_direct_tag_suppression(chat_id) or delivered_tag):
+            clear_direct_tag_suppression(chat_id)
             logger.info('Suppressed post-tag silence marker %r for %s', raw_final, chat_id)
             return '', True, agent_messages
 

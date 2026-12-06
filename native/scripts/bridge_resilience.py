@@ -128,6 +128,25 @@ _OLD_UPSERT_BLOCK = (
     "    if (type !== 'notify' && type !== 'append') return;"
 )
 
+_OLD_PUSHNAME_LOOP = (
+    "    for (const m of messages) {\n"
+    "      if (m?.pushName) {\n"
+    "        recordContactNames([{ id: m.key?.participant || m.key?.remoteJid, phoneNumber: m.key?.participantPn, notify: m.pushName }]);\n"
+    "      }\n"
+    "    }"
+)
+
+_NEW_PUSHNAME_LOOP = (
+    "    for (const m of messages) {\n"
+    "      if (m?.pushName && !m?.key?.fromMe) {\n"
+    "        const contactId = m.key?.participant || m.key?.remoteJid;\n"
+    "        if (contactId && !String(contactId).endsWith('@g.us') && !String(contactId).endsWith('@broadcast')) {\n"
+    "          recordContactNames([{ id: contactId, phoneNumber: m.key?.participantPn, notify: m.pushName }]);\n"
+    "        }\n"
+    "      }\n"
+    "    }"
+)
+
 _NEW_UPSERT_BLOCK = (
     "  // johnContactsListeners\n"
     "  sock.ev.on('messaging-history.set', ({ contacts }) => recordContactNames(contacts));\n"
@@ -138,11 +157,7 @@ _NEW_UPSERT_BLOCK = (
     "    // In self-chat mode, your own messages commonly arrive as 'append' rather\n"
     "    // than 'notify'. Accept both and filter agent echo-backs below.\n"
     "    if (type !== 'notify' && type !== 'append') return;\n"
-    "    for (const m of messages) {\n"
-    "      if (m?.pushName) {\n"
-    "        recordContactNames([{ id: m.key?.participant || m.key?.remoteJid, phoneNumber: m.key?.participantPn, notify: m.pushName }]);\n"
-    "      }\n"
-    "    }"
+    + _NEW_PUSHNAME_LOOP
 )
 
 _STATUS_ACK_ANCHOR = "  // johnContactsListeners\n"
@@ -284,6 +299,31 @@ _OLD_SEND_BLOCK = (
     "      });"
 )
 
+_OLD_SEND_BLOCK_MENTION_ALL = (
+    "app.post('/send', async (req, res) => {\n"
+    "  if (!sock || connectionState !== 'connected') {\n"
+    "    return res.status(503).json({ error: 'Not connected to WhatsApp' });\n"
+    "  }\n"
+    "\n"
+    "  const { chatId, message, replyTo, mentions, mentionAll } = req.body;\n"
+    "  if (!chatId || !message) {\n"
+    "    return res.status(400).json({ error: 'chatId and message are required' });\n"
+    "  }\n"
+    "\n"
+    "  try {\n"
+    "    const isMentionAll = Boolean(mentionAll || /@all\\b|@semua\\b/i.test(message));\n"
+    "    const chunks = splitLongMessage(formatOutgoingMessage(message));\n"
+    "    const messageIds = [];\n"
+    "    for (let i = 0; i < chunks.length; i += 1) {\n"
+    "      const { content: payload, options } = buildTextSendPayload(chunks[i], {\n"
+    "        chatId,\n"
+    "        replyTo: i === 0 ? replyTo : undefined,\n"
+    "        mentions: i === 0 ? mentions : undefined,\n"
+    "        mentionAll: i === 0 ? isMentionAll : undefined,\n"
+    "        messageStore,\n"
+    "      });"
+)
+
 _OLD_NO_REPLY_ANCHOR = (
     "app.post('/send', async (req, res) => {\n"
     "  if (!sock || connectionState !== 'connected') {\n"
@@ -296,14 +336,28 @@ _OLD_NO_REPLY_ANCHOR = (
     "  }"
 )
 
-_NEW_NO_REPLY_ANCHOR = (
-    _OLD_NO_REPLY_ANCHOR
-    + "\n  if (/^\\[?no_reply\\]?$/i.test(String(message).trim())) {\n"
-    + "    return res.json({ success: true, messageId: 'suppressed', suppressed: true });\n"
-    + "  }"
+_OLD_NO_REPLY_ANCHOR_MENTION_ALL = (
+    "app.post('/send', async (req, res) => {\n"
+    "  if (!sock || connectionState !== 'connected') {\n"
+    "    return res.status(503).json({ error: 'Not connected to WhatsApp' });\n"
+    "  }\n"
+    "\n"
+    "  const { chatId, message, replyTo, mentions, mentionAll } = req.body;\n"
+    "  if (!chatId || !message) {\n"
+    "    return res.status(400).json({ error: 'chatId and message are required' });\n"
+    "  }"
 )
 
-_NEW_SEND_BLOCK = (
+_NO_REPLY_GUARD_JS = (
+    "\n  if (/^\\[?no_reply\\]?$/i.test(String(message).trim()) || /^[*_`~\"'\\s]*\\[?(?:no[_ ]?reply|silent)\\]?[*_`~\"'\\s.]*$/i.test(String(message).trim())) {\n"
+    "    return res.json({ success: true, messageId: 'suppressed', suppressed: true });\n"
+    "  }"
+)
+
+_NEW_NO_REPLY_ANCHOR = _OLD_NO_REPLY_ANCHOR + _NO_REPLY_GUARD_JS
+_NEW_NO_REPLY_ANCHOR_MENTION_ALL = _OLD_NO_REPLY_ANCHOR_MENTION_ALL + _NO_REPLY_GUARD_JS
+
+_ALIGN_MENTIONS_HELPERS = (
     "const groupParticipantsCache = new Map();\n"
     "\n"
     "function normalizeMentionJid(value) {\n"
@@ -372,6 +426,10 @@ _NEW_SEND_BLOCK = (
     "  return { text: outText, mentions: Array.from(resolvedSet) };\n"
     "}\n"
     "\n"
+)
+
+_NEW_SEND_BLOCK = (
+    _ALIGN_MENTIONS_HELPERS
     + _NEW_NO_REPLY_ANCHOR
     + "\n\n"
     "  try {\n"
@@ -383,6 +441,30 @@ _NEW_SEND_BLOCK = (
     "        chatId,\n"
     "        replyTo: i === 0 ? replyTo : undefined,\n"
     "        mentions: aligned.mentions.length > 0 ? aligned.mentions : undefined,\n"
+    "        messageStore,\n"
+    "      });\n"
+    "      if (aligned.mentions.length > 0) {\n"
+    "        // Baileys 7.0.0-rc13 drops `mentions` when extendedTextMessage lacks contextInfo.\n"
+    "        payload.mentions = aligned.mentions;\n"
+    "        payload.contextInfo = { ...(payload.contextInfo || {}), mentionedJid: aligned.mentions };\n"
+    "      }"
+)
+
+_NEW_SEND_BLOCK_MENTION_ALL = (
+    _ALIGN_MENTIONS_HELPERS
+    + _NEW_NO_REPLY_ANCHOR_MENTION_ALL
+    + "\n\n"
+    "  try {\n"
+    "    const isMentionAll = Boolean(mentionAll || /@all\\b|@semua\\b/i.test(message));\n"
+    "    const chunks = splitLongMessage(formatOutgoingMessage(message));\n"
+    "    const messageIds = [];\n"
+    "    for (let i = 0; i < chunks.length; i += 1) {\n"
+    "      const aligned = await alignGroupMentions(chatId, chunks[i], i === 0 ? mentions : []);\n"
+    "      const { content: payload, options } = buildTextSendPayload(aligned.text, {\n"
+    "        chatId,\n"
+    "        replyTo: i === 0 ? replyTo : undefined,\n"
+    "        mentions: aligned.mentions.length > 0 ? aligned.mentions : undefined,\n"
+    "        mentionAll: i === 0 ? isMentionAll : undefined,\n"
     "        messageStore,\n"
     "      });\n"
     "      if (aligned.mentions.length > 0) {\n"
@@ -408,15 +490,23 @@ def patch_bridge_source(text):
         updated = updated.replace(_OLD_SESSION_DIR_LINE, _NEW_SESSION_DIR_BLOCK, 1)
     if 'johnContactsListeners' not in updated and _OLD_UPSERT_BLOCK in updated:
         updated = updated.replace(_OLD_UPSERT_BLOCK, _NEW_UPSERT_BLOCK, 1)
+    elif _OLD_PUSHNAME_LOOP in updated:
+        updated = updated.replace(_OLD_PUSHNAME_LOOP, _NEW_PUSHNAME_LOOP, 1)
     if 'johnStatusAckResilience' not in updated and _STATUS_ACK_ANCHOR in updated:
         updated = updated.replace(_STATUS_ACK_ANCHOR, _STATUS_ACK_BLOCK, 1)
-    if 'alignGroupMentions' not in updated and _OLD_SEND_BLOCK in updated:
-        updated = updated.replace(_OLD_SEND_BLOCK, _NEW_SEND_BLOCK, 1)
+    if 'async function alignGroupMentions' not in updated:
+        if _OLD_SEND_BLOCK in updated:
+            updated = updated.replace(_OLD_SEND_BLOCK, _NEW_SEND_BLOCK, 1)
+        elif _OLD_SEND_BLOCK_MENTION_ALL in updated:
+            updated = updated.replace(_OLD_SEND_BLOCK_MENTION_ALL, _NEW_SEND_BLOCK_MENTION_ALL, 1)
     elif 'mentionedJid: aligned.mentions' not in updated and _OLD_6287236_PAYLOAD_BLOCK in updated:
         updated = updated.replace(_OLD_6287236_PAYLOAD_BLOCK, _NEW_PAYLOAD_BLOCK, 1)
-    if "messageId: 'suppressed'" not in updated and _OLD_NO_REPLY_ANCHOR in updated:
-        updated = updated.replace(_OLD_NO_REPLY_ANCHOR, _NEW_NO_REPLY_ANCHOR, 1)
-    if 'alignedMedia' not in updated and _OLD_SEND_MEDIA_LINE in updated:
+    if "messageId: 'suppressed'" not in updated:
+        if _OLD_NO_REPLY_ANCHOR in updated:
+            updated = updated.replace(_OLD_NO_REPLY_ANCHOR, _NEW_NO_REPLY_ANCHOR, 1)
+        elif _OLD_NO_REPLY_ANCHOR_MENTION_ALL in updated:
+            updated = updated.replace(_OLD_NO_REPLY_ANCHOR_MENTION_ALL, _NEW_NO_REPLY_ANCHOR_MENTION_ALL, 1)
+    if 'alignedMedia' not in updated and 'async function alignGroupMentions' in updated and _OLD_SEND_MEDIA_LINE in updated:
         updated = updated.replace(_OLD_SEND_MEDIA_LINE, _NEW_SEND_MEDIA_BLOCK, 1)
     return updated
 

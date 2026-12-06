@@ -575,3 +575,50 @@ test('installBaileysQueueResilience acks CB:status without double-binding and dr
   cleanup2();
   assert.equal(ws2.listenerCount('CB:status'), 1);
 });
+
+test('LID-aliased whitelisted DM canonicalizes stored chat_id to whitelist.chat_id for messages and media', async (t) => {
+  const { dir, defer } = makeTempDir(t);
+  const store = new PersonalWaStore(path.join(dir, 'personal_wa.db'));
+  defer(() => store.close());
+
+  const sessionDir = path.join(dir, 'session');
+  const tmpDir = path.join(dir, 'tmp');
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const phone = '6281234567890';
+  const lid = '123456789012345';
+  fs.writeFileSync(path.join(sessionDir, `lid-mapping-${phone}.json`), JSON.stringify(lid));
+  fs.writeFileSync(path.join(sessionDir, `lid-mapping-${lid}_reverse.json`), JSON.stringify(phone));
+
+  const canonicalChatId = `${phone}@s.whatsapp.net`;
+  store.addWhitelist(canonicalChatId, 'Dosen PA', 'dosen');
+
+  const listener = createPersonalWaListener({
+    store,
+    sessionDir,
+    tmpDir,
+    downloadMedia: async () => Buffer.from('fake-jpeg-bytes'),
+  });
+
+  const outcome = listener.processUpsert({
+    messages: [{
+      key: { remoteJid: `${lid}@lid`, id: 'lid-dm-1', fromMe: false },
+      pushName: 'Dosen PA',
+      messageTimestamp: 1796300300,
+      message: { imageMessage: { mimetype: 'image/jpeg', caption: 'jadwal bimbingan besok', fileLength: 15 } },
+    }],
+  });
+  await outcome.mediaPromise;
+  assert.equal(outcome.storedCount, 1);
+
+  const joined = store.db.prepare(
+    'SELECT m.chat_id, m.message_id FROM messages m JOIN whitelist w ON w.chat_id = m.chat_id WHERE w.enabled = 1'
+  ).all();
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].chat_id, canonicalChatId);
+
+  const queued = store.db.prepare(
+    'SELECT q.chat_id FROM media_queue q JOIN whitelist w ON w.chat_id = q.chat_id WHERE w.enabled = 1'
+  ).all();
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].chat_id, canonicalChatId);
+});

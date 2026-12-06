@@ -115,6 +115,29 @@ def _card_boundary_truncate(text, max_chars=_WA_MAX_CHARS):
     return truncated, omitted
 
 
+def _resolve_whitelisted_phone(store, caller):
+    """Return canonical whitelisted contact phone digits for *caller* across chat_id + aliases."""
+    candidates = []
+    for raw in (*(caller.aliases or ()), caller.chat_id):
+        if not raw:
+            continue
+        norm = str(raw).strip()
+        digits = re.sub(r'\D', '', norm.split('@', 1)[0])
+        if not digits:
+            continue
+        priority = 0 if norm.endswith(('@s.whatsapp.net', '@c.us')) else (1 if '@' not in norm else 2)
+        candidates.append((priority, digits))
+    candidates.sort(key=lambda item: item[0])
+    seen = set()
+    for _, digits in candidates:
+        if digits in seen:
+            continue
+        seen.add(digits)
+        if store.is_whitelisted_phone(digits):
+            return '62' + digits[1:] if digits.startswith('0') else digits
+    return ''
+
+
 def execute_briefing(name, args, *, caller, read_config, dispatch_native=None):
     """Entry point called from tools.execute dispatch.
 
@@ -129,8 +152,7 @@ def execute_briefing(name, args, *, caller, read_config, dispatch_native=None):
         if not caller.owner:
             if caller.chat_id.endswith('@g.us'):
                 raise PermissionError('Fitur ini hanya tersedia di DM.')
-            sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
-            if not store.is_whitelisted_phone(sender_digits):
+            if not _resolve_whitelisted_phone(store, caller):
                 raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
         return _dispatch(store, caller, name, action, args, read_config, dispatch_native)
     finally:
@@ -160,7 +182,7 @@ def _dispatch(store, caller, name, action, args, read_config, dispatch_native):
 def _action_status(store, caller, dispatch_native):
     """Return configured state, active/paused job state, and per-part receipt."""
     if not caller.owner:
-        sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+        sender_digits = _resolve_whitelisted_phone(store, caller) or re.sub(r'\D', '', caller.chat_id.split('@')[0])
         owner_time = store.get_setting(_KEY_BRIEFING_TIME, _DEFAULT_TIME)
         time_str = store.get_setting(f'john_briefing_time:{sender_digits}', owner_time)
         today = datetime.now(WIB).strftime('%Y-%m-%d')
@@ -168,14 +190,20 @@ def _action_status(store, caller, dispatch_native):
         claim = json.loads(store.get_setting(claim_key, '{}'))
         is_paused = store.get_setting(f'john_briefing_paused:{sender_digits}') == '1'
         sent = bool(claim.get('todo_sent') and claim.get('event_sent'))
+        uncertain = any(
+            claim.get(f'{part}_claiming') and not claim.get(f'{part}_sent')
+            for part in ('todo', 'event')
+        )
         return {
             'configured': True,
             'chat_id': caller.chat_id,
             'time_wib': time_str,
             'job_state': 'paused' if is_paused else 'active',
-            'today_delivery_status': 'sent' if sent else 'not_attempted',
+            'today_delivery_status': 'blocked' if uncertain else ('sent' if sent else 'not_attempted'),
             'today_todo_sent': bool(claim.get('todo_sent')),
             'today_event_sent': bool(claim.get('event_sent')),
+            'today_todo_claiming': bool(claim.get('todo_claiming') and not claim.get('todo_sent')),
+            'today_event_claiming': bool(claim.get('event_claiming') and not claim.get('event_sent')),
         }
 
     chat_id = store.get_setting(_KEY_BRIEFING_CHAT, '')
@@ -231,7 +259,7 @@ def status_display(status):
                 'Gagal; belum ada konfirmasi pengiriman.' if status.get('today_delivery_status') == 'failed' else
                 'Belum ada percobaan pengiriman terkonfirmasi hari ini.')
     parts = ['Status briefing hari ini:',
-             f"• Jadwal: {state} • {status.get('time_wib', '—')} WIB.",
+             f"• Jadwal: {state} • {status.get('time_wib', '-')} WIB.",
              '• Pengiriman: ' + delivery,
              '• To-do: ' + ('ada konfirmasi transport' if status.get('today_todo_sent') else 'belum ada konfirmasi'),
              '• Acara: ' + ('ada konfirmasi transport' if status.get('today_event_sent') else 'belum ada konfirmasi')]
@@ -274,7 +302,7 @@ def _action_configure(store, caller, time_str, read_config, dispatch_native):
         }
     else:
         # Non-owner whitelisted DM user
-        sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+        sender_digits = _resolve_whitelisted_phone(store, caller) or re.sub(r'\D', '', caller.chat_id.split('@')[0])
         store.set_setting(f'john_briefing_time:{sender_digits}', f'{hour:02d}:{minute:02d}')
         store.set_setting(f'john_briefing_chat:{sender_digits}', caller.chat_id)
         store.set_setting(f'john_briefing_paused:{sender_digits}', '0')
@@ -284,8 +312,9 @@ def _action_configure(store, caller, time_str, read_config, dispatch_native):
         old_job_id = store.get_setting(f'john_briefing_job_id:{sender_digits}', '')
 
         schedule = _cron_schedule(hour, minute)
+        custom_time = f'{hour:02d}:{minute:02d}' != owner_time
         job_id = None
-        if f'{hour:02d}:{minute:02d}' != owner_time:
+        if custom_time:
             script_name = _install_contact_digest_script(home, database, sender_digits)
             job_id = _upsert_briefing_job(schedule, old_job_id, script_name, dispatch_native,
                                           failure_deliver='whatsapp:' + caller.chat_id,
@@ -308,7 +337,7 @@ def _action_configure(store, caller, time_str, read_config, dispatch_native):
             'timezone': 'Asia/Jakarta',
             'job_id': job_id or old_job_id or None,
             'saved': True,
-            'active': True,
+            'active': bool(job_id) if custom_time else True,
         }
 
 
@@ -380,7 +409,7 @@ def _action_pause(store, caller_or_dispatch, dispatch_native=None):
         caller = caller_or_dispatch
 
     if caller and not caller.owner:
-        sender_digits = re.sub(r'\D', '', caller.chat_id.split('@')[0])
+        sender_digits = _resolve_whitelisted_phone(store, caller) or re.sub(r'\D', '', caller.chat_id.split('@')[0])
         store.set_setting(f'john_briefing_paused:{sender_digits}', '1')
         job_id = store.get_setting(f'john_briefing_job_id:{sender_digits}', '')
         if job_id and dispatch_native:
@@ -501,10 +530,13 @@ def _action_reconcile(store, caller, home, dispatch_native):
     def _fresh_jobs():
         try:
             raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
-            jobs = (json.loads(raw) if isinstance(raw, str) else raw).get('jobs', [])
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(parsed, dict) or parsed.get('success') is False:
+                return None
+            jobs = parsed.get('jobs', [])
             return [{**j, 'id': j.get('id') or j.get('job_id')} for j in jobs]
         except Exception:
-            return []
+            return None
 
     def _resume_exact_names(names_with_fire_ms):
         """Resume exact job names whose fire time is in the future.
@@ -514,6 +546,8 @@ def _action_reconcile(store, caller, home, dispatch_native):
         Fetches fresh list; skips exhausted; checks success per job.
         """
         current_jobs = _fresh_jobs()
+        if not current_jobs:
+            return
         job_map = {j.get('name'): j for j in current_jobs if j.get('name')}
         for name, fire_ms in names_with_fire_ms:
             if fire_ms is not None and fire_ms <= now:
@@ -597,22 +631,25 @@ def _action_reconcile(store, caller, home, dispatch_native):
 
                 # Verify actual enabled state from fresh list
                 current = _fresh_jobs()
-                current_map = {j.get('name'): j for j in current if j.get('name')}
-                # An eligible stage must have a future fire time and be enabled
-                all_eligible_enabled = True
-                has_any_eligible = False
-                for name, fire_ms in names_to_check:
-                    if fire_ms <= now:
-                        continue  # already past; this stage won't fire
-                    has_any_eligible = True
-                    job = current_map.get(name)
-                    if job is None:
-                        # job may not exist if reminded flags already set; acceptable
-                        continue
-                    if not job.get('enabled', True) or job.get('state') == 'exhausted':
-                        all_eligible_enabled = False
+                if current is None:
+                    actually_active = False
+                else:
+                    current_map = {j.get('name'): j for j in current if j.get('name')}
+                    # An eligible stage must have a future fire time and be enabled
+                    all_eligible_enabled = True
+                    has_any_eligible = False
+                    for name, fire_ms in names_to_check:
+                        if fire_ms <= now:
+                            continue  # already past; this stage won't fire
+                        has_any_eligible = True
+                        job = current_map.get(name)
+                        if job is None:
+                            # job may not exist if reminded flags already set; acceptable
+                            continue
+                        if not job.get('enabled', True) or job.get('state') == 'exhausted':
+                            all_eligible_enabled = False
 
-                actually_active = ok and (not has_any_eligible or all_eligible_enabled)
+                    actually_active = ok and (not has_any_eligible or all_eligible_enabled)
 
                 if not actually_active:
                     any_failure = True  # monotone: stays False
@@ -673,22 +710,25 @@ def _action_reconcile(store, caller, home, dispatch_native):
 
                 # Verify actual enabled state for each eligible future stage
                 current = _fresh_jobs()
-                current_map = {j.get('name'): j for j in current if j.get('name')}
-                all_eligible_enabled = True
-                has_any_eligible = False
-                for name, fire_ms in names_to_check:
-                    # Determine actual fire time for eligibility
-                    actual_fire = fire_ms  # None for recurring
-                    if actual_fire is not None and actual_fire <= now:
-                        continue  # past; not eligible
-                    has_any_eligible = True
-                    job = current_map.get(name)
-                    if job is None:
-                        continue  # not created yet; sync may have skipped (past)
-                    if not job.get('enabled', True) or job.get('state') == 'exhausted':
-                        all_eligible_enabled = False
+                if current is None:
+                    actually_active = False
+                else:
+                    current_map = {j.get('name'): j for j in current if j.get('name')}
+                    all_eligible_enabled = True
+                    has_any_eligible = False
+                    for name, fire_ms in names_to_check:
+                        # Determine actual fire time for eligibility
+                        actual_fire = fire_ms  # None for recurring
+                        if actual_fire is not None and actual_fire <= now:
+                            continue  # past; not eligible
+                        has_any_eligible = True
+                        job = current_map.get(name)
+                        if job is None:
+                            continue  # not created yet; sync may have skipped (past)
+                        if not job.get('enabled', True) or job.get('state') == 'exhausted':
+                            all_eligible_enabled = False
 
-                actually_active = ok and (not has_any_eligible or all_eligible_enabled)
+                    actually_active = ok and (not has_any_eligible or all_eligible_enabled)
 
                 if not actually_active:
                     any_failure = True  # monotone
@@ -737,15 +777,19 @@ def render_digest(store, caller, *, current=None):
         and (r.get('recurrence') or (r.get('event_at') or 0) >= now_ts)
     ]
     event_text = section(future_events, 'events', now)
+    footer = ''
     if caller.owner:
         try:
             from .personal_wa_triage import render_briefing_personal_wa_footer
-            footer = render_briefing_personal_wa_footer(store, now_ts=now_ts)
-            if footer:
-                event_text = event_text + footer
+            footer = render_briefing_personal_wa_footer(store, now_ts=now_ts) or ''
         except Exception:
-            pass
-    event_bubble, _ = _card_boundary_truncate(event_text)
+            footer = ''
+    if footer:
+        max_body = max(200, _WA_MAX_CHARS - len(footer))
+        event_bubble, _ = _card_boundary_truncate(event_text, max_chars=max_body)
+        event_bubble = event_bubble + footer
+    else:
+        event_bubble, _ = _card_boundary_truncate(event_text)
 
     return todo_bubble, event_bubble
 
@@ -902,18 +946,39 @@ def _deliver_contact(store, phone, today):
         return {'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN', 'part': 'event'}
 
     from john.identity import Caller
+    from john.mentions import lid_for_phone
 
-    # Build caller
+    # Resolve LID from Baileys session files first, then legacy lid_mappings table.
+    session_dir = ''
     try:
-        lid_row = store.db.execute("SELECT lid FROM lid_mappings WHERE phone=?", (phone,)).fetchone()
-        lid = str(lid_row[0]) if lid_row and lid_row[0] else None
+        from agent.secret_scope import get_secret
+        session_dir = (get_secret('JOHN_WHATSAPP_SESSION', '') or '').strip()
     except Exception:
-        lid = None
+        session_dir = ''
+    if not session_dir:
+        try:
+            from hermes_constants import get_default_hermes_root
+            cand = get_default_hermes_root().resolve() / 'platforms/whatsapp/session'
+            if cand.is_dir():
+                session_dir = str(cand)
+        except Exception:
+            pass
+    db_path = ''
+    try:
+        db_row = store.db.execute('PRAGMA database_list').fetchone()
+        db_path = str(db_row[2] or '') if db_row else ''
+    except Exception:
+        db_path = ''
 
-    dest_chat_id = f'{lid}@lid' if lid else f'{phone}@s.whatsapp.net'
+    lid = lid_for_phone(phone, session_dir=session_dir, database=db_path) or None
+
+    saved_chat = (store.get_setting(f'john_briefing_chat:{phone}', '') or '').strip()
+    dest_chat_id = saved_chat or (f'{lid}@lid' if lid else f'{phone}@s.whatsapp.net')
     aliases = [phone, f'{phone}@s.whatsapp.net', f'{phone}@c.us']
     if lid:
         aliases.append(f'{lid}@lid')
+    if saved_chat:
+        aliases.append(saved_chat)
     contact_caller = Caller(dest_chat_id, tuple(sorted(set(aliases))), False)
 
     # Active items query
@@ -941,11 +1006,30 @@ def _deliver_contact(store, phone, today):
     def _do_send(msg):
         try:
             from tools.send_message_tool import send_message_tool
-            res_str = send_message_tool({
-                'action': 'send',
-                'target': 'whatsapp:' + dest_chat_id,
-                'message': msg,
-            })
+            token = None
+            reset_fn = None
+            try:
+                from hermes_constants import (
+                    get_default_hermes_root,
+                    get_hermes_home,
+                    reset_hermes_home_override,
+                    set_hermes_home_override,
+                )
+                primary = get_default_hermes_root().resolve()
+                if get_hermes_home().resolve() == primary / 'profiles/owner':
+                    token = set_hermes_home_override(primary)
+                    reset_fn = reset_hermes_home_override
+            except Exception:
+                token = None
+            try:
+                res_str = send_message_tool({
+                    'action': 'send',
+                    'target': 'whatsapp:' + dest_chat_id,
+                    'message': msg,
+                })
+            finally:
+                if token is not None and reset_fn is not None:
+                    reset_fn(token)
             res = json.loads(res_str) if isinstance(res_str, str) else res_str
             if res.get('skipped'):
                 return False
