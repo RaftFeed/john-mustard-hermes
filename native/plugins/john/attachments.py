@@ -3,6 +3,7 @@
 from functools import wraps
 import glob
 import json
+import logging
 import math
 from pathlib import Path
 import shutil
@@ -13,18 +14,23 @@ import time
 
 from .identity import resolve_caller
 
+logger = logging.getLogger(__name__)
+
 _videos = {}
 _lock = threading.Lock()
 _ttl = 600
 
 VIDEO_EXTENSIONS = frozenset({'.mp4', '.webm', '.mov', '.avi', '.wmv', '.3gp', '.mkv', '.gif'})
+MAX_VIDEO_BYTES = 64 * 1024 * 1024
+# 9Router's default JSON body limit is 10 MiB; ~6 MiB raw encodes to ~8 MiB base64 JSON.
+MAX_NATIVE_INLINE_BYTES = 6 * 1024 * 1024
 _TRANSIENT_VISION_PATTERNS = ('502', 'bad_gateway', 'no active connections', 'connection', 'not found')
 
 
 def permitted(path, roots):
     path = Path(path).resolve(strict=True)
     if (not path.is_file() or path.suffix.lower() not in VIDEO_EXTENSIONS or
-            path.stat().st_size > 10 * 1024 * 1024 or
+            path.stat().st_size > MAX_VIDEO_BYTES or
             not any(path.is_relative_to(Path(root).resolve()) for root in roots if root)):
         raise PermissionError('Video berada di luar cache lampiran atau melampaui batas.')
     return path
@@ -244,17 +250,43 @@ def _extract_video_transcript(video_path, temp_dir):
     return ''
 
 
+def _transcode_compact_mp4(video_path, output_path, *, max_bytes=MAX_NATIVE_INLINE_BYTES):
+    """Downscale an oversized video to a compact MP4+audio stream under *max_bytes*."""
+    ffmpeg = _find_binary('ffmpeg')
+    if not ffmpeg:
+        return None
+    out = Path(output_path)
+    try:
+        res = subprocess.run(
+            [
+                ffmpeg, '-nostdin', '-y', '-i', str(video_path),
+                '-vf', "scale='min(640,iw):-2'",
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-r', '12',
+                '-c:a', 'aac', '-ac', '1', '-b:a', '64k',
+                '-movflags', '+faststart',
+                str(out),
+            ],
+            capture_output=True, timeout=45, check=False,
+        )
+        if res.returncode == 0 and out.is_file() and 0 < out.stat().st_size <= max_bytes:
+            return out
+    except Exception:
+        return None
+    return None
+
+
 async def analyze_video(path, question):
     from tools import vision_tools as vision
 
+    video_path = Path(path)
     model = vision._configured_aux_model(('video', 'vision'), ('AUXILIARY_VIDEO_MODEL', 'AUXILIARY_VISION_MODEL'))
     route = vision._cfg_auxiliary('video', default={}) or vision._cfg_auxiliary('vision', default={}) or {}
     base = str(route.get('base_url') or '').rstrip('/')
-    mime = vision._detect_video_mime_type(Path(path))
+    mime = vision._detect_video_mime_type(video_path)
 
     if route.get('provider') != 'custom':
         try:
-            direct = await vision._handle_video_analyze({'video_url': str(path), 'question': question})
+            direct = await vision._handle_video_analyze({'video_url': str(video_path), 'question': question})
             parsed = json.loads(direct) if isinstance(direct, str) else direct
             if isinstance(parsed, dict) and parsed.get('success'):
                 return direct
@@ -263,34 +295,51 @@ async def analyze_video(path, question):
 
     if (route.get('provider') == 'custom' and (model or '').startswith('ag/') and mime
             and base in {'http://localhost:20128/v1', 'http://127.0.0.1:20128/v1', 'https://ai.raftfeed.dev/v1'}):
-        async def stage(prompt, _debug, _temporary_paths):
-            from agent.file_safety import raise_if_read_blocked
-
-            raise_if_read_blocked(str(path))
-            data_url = vision._video_to_base64_data_url(path, mime)
-            # 9Router carries this data URL into Gemini inlineData with its video MIME.
-            messages = vision._media_messages(prompt, 'image_url', data_url)
-            options = vision._aux_call_kwargs(messages, model, 180.0, min_timeout=180.0)
-            analysis = await vision._call_vision_llm(options, 'Empty video response, retrying once')
-            if not analysis:
-                raise ValueError('Model video tidak mengembalikan hasil analisis.')
-            return analysis, None
-
         prompt = ('Jelaskan isi video yang benar-benar terlihat dan terdengar, termasuk gerak, audio/backsound/musik, '
                   'suara/vokal, dan teks bila relevan. Jawab pertanyaan pengguna berdasarkan video.\n\n' + question)
-        try:
-            native_result = await vision._run_analysis('video', str(path), prompt, model, stage)
-            parsed = json.loads(native_result) if isinstance(native_result, str) else native_result
-            if isinstance(parsed, dict) and parsed.get('success'):
-                return native_result
-        except Exception:
-            pass
+        with tempfile.TemporaryDirectory(prefix='john-video-inline-') as inline_tmp:
+            inline_path = video_path
+            inline_mime = mime
+            can_send_native = True
+            try:
+                raw_size = video_path.stat().st_size
+            except OSError:
+                raw_size = 0
+            if raw_size > MAX_NATIVE_INLINE_BYTES:
+                compact = _transcode_compact_mp4(video_path, Path(inline_tmp) / 'compact.mp4')
+                if compact is not None:
+                    inline_path = compact
+                    inline_mime = 'video/mp4'
+                else:
+                    can_send_native = False
+
+            if can_send_native:
+                async def stage(stage_prompt, _debug, _temporary_paths):
+                    from agent.file_safety import raise_if_read_blocked
+
+                    raise_if_read_blocked(str(video_path))
+                    data_url = vision._video_to_base64_data_url(inline_path, inline_mime)
+                    # 9Router carries this data URL into Gemini inlineData with its video MIME.
+                    messages = vision._media_messages(stage_prompt, 'image_url', data_url)
+                    options = vision._aux_call_kwargs(messages, model, 180.0, min_timeout=180.0)
+                    analysis = await vision._call_vision_llm(options, 'Empty video response, retrying once')
+                    if not analysis:
+                        raise ValueError('Model video tidak mengembalikan hasil analisis.')
+                    return analysis, None
+
+                try:
+                    native_result = await vision._run_analysis('video', str(video_path), prompt, model, stage)
+                    parsed = json.loads(native_result) if isinstance(native_result, str) else native_result
+                    if isinstance(parsed, dict) and parsed.get('success'):
+                        return native_result
+                except Exception:
+                    pass
 
     vision_model = vision._configured_aux_model(('vision', 'video'), ('AUXILIARY_VISION_MODEL', 'AUXILIARY_VIDEO_MODEL'))
     with tempfile.TemporaryDirectory(prefix='john-video-sb-') as tmp_dir:
         storyboard_path = Path(tmp_dir) / 'storyboard.jpg'
-        _build_storyboard_jpeg(path, storyboard_path)
-        transcript = _extract_video_transcript(path, tmp_dir)
+        _build_storyboard_jpeg(video_path, storyboard_path)
+        transcript = _extract_video_transcript(video_path, tmp_dir)
         parts = [
             'Gambar berikut adalah storyboard kronologis (kiri ke kanan, atas ke bawah) '
             'berisi cuplikan frame dari video/GIF milik pengguna beserta stempel waktu MM:SS.',
@@ -366,7 +415,8 @@ def register(ctx):
                 raise ValueError('Pertanyaan video tidak valid.')
             path = current_video(get_session_env, get_secret)
             return await analyze_video(path, question)
-        except Exception:
+        except Exception as exc:
+            logger.warning('john_attached_video failed (%s)', type(exc).__name__)
             return json.dumps({'success': False, 'error': 'Video turn ini belum berhasil dianalisis; jangan mengarang isinya.'})
     ctx.register_tool(name='john_attached_video', toolset='john', handler=analyze, is_async=True,
         description='Analyze only the video attached to this authenticated WhatsApp turn. No file/URL argument.',

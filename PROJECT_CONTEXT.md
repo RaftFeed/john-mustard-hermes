@@ -1,5 +1,16 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Analisis Video WA >10 MB (`attachments.py`) — 2026-12-07 WIB
+
+- **Akar masalah video 0:30 gagal dibuka di grup HS2R (`00:13 WIB`):**
+  1. `attachments.py` (`permitted()`) membatasi ukuran video keras pada `10 MB`, sehingga video WhatsApp 30 detik 1080p (`vid_4e5f384809a0.mp4`, `11.05 MB` / `10.54 MiB`) ditolak dengan `PermissionError` saat `record_video()` dan `john_attached_video` mengembalikan gagal.
+  2. Batas JSON body default 9Router (`DefaultMaxBodySize`) adalah `10 MiB`, sehingga video mentah >~7.2 MiB (base64 >10 MiB) juga memicu `HTTP 413 payload_too_large` pada jalur native `ag/gemini-4-hydrogen-medium`.
+  3. `analyze_video()` melewatkan `path` mentah ke `vision._video_to_base64_data_url()` yang mewajibkan `Path` (error `'str' object has no attribute 'read_bytes'` bila dipanggil dengan `str`).
+- **Perbaikan (`native/plugins/john/attachments.py`, `native/tests/test_scoped_video.py`):**
+  - Menaikkan `MAX_VIDEO_BYTES` menjadi `64 MiB` agar video WhatsApp normal lolos `permitted()`.
+  - Menambah `_transcode_compact_mp4()` (`ffmpeg` `480p`/`12fps`/AAC `64k` mono) saat video `> MAX_NATIVE_INLINE_BYTES` (`6 MiB`) sebelum dikirim ke jalur native `ag/` agar muat di bawah batas 10 MiB 9Router (uji live VPS: `11.05 MB` -> `1.47 MB` dalam ~6 detik, analisis native Gemini sukses utuh), dan otomatis jatuh ke storyboard + transkrip Whisper bila transcode tidak tersedia atau masih >6 MiB.
+  - Menormalkan `video_path = Path(path)` di `analyze_video()` serta mencatat nama kelas exception di `john_attached_video`.
+
 ## Audit Pasca-Deploy VPS, Perbaikan Gate `HERMES_SOURCE`, `_primary_phone`, Recurring `event_prep` & Status `confirmed` — 2026-12-06 WIB
 
 - **Temuan audit live VPS & gate deploy (`86b20a8` lulus `536/536` aktif; `a550dea` tertahan 1/538 fail):**

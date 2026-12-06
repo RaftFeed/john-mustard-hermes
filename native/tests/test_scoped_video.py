@@ -146,3 +146,119 @@ class ScopedVideoTests(unittest.TestCase):
         vision_mod._handle_video_analyze.assert_awaited_once_with(
             {'video_url': str(self.video), 'question': 'Ada apa di video?'}
         )
+
+    def test_video_size_limit_allows_whatsapp_clips_above_10mb_and_rejects_above_64mb(self):
+        from john.attachments import MAX_VIDEO_BYTES, permitted
+
+        target_name = self.video.name
+        orig_stat = Path.stat
+
+        def fake_stat(self_path, *args, **kwargs):
+            st = orig_stat(self_path, *args, **kwargs)
+            if self_path.name == target_name:
+                return SimpleNamespace(st_mode=st.st_mode, st_size=size_box[0])
+            return st
+
+        size_box = [11 * 1024 * 1024]  # 11 MiB (normal 30s 1080p WA clip)
+        with patch.object(Path, 'stat', fake_stat):
+            self.assertEqual(permitted(self.video, [str(self.root)]), self.video.resolve())
+            self.assertTrue(record_video(self.event, read_config=self.config.get, clock=lambda: 50))
+            size_box[0] = MAX_VIDEO_BYTES + 1
+            with self.assertRaises(PermissionError):
+                permitted(self.video, [str(self.root)])
+
+    def test_oversized_native_video_transcodes_compact_mp4_and_handles_str_path(self):
+        from john.attachments import MAX_NATIVE_INLINE_BYTES
+
+        compact_bytes = b'compact-mp4-data'
+
+        def fake_transcode(_src, dst, **_kw):
+            out = Path(dst)
+            out.write_bytes(compact_bytes)
+            return out
+
+        seen = {}
+
+        async def fake_run_analysis(kind, media_ref, prompt, model, stage):
+            analysis, _ = await stage(prompt, {}, [])
+            return json.dumps({'success': True, 'analysis': analysis})
+
+        async def fake_call_llm(options, _msg):
+            seen['options'] = options
+            return 'Video Red Strings teranalisis utuh.'
+
+        def fake_data_url(p, mime):
+            self.assertIsInstance(p, Path)
+            return f'data:{mime};base64,' + base64.b64encode(p.read_bytes()).decode('ascii')
+
+        vision_mod = SimpleNamespace(
+            _configured_aux_model=lambda *_a, **_k: 'ag/gemini-4-hydrogen-medium',
+            _cfg_auxiliary=lambda *_a, **_k: {'provider': 'custom', 'base_url': 'http://localhost:20128/v1'},
+            _detect_video_mime_type=lambda _p: 'video/mp4',
+            _video_to_base64_data_url=fake_data_url,
+            _media_messages=lambda prompt, part_type, url: [{'role': 'user', 'content': [{'type': 'text', 'text': prompt}, {'type': part_type, 'image_url': {'url': url}}]}],
+            _aux_call_kwargs=lambda messages, model, timeout, min_timeout=None: {'messages': messages, 'model': model, 'timeout': timeout},
+            _call_vision_llm=fake_call_llm,
+            _run_analysis=fake_run_analysis,
+        )
+        safety_mod = SimpleNamespace(raise_if_read_blocked=lambda _p: None)
+        target_name = self.video.name
+        orig_stat = Path.stat
+
+        def fake_stat(self_path, *args, **kwargs):
+            st = orig_stat(self_path, *args, **kwargs)
+            if self_path.name == target_name:
+                return SimpleNamespace(st_mode=st.st_mode, st_size=MAX_NATIVE_INLINE_BYTES + 5 * 1024 * 1024)
+            return st
+
+        with patch.dict(sys.modules, {
+            'tools': SimpleNamespace(vision_tools=vision_mod),
+            'tools.vision_tools': vision_mod,
+            'agent': SimpleNamespace(file_safety=safety_mod),
+            'agent.file_safety': safety_mod,
+        }), patch.object(Path, 'stat', fake_stat), \
+                patch('john.attachments._transcode_compact_mp4', side_effect=fake_transcode) as mock_tc:
+            # Pass str path (not Path) to verify Path normalization avoids str.read_bytes bug.
+            res = asyncio.run(analyze_video(str(self.video), 'Apa isi videonya?'))
+
+        self.assertEqual(json.loads(res), {'success': True, 'analysis': 'Video Red Strings teranalisis utuh.'})
+        mock_tc.assert_called_once()
+        part = seen['options']['messages'][0]['content'][1]
+        self.assertEqual(
+            part['image_url']['url'],
+            'data:video/mp4;base64,' + base64.b64encode(compact_bytes).decode('ascii'),
+        )
+
+    def test_oversized_native_video_falls_back_to_storyboard_when_transcode_unavailable(self):
+        from john.attachments import MAX_NATIVE_INLINE_BYTES
+
+        async def fake_vision(image_url, prompt, model=None, **_kw):
+            return json.dumps({'success': True, 'analysis': 'Fallback storyboard sukses.'})
+
+        vision_mod = SimpleNamespace(
+            _configured_aux_model=lambda *_a, **_k: 'ag/gemini-4-hydrogen-medium',
+            _cfg_auxiliary=lambda *_a, **_k: {'provider': 'custom', 'base_url': 'http://localhost:20128/v1'},
+            _detect_video_mime_type=lambda _p: 'video/mp4',
+            _run_analysis=AsyncMock(side_effect=AssertionError('Must not send >6MB raw video to native endpoint')),
+            vision_analyze_tool=fake_vision,
+        )
+        target_name = self.video.name
+        orig_stat = Path.stat
+
+        def fake_stat(self_path, *args, **kwargs):
+            st = orig_stat(self_path, *args, **kwargs)
+            if self_path.name == target_name:
+                return SimpleNamespace(st_mode=st.st_mode, st_size=MAX_NATIVE_INLINE_BYTES + 1024)
+            return st
+
+        with patch.dict(sys.modules, {
+            'tools': SimpleNamespace(vision_tools=vision_mod),
+            'tools.vision_tools': vision_mod,
+        }), patch.object(Path, 'stat', fake_stat), \
+                patch('john.attachments._transcode_compact_mp4', return_value=None), \
+                patch('john.attachments._build_storyboard_jpeg', side_effect=lambda _s, dst: Path(dst).write_bytes(b'jpg')), \
+                patch('john.attachments._extract_video_transcript', return_value='halo semua'):
+            res = asyncio.run(analyze_video(self.video, 'Isi video?'))
+
+        self.assertEqual(json.loads(res), {'success': True, 'analysis': 'Fallback storyboard sukses.'})
+        vision_mod._run_analysis.assert_not_awaited()
