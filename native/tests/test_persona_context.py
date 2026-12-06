@@ -279,14 +279,16 @@ class PersonaContextTests(unittest.TestCase):
             conn.commit()
         cfg = {
             **self.config,
-            'JOHN_OWNER_IDS': '6285236467838,228140156772422@lid',
+            'JOHN_OWNER_IDS': '228140156772422,228140156772422@lid,6285236467838,6285236467838@c.us,6285236467838@s.whatsapp.net',
         }
-        ev = self.event('228140156772422@lid', group=False)
-        text = speaker_prompt(ev, read_config=cfg.get)
-        data = json.loads(text[text.index('{'):])
-        self.assertEqual(data['speaker_name'], 'Rafid')
-        self.assertEqual(data['relationship'], 'Owner')
-        self.assertEqual(verified_sender_name(ev, read_config=cfg.get), 'Rafid')
+        for is_group in (False, True):
+            ev = self.event('228140156772422@lid', group=is_group)
+            text = speaker_prompt(ev, read_config=cfg.get)
+            data = json.loads(text[text.index('{'):])
+            self.assertEqual(data['speaker_name'], 'Rafid')
+            self.assertEqual(data['relationship'], 'Owner')
+            self.assertEqual(data['address'], 'Lord Rafid')
+            self.assertEqual(verified_sender_name(ev, read_config=cfg.get), 'Rafid')
 
     def test_owner_learned_world_and_people_do_not_leak_to_non_owner_dm_or_group(self):
         kroot = self.root / 'knowledge'

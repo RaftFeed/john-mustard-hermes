@@ -1540,6 +1540,65 @@ class PersonalWaPluginTests(unittest.TestCase):
         self.assertIn('└── _#Academic Info Ilkomerz 61_', ql_todo['reply'])
         self.assertIn('└── _#Academic Info Ilkomerz 61_', ql_event['reply'])
 
+    def test_confirmed_action_uses_confirmed_status_keeps_source_branch_and_is_undoable(self):
+        from datetime import datetime
+        from john.identity import Caller
+        from john.personal_wa_triage import (
+            apply_candidates,
+            confirm_pending,
+            list_audit,
+            render_briefing_personal_wa_footer,
+            scan_personal_wa_audit,
+            undo_action,
+        )
+        from john.quick_lists import WIB, list_display
+        from john.store import Store
+
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+        now_ts = int(datetime(2026, 12, 5, 12, 0, tzinfo=WIB).timestamp() * 1000)
+        bot = Store(self.bot_db)
+        try:
+            out = apply_candidates(
+                bot,
+                caller,
+                [{
+                    'action': 'create_todo',
+                    'confidence': 0.70,
+                    'source_message_id': 'm-conf-1',
+                    'title': 'Cek Jadwal Praktikum',
+                    'deadline': '2026-12-09T10:00:00+07:00',
+                }],
+                chat_meta={'chat_id': '1203630111222@g.us', 'chat_name': 'Academic Info Ilkomerz 61'},
+                messages_by_id={'m-conf-1': {'message_id': 'm-conf-1', 'body': 'cek jadwal praktikum', 'from_me': 0}},
+                now_ts=now_ts,
+            )
+            self.assertEqual(len(out['pending']), 1)
+            pending_id = out['pending'][0]['id']
+
+            confirmed = confirm_pending(bot, caller, pending_id)
+            self.assertEqual(confirmed['status'], 'confirmed')
+
+            audit_all = list_audit(bot, limit=10)
+            self.assertEqual(len(audit_all), 1)
+            self.assertEqual(audit_all[0]['status'], 'confirmed')
+
+            # Manual confirm must not trigger auto-write heartbeat alert or "- Auto:" briefing footer
+            self.assertEqual(scan_personal_wa_audit(bot, now_ts=now_ts + 60_000), [])
+            self.assertEqual(render_briefing_personal_wa_footer(bot, now_ts=now_ts + 60_000), '')
+
+            # Confirmed todo still renders bottom _#<group>_ source branch
+            todos = bot.tasks(caller, include_done=False)
+            rendered = list_display(todos, 'john_tasks', current=now_ts, store=bot)
+            self.assertIn('└── _#Academic Info Ilkomerz 61_', rendered)
+
+            # Confirmed action remains undoable
+            undone = undo_action(bot, caller, confirmed['action_id'])
+            self.assertTrue(undone['undone'])
+            self.assertEqual(bot.tasks(caller, include_done=False), [])
+            self.assertEqual(list_audit(bot, limit=10)[0]['status'], 'undone')
+        finally:
+            bot.close()
+
 
 if __name__ == '__main__':
     unittest.main()

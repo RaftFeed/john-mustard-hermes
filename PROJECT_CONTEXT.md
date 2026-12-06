@@ -1,5 +1,14 @@
 # John Mustard Hermes — konteks proyek
 
+## Audit Pasca-Deploy VPS, Perbaikan Gate `HERMES_SOURCE`, `_primary_phone`, Recurring `event_prep` & Status `confirmed` — 2026-12-06 WIB
+
+- **Temuan audit live VPS & gate deploy (`86b20a8` lulus `536/536` aktif; `a550dea` tertahan 1/538 fail):**
+  1. `test_inbound_logbook.py:118` (suite `HERMES_SOURCE`) masih mengasersi `'Lord atau Mas'` dan tidak mengisolasi `JOHN_KNOWLEDGE_ROOT` sehingga membaca `knowledge/` live VPS saat uji deploy -> diperbaiki ke `'Lord Rafid'` + guardrail + `JOHN_KNOWLEDGE_ROOT` temp terisolasi.
+  2. `persona.py` (`_primary_phone`): `JOHN_OWNER_IDS` live memuat bare LID `228140156772422` bersama `228140156772422@lid`, sehingga `owner_aliases()` membuat `228140156772422@s.whatsapp.net` yang lebih kecil secara leksikografis dari `6285236467838` -> `speaker_name` owner live masih `'belum terverifikasi'`; diperbaiki dengan mengecualikan angka yang memiliki alias `@lid` pada pass pertama `_primary_phone`.
+  3. `heartbeat.py` (`_scan_events`): sebelumnya melewati seluruh acara berulang (`daily`/`weekly`/`monthly`/`yearly`) setelah tanggal awal lewat serta baris warisan `task_type='event'` -> kini memproyeksikan kemunculan WIB dalam jendela 3-6 jam (termasuk lintas tengah malam) dengan aturan pencocokan tanggal `agenda.py`.
+  4. `personal_wa_triage.py` (`confirm_pending`, `undo_action`) & `quick_lists.py` (`lookup_sources`): aksi hasil konfirmasi manual owner kini memakai `status='confirmed'` (bukan `'applied'`) agar tidak memakan kuota rate-limit auto-apply, tidak memicu alert heartbeat `personal_wa_audit` atau label `- Auto:` briefing, sambil tetap bisa di-undo dan tetap merender cabang sumber `└── _#<grup>_`.
+- **Verifikasi live read-only VPS sebelum patch:** `_call_reflection_llm` ke 9Router `cx/gpt-6-luna` kembali HTTP 200 JSON valid; `john-personal-wa` `connected` (`588` pesan, `7` whitelist); pratinjau `quick_lists` pada `bot.db` live menampilkan `└── _#Academic Info Ilkomerz 61_` bersih pada seluruh todo grup.
+
 ## Persona `Lord Rafid` & Format Sumber Grup `_#<grup>_` pada Todo/Acara — 2026-12-06 WIB
 
 - **Permintaan eksplisit owner (otorisasi perubahan file beku `PERSONALITY.md`, `SOUL.md`, `quick_lists.py`):**

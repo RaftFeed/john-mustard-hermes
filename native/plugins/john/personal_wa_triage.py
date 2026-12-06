@@ -948,7 +948,7 @@ def confirm_pending(store, caller, pending_id, *, knowledge_root=None, home=None
             '''INSERT INTO personal_wa_actions
                (action_type, target_table, target_id, source_chat_id, source_chat_name,
                 source_message_id, source_snippet, confidence, before_json, after_json, status, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'applied', ?)''',
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)''',
             (
                 proposal['action'],
                 target_table,
@@ -1039,12 +1039,12 @@ def undo_action(store, caller, action_id=None, *, knowledge_root=None, home=None
     if action_id is not None:
         ident = record_id(action_id)
         row = store.db.execute(
-            "SELECT * FROM personal_wa_actions WHERE id=? AND status='applied'",
+            "SELECT * FROM personal_wa_actions WHERE id=? AND status IN ('applied', 'confirmed')",
             (ident,),
         ).fetchone()
     else:
         row = store.db.execute(
-            "SELECT * FROM personal_wa_actions WHERE status='applied' ORDER BY created_at DESC, id DESC LIMIT 1"
+            "SELECT * FROM personal_wa_actions WHERE status IN ('applied', 'confirmed') ORDER BY created_at DESC, id DESC LIMIT 1"
         ).fetchone()
     if row is None:
         raise LookupError('Tidak ada aksi WA #1 aktif yang bisa di-undo.')

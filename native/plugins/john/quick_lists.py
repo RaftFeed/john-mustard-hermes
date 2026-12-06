@@ -82,7 +82,7 @@ def lookup_sources(store, table, rows):
         found = store.db.execute(
             'SELECT target_id, source_chat_name FROM personal_wa_actions '
             f'WHERE target_table=? AND target_id IN ({placeholders}) '
-            "AND status='applied' AND source_chat_name != '' "
+            "AND status IN ('applied', 'confirmed') AND source_chat_name != '' "
             "ORDER BY CASE WHEN action_type IN ('create_todo', 'create_reminder') THEN 0 ELSE 1 END, id DESC",
             (table, *ids),
         ).fetchall()

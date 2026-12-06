@@ -37,12 +37,12 @@ def _is_family_group(chat_name, speaker_name=''):
 
 
 def _primary_phone(aliases):
-    """Select phone digits, preferring @s.whatsapp.net/@c.us aliases over @lid digits."""
+    """Select phone digits, preferring non-LID @s.whatsapp.net/@c.us aliases over LID digits."""
     numeric = [item for item in sorted(aliases) if re.fullmatch(r'\d+', item)]
     if not numeric:
         return None
     for item in numeric:
-        if f'{item}@s.whatsapp.net' in aliases or f'{item}@c.us' in aliases:
+        if f'{item}@lid' not in aliases and (f'{item}@s.whatsapp.net' in aliases or f'{item}@c.us' in aliases):
             return item
     for item in numeric:
         if f'{item}@lid' not in aliases:

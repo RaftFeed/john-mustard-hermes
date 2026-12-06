@@ -136,6 +136,38 @@ def _scan_todos(store, aliases, now_ts):
     return signals
 
 
+def _project_event_in_window(event_at, recurrence, start_ms, end_ms):
+    """Return occurrence timestamp in (start_ms, end_ms] for one-shot or recurring event, else None."""
+    orig_ms = int(event_at)
+    if not recurrence:
+        return orig_ms if start_ms < orig_ms <= end_ms else None
+    orig_dt = datetime.fromtimestamp(orig_ms / 1000, WIB)
+    start_day = datetime.fromtimestamp(start_ms / 1000, WIB).date()
+    end_day = datetime.fromtimestamp(end_ms / 1000, WIB).date()
+    days = (start_day,) if start_day == end_day else (start_day, end_day)
+    for day in days:
+        if day < orig_dt.date():
+            continue
+        if recurrence == 'daily':
+            matches = True
+        elif recurrence == 'weekly':
+            matches = day.weekday() == orig_dt.weekday()
+        elif recurrence == 'monthly':
+            matches = day.day == orig_dt.day
+        elif recurrence == 'yearly':
+            matches = (day.month, day.day) == (orig_dt.month, orig_dt.day)
+        else:
+            matches = False
+        if not matches:
+            continue
+        cand = datetime(day.year, day.month, day.day,
+                        orig_dt.hour, orig_dt.minute, orig_dt.second, tzinfo=WIB)
+        occ_ms = int(cand.timestamp() * 1000)
+        if start_ms < occ_ms <= end_ms:
+            return occ_ms
+    return None
+
+
 def _scan_events(store, aliases, now_ts):
     if not aliases:
         return []
@@ -144,15 +176,21 @@ def _scan_events(store, aliases, now_ts):
     start = now_ts + 3 * 3600 * 1000
     end = now_ts + 6 * 3600 * 1000
     rows = store._rows(
-        f"SELECT id, message, event_at FROM reminders "
+        f"SELECT id, message, event_at, recurrence FROM reminders "
         f"WHERE chat_id IN ({placeholders}) AND deleted_at IS NULL AND status='pending' "
-        f"AND task_type='acara' AND event_at IS NOT NULL AND event_at > ? AND event_at <= ? "
-        f"ORDER BY event_at ASC, id ASC LIMIT 10",
+        f"AND task_type IN ('acara', 'event') AND event_at IS NOT NULL "
+        f"AND ((event_at > ? AND event_at <= ?) OR (recurrence IS NOT NULL AND recurrence != '')) "
+        f"ORDER BY event_at ASC, id ASC",
         (*aliases, start, end),
     )
-    signals = []
+    projected = []
     for row in rows:
-        event_at = int(row['event_at'])
+        occ = _project_event_in_window(row['event_at'], row.get('recurrence'), start, end)
+        if occ is not None:
+            projected.append((occ, row))
+    projected.sort(key=lambda item: (item[0], item[1]['id']))
+    signals = []
+    for event_at, row in projected[:10]:
         signals.append({
             'kind': 'event_prep',
             'fingerprint': f"event:{row['id']}:prep:{event_at}",

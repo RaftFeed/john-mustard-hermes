@@ -603,6 +603,66 @@ class HeartbeatTests(unittest.TestCase):
         self.assertEqual(len(infra), 1)
         self.assertIn('WhatsApp bridge tidak dapat dijangkau', infra[0]['issues'])
 
+    def test_scan_events_projects_recurring_occurrences_and_respects_boundaries(self):
+        from john.heartbeat import _scan_events
+        from john.store import Store
+
+        # self.now_dt = 2026-11-30 (Monday) 14:00 WIB -> window is (17:00, 20:00] WIB
+        conn = sqlite3.connect(self.db)
+        # 1. Weekly event originally 2 weeks ago on Monday 18:30 WIB -> projects to today 18:30 (+4.5h)
+        weekly_orig = int(datetime(2026, 11, 16, 18, 30, tzinfo=WIB).timestamp() * 1000)
+        conn.execute(
+            "INSERT INTO reminders(chat_id,message,event_at,recurrence,task_type,status) "
+            "VALUES (?,?,?,'weekly','acara','pending')",
+            (self.owner_chat, 'Rapat Mingguan Senin', weekly_orig),
+        )
+        # 2. Legacy task_type='event' daily event originally 10 days ago at 19:00 WIB -> projects to today 19:00 (+5.0h)
+        daily_orig = int(datetime(2026, 11, 20, 19, 0, tzinfo=WIB).timestamp() * 1000)
+        conn.execute(
+            "INSERT INTO reminders(chat_id,message,event_at,recurrence,task_type,status) "
+            "VALUES (?,?,?,'daily','event','pending')",
+            (self.owner_chat, 'Cek Rutin Harian', daily_orig),
+        )
+        # 3. Weekly event on Tuesday 18:30 -> must NOT match Monday
+        tue_orig = int(datetime(2026, 11, 17, 18, 30, tzinfo=WIB).timestamp() * 1000)
+        conn.execute(
+            "INSERT INTO reminders(chat_id,message,event_at,recurrence,task_type,status) "
+            "VALUES (?,?,?,'weekly','acara','pending')",
+            (self.owner_chat, 'Rapat Selasa', tue_orig),
+        )
+        # 4. Future daily event starting tomorrow -> must NOT fire today before orig_dt.date()
+        future_orig = int(datetime(2026, 12, 1, 18, 0, tzinfo=WIB).timestamp() * 1000)
+        conn.execute(
+            "INSERT INTO reminders(chat_id,message,event_at,recurrence,task_type,status) "
+            "VALUES (?,?,?,'daily','acara','pending')",
+            (self.owner_chat, 'Belum Mulai', future_orig),
+        )
+        # 5. Cross-midnight daily event at 01:00 WIB when checked at 21:00 WIB (+4.0h)
+        midnight_orig = int(datetime(2026, 11, 20, 1, 0, tzinfo=WIB).timestamp() * 1000)
+        conn.execute(
+            "INSERT INTO reminders(chat_id,message,event_at,recurrence,task_type,status) "
+            "VALUES (?,?,?,'daily','acara','pending')",
+            (self.owner_chat, 'Sahur Rutin', midnight_orig),
+        )
+        conn.commit()
+        conn.close()
+
+        store = Store(self.db)
+        try:
+            sigs = _scan_events(store, self.owner_aliases, self.now_ms)
+            titles = [s['title'] for s in sigs]
+            self.assertEqual(titles, ['Rapat Mingguan Senin', 'Cek Rutin Harian'])
+            self.assertEqual(sigs[0]['hours_until_start'], 4.5)
+            self.assertEqual(sigs[1]['hours_until_start'], 5.0)
+            self.assertIn('2026-11-30 18:30 WIB', sigs[0]['event_at_wib'])
+
+            late_ms = int(datetime(2026, 11, 30, 21, 0, tzinfo=WIB).timestamp() * 1000)
+            late_sigs = _scan_events(store, self.owner_aliases, late_ms)
+            self.assertEqual([s['title'] for s in late_sigs], ['Sahur Rutin'])
+            self.assertIn('2026-12-01 01:00 WIB', late_sigs[0]['event_at_wib'])
+        finally:
+            store.close()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -28,7 +28,8 @@ class InboundLogbookTests(unittest.TestCase):
 
     def config(self, key, default=''):
         return {'JOHN_OWNER_IDS': '15551230001,90001@lid', 'JOHN_DB_PATH': str(self.database),
-                'JOHN_VAULT_ROOT': str(self.vault.root), 'JOHN_MEDIA_CACHE_ROOTS': str(self.cache)}.get(key, default)
+                'JOHN_VAULT_ROOT': str(self.vault.root), 'JOHN_MEDIA_CACHE_ROOTS': str(self.cache),
+                'JOHN_KNOWLEDGE_ROOT': str(self.vault.root.parent / 'knowledge')}.get(key, default)
 
     def test_hook_saves_draft_and_original_without_running_analysis(self):
         event = self.event()
@@ -115,7 +116,8 @@ class InboundLogbookTests(unittest.TestCase):
             result = pre_gateway_dispatch(second)
         self.assertEqual(result, {'action': 'rewrite', 'text': 'tambahin ke todo: beli ayam'})
         self.assertIn('KONTEKS JOHN UNTUK PENGIRIM', second.channel_prompt)
-        self.assertIn('Lord atau Mas', second.channel_prompt)
+        self.assertIn('Lord Rafid', second.channel_prompt)
+        self.assertIn('dilarang keras memanggil Mas', second.channel_prompt)
 
     def test_whitelisted_lid_dm_captures_photo_and_handles_draft_error_without_closed_store(self):
         import json
