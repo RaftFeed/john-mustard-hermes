@@ -11,18 +11,6 @@
      - Menghapus penambahan suffix `| WA #1 (...)` pada `todos.description` saat `create_todo` di `personal_wa_triage.py` agar deskripsi todo dan alert deadline `jobs.py` tetap bersih.
 - **Verifikasi lokal:** `py_compile` seluruh berkas diubah lulus, `npm test` lulus (`30` pass, `1` skipped), dan `29` modul Python non-`HERMES_SOURCE` lulus (`284` tests, `OK`, `21` skipped OS/Hermes), serta `WhatsAppBehaviorMixin.format_message` di VPS terverifikasi mempertahankan `└── _#Academic Info Ilkomerz 61_` apa adanya. Belum terverifikasi lokal: suite `HERMES_SOURCE` penuh di gate deploy VPS (`test_quick_lists.py` lengkap) & uji kirim foto/chat live sesudah deploy.
 
-## Pembaruan Persona `Lord Rafid` & Format Cabang Sumber Grup Todo/Acara — 2026-12-06 WIB
-
-- **Panggilan Owner (`PERSONALITY.md`, `SOUL.md`, `HEARTBEAT.md`, `persona.py`, `AGENTS.md` — atas permintaan eksplisit owner):**
-  - Mengubah panggilan Rafid menjadi `Lord Rafid` di DM, grup, dan heartbeat; melarang keras panggilan `Mas` (`persona.py` menetapkan `address = 'Lord Rafid'` dan menambahkan guardrail eksplisit pada konteks owner). Aturan santun `aku/kamu` di grup keluarga & DM Mami/Papi tetap utuh.
-- **Kirim Foto WA (`alignGroupMentions is not defined`):**
-  - Terkonfirmasi sudah teratasi dan aktif di VPS sejak rilis `86b20a8` (`bridge.js:1057` mendefinisikan `async function alignGroupMentions`, `/send-media` lolos `node --check` pada Node 22, `/health` `connected`, dan log deploy `tests-86b20a8` lulus `536/536` tes).
-- **Format Todo & Acara dari Grup Lain (`quick_lists.py`, `tools.py`, `briefing.py`, `personal_wa_triage.py`, `AGENTS.md` — atas permintaan eksplisit owner):**
-  - Menambah `lookup_sources()` di `quick_lists.py` untuk mengambil `source_chat_name` dari `personal_wa_actions` (`todos` & `reminders`), serta mengekstrak & membersihkan sufiks warisan `| WA #1 (<grup>)` dari deskripsi lama sebelum truncasi `MAX_DETAIL_CHARS`.
-  - Merender sumber grup sebagai cabang pohon paling bawah berformat italic `#`: `└── _#<nama grup>_` (setelah tanggal, deskripsi/tautan, dan pengulangan; menjaga sanitasi `plain()`, menghapus `#` ganda & `_` pemecah italic, dan mengabaikan JID mentah).
-  - Mengalirkan `store` ke `list_display()` (`tools.py`) dan `section()` (`quick_lists.py`, `briefing.py`) agar quick list, tool list, dan daily briefing identik; menghentikan penempelan `| WA #1 (...)` pada deskripsi todo baru di `personal_wa_triage.py`.
-- **Verifikasi lokal:** `py_compile` seluruh berkas diubah lulus, `npm test` lulus (`30` pass, `1` skipped), dan 29 modul Python non-`HERMES_SOURCE` lulus (`284` tests, `OK`, `21` skipped), termasuk tes baru di `test_personal_wa.py` & `test_persona_context.py` (dan tambahan di `test_quick_lists.py` untuk gate `HERMES_SOURCE` VPS).
-
 ## Audit Menyeluruh Runtime John + Fix Catatan Grup & Refleksi Malam — 2026-12-06 WIB
 
 - **Dua bug pemicu yang dikonfirmasi dari DB/log live VPS:**
