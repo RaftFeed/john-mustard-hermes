@@ -11,6 +11,7 @@ import {
   ensureApiToken,
   expandWhitelistAliases,
   extractMessagePayload,
+  installBaileysQueueResilience,
   isRelevantMediaCandidate,
   normalizeJid,
   startPersonalWaServer,
@@ -507,4 +508,70 @@ test('reconnect clears pending reconnectTimer and mediaDownloader uses current a
   await outcome.mediaPromise;
   assert.equal(reuploadRequestsSeen.length, 1);
   assert.equal(reuploadRequestsSeen[0], socks[1].updateMediaMessage);
+});
+
+test('installBaileysQueueResilience acks CB:status without double-binding and drains offline_batch >100', async () => {
+  const { EventEmitter } = await import('node:events');
+
+  // 1. Binds CB:status when none exists, calls sendMessageAck, and drains >100 offline batches until CB:ib,,offline
+  const ws = new EventEmitter();
+  ws.isOpen = true;
+  const acked = [];
+  const sentNodes = [];
+  const endHandlers = [];
+  const logs = [];
+  const sock = {
+    ws,
+    sendMessageAck: async (node) => { acked.push(node); },
+    sendNode: async (node) => { sentNodes.push(node); },
+    registerSocketEndHandler: (fn) => { endHandlers.push(fn); },
+  };
+
+  const cleanup = installBaileysQueueResilience(sock, {
+    logger: { log: (m) => logs.push(m), warn: () => {} },
+    batchIntervalMs: 60_000,
+  });
+  assert.equal(ws.listenerCount('CB:status'), 1);
+
+  const statusNode = {
+    tag: 'status',
+    attrs: { id: 'ST-1', from: 'status@broadcast', participant: '111@lid', type: 'media' },
+  };
+  ws.emit('CB:status', statusNode);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(acked, [statusNode]);
+
+  ws.emit('CB:ib,,offline_preview', { tag: 'ib', attrs: {} });
+  for (let i = 0; i < 100; i += 1) {
+    ws.emit('frame', { tag: 'message', attrs: { id: `m-${i}`, offline: String(i) } });
+  }
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sentNodes.length, 1);
+  assert.deepEqual(sentNodes[0], {
+    tag: 'ib',
+    attrs: {},
+    content: [{ tag: 'offline_batch', attrs: { count: '100' } }],
+  });
+
+  // Complete offline catch-up: further offline frames must not trigger extra batches
+  ws.emit('CB:ib,,offline', { tag: 'ib', attrs: {}, content: [{ tag: 'offline', attrs: { count: '215' } }] });
+  for (let i = 0; i < 100; i += 1) {
+    ws.emit('frame', { tag: 'message', attrs: { id: `m2-${i}`, offline: String(i) } });
+  }
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sentNodes.length, 1);
+  assert.ok(logs.some((l) => l.includes('215 items')));
+
+  cleanup();
+  assert.equal(ws.listenerCount('CB:status'), 0);
+  assert.equal(ws.listenerCount('frame'), 0);
+  assert.equal(endHandlers.length, 1);
+
+  // 2. Does not double-bind CB:status if upstream Baileys already registered one
+  const ws2 = new EventEmitter();
+  ws2.on('CB:status', () => {});
+  const cleanup2 = installBaileysQueueResilience({ ws: ws2, sendMessageAck: async () => {} });
+  assert.equal(ws2.listenerCount('CB:status'), 1);
+  cleanup2();
+  assert.equal(ws2.listenerCount('CB:status'), 1);
 });

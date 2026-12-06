@@ -1,5 +1,13 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Stall Pesan WA #1 & WA #2 (Baileys CB:status ACK + Offline Batch) — 2026-12-06 WIB
+
+- **Akar masalah pesan WA #1 tidak masuk ke `personal_wa.db` meski `/health` `connected: true`:**
+  - `Baileys@7.0.0-rc13` tidak mendaftarkan handler `CB:status` untuk stanza top-level `<status from="status@broadcast">` (Issue #2858 / PR #2958) dan hanya meminta satu `<offline_batch count="100"/>` pada `CB:ib,,offline_preview` (PR #2926). Stanza `<status>` yang tidak pernah di-ACK membuat server WhatsApp menahan antrean offline + pesan live di belakangnya (`Buffer timeout reached, auto-flushing`), lalu memutus WebSocket setiap 50 menit dengan `stream errored out` (`<ack class="status">`). Pola identik juga tercatat di `bridge.log` WA #2.
+- **Perbaikan (`native/personal_wa/listener.mjs`, `native/scripts/bridge_resilience.py`):**
+  - Menambah `installBaileysQueueResilience(sock)` di `listener.mjs` (tetap strictly read-only, tanpa `.sendMessage`/`.readMessages`/`.sendPresenceUpdate`) dan blok idempoten `johnStatusAckResilience` di `bridge_resilience.py` untuk meng-ACK stanza `CB:status` via `sock.sendMessageAck(node)` (hanya bila belum ada listener `CB:status`) serta meminta lanjutan `offline_batch` tiap 100 stanza `offline` dan interval 10 detik hingga `CB:ib,,offline` tiba (dibersihkan saat `close`/end).
+  - Menambah uji regresi di `tests/personal_wa_listener.test.js` dan `native/tests/test_bridge_resilience.py`. Tidak ada file beku yang disentuh.
+
 ## Heartbeat 30 Menit: Slot Klaim Setengah Jam, Timeout 45 Detik & Log Error — 2026-12-05 WIB
 
 - **Perbaikan `heartbeat.py`, `personal_wa.py` & `schemas.py`:**

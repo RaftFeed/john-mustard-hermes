@@ -568,6 +568,115 @@ function tryLoadQrTerminal(hermesSource = '') {
   }
 }
 
+export function installBaileysQueueResilience(sock, { logger = console, batchIntervalMs = 10_000 } = {}) {
+  const ws = sock?.ws;
+  if (!ws || typeof ws.on !== 'function') {
+    return () => {};
+  }
+
+  let closed = false;
+  let offlineDone = false;
+  let offlinePreviewSeen = false;
+  let offlineStanzas = 0;
+  let offlineTimer = null;
+
+  const detach = (eventName, fn) => {
+    if (!fn) return;
+    if (typeof ws.off === 'function') {
+      ws.off(eventName, fn);
+    } else if (typeof ws.removeListener === 'function') {
+      ws.removeListener(eventName, fn);
+    }
+  };
+
+  let onStatus = null;
+  if (typeof sock.sendMessageAck === 'function') {
+    const existingStatusListeners =
+      typeof ws.listenerCount === 'function' ? ws.listenerCount('CB:status') : 0;
+    if (existingStatusListeners === 0) {
+      onStatus = async (node) => {
+        try {
+          await sock.sendMessageAck(node);
+        } catch (err) {
+          logger?.warn?.('[personal-wa] failed to ack status stanza:', err?.message || err);
+        }
+      };
+      ws.on('CB:status', onStatus);
+    }
+  }
+
+  const requestOfflineBatch = async () => {
+    if (closed || offlineDone || typeof sock.sendNode !== 'function') return;
+    if ('isOpen' in ws && !ws.isOpen) return;
+    offlineStanzas = 0;
+    try {
+      await sock.sendNode({
+        tag: 'ib',
+        attrs: {},
+        content: [{ tag: 'offline_batch', attrs: { count: '100' } }],
+      });
+    } catch (err) {
+      logger?.warn?.('[personal-wa] failed to request offline batch:', err?.message || err);
+    }
+  };
+
+  const onOfflinePreview = () => {
+    if (closed || offlineDone) return;
+    offlinePreviewSeen = true;
+    offlineStanzas = 0;
+    if (offlineTimer) {
+      clearInterval(offlineTimer);
+      offlineTimer = null;
+    }
+    offlineTimer = setInterval(() => {
+      void requestOfflineBatch();
+    }, batchIntervalMs);
+    offlineTimer.unref?.();
+  };
+
+  const onFrame = (frame) => {
+    if (closed || offlineDone || !offlinePreviewSeen) return;
+    if (!frame || frame instanceof Uint8Array || frame.attrs?.offline === undefined) return;
+    offlineStanzas += 1;
+    if (offlineStanzas >= 100) {
+      void requestOfflineBatch();
+    }
+  };
+
+  const onOfflineDone = (node) => {
+    offlineDone = true;
+    if (offlineTimer) {
+      clearInterval(offlineTimer);
+      offlineTimer = null;
+    }
+    const count = node?.content?.[0]?.attrs?.count ?? '0';
+    logger?.log?.(`[personal-wa] Offline catch-up complete (${count} items)`);
+  };
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (offlineTimer) {
+      clearInterval(offlineTimer);
+      offlineTimer = null;
+    }
+    detach('CB:status', onStatus);
+    detach('CB:ib,,offline_preview', onOfflinePreview);
+    detach('frame', onFrame);
+    detach('CB:ib,,offline', onOfflineDone);
+    detach('close', cleanup);
+  };
+
+  ws.on('CB:ib,,offline_preview', onOfflinePreview);
+  ws.on('frame', onFrame);
+  ws.on('CB:ib,,offline', onOfflineDone);
+  ws.on('close', cleanup);
+  if (typeof sock.registerSocketEndHandler === 'function') {
+    sock.registerSocketEndHandler(cleanup);
+  }
+  return cleanup;
+}
+
 export function createPersonalWaListener({
   store,
   sessionDir,
@@ -596,6 +705,7 @@ export function createPersonalWaListener({
   let reconnectTimer = null;
   let stopped = false;
   let activeSock = null;
+  let cleanupSocketResilience = null;
   let pairingCodeRequested = false;
   let mediaDownloader = typeof downloadMedia === 'function' ? downloadMedia : null;
   const recentSenderTexts = new Map();
@@ -850,6 +960,8 @@ export function createPersonalWaListener({
         !jid || jid === 'status@broadcast' || jid.endsWith('@broadcast'),
     });
     activeSock = sock;
+    cleanupSocketResilience?.();
+    cleanupSocketResilience = installBaileysQueueResilience(sock, { logger });
     if (!mediaDownloader && typeof downloadMediaMessage === 'function') {
       mediaDownloader = async (mediaMsg) => {
         let lastErr;
@@ -980,6 +1092,8 @@ export function createPersonalWaListener({
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+    cleanupSocketResilience?.();
+    cleanupSocketResilience = null;
     try {
       activeSock?.end?.();
     } catch {

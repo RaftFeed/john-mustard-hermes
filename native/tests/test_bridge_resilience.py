@@ -262,6 +262,67 @@ class BridgeResilienceTests(unittest.TestCase):
                 check = subprocess.run([node, '--check', str(path)], capture_output=True, text=True)
                 self.assertEqual(check.returncode, 0, check.stderr)
 
+    def test_patches_status_ack_and_offline_batch_resilience_idempotently_and_runs_in_node(self):
+        # 1. Fresh bridge with _OLD_UPSERT_BLOCK
+        fresh_src = (
+            "import { makeWASocket, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';\n"
+            + br._OLD_FS_IMPORT + "\n"
+            + br._OLD_SESSION_DIR_LINE + "\n"
+            + "function getArg(_k, d) { return d; }\n"
+            + br._OLD_UPSERT_BLOCK + "\n    }\n  });\n"
+        )
+        patched_fresh = br.patch_bridge_source(fresh_src)
+        self.assertIn('johnStatusAckResilience', patched_fresh)
+        self.assertIn("_johnWs.on('CB:status'", patched_fresh)
+        self.assertIn("offline_batch", patched_fresh)
+        self.assertEqual(br.patch_bridge_source(patched_fresh), patched_fresh)
+
+        # 2. Upgrade from prior patched bridge that already has johnContactsListeners
+        prior_src = (
+            "  // johnContactsListeners\n"
+            "  sock.ev.on('messaging-history.set', () => {});\n"
+        )
+        upgraded = br.patch_bridge_source(prior_src)
+        self.assertIn('johnStatusAckResilience', upgraded)
+        self.assertEqual(br.patch_bridge_source(upgraded), upgraded)
+
+        node = shutil.which('node')
+        if node:
+            start = upgraded.index('  // johnStatusAckResilience')
+            end = upgraded.index('  // johnContactsListeners')
+            snippet = upgraded[start:end]
+            harness = (
+                "const assert = require('node:assert');\n"
+                "const { EventEmitter } = require('node:events');\n"
+                "const ws = new EventEmitter();\n"
+                "ws.isOpen = true;\n"
+                "const acked = [];\n"
+                "const sent = [];\n"
+                "const sock = {\n"
+                "  ws,\n"
+                "  ev: { on() {} },\n"
+                "  sendMessageAck: async (n) => acked.push(n),\n"
+                "  sendNode: async (n) => sent.push(n),\n"
+                "};\n"
+                + snippet
+                + "\n(async () => {\n"
+                "  ws.emit('CB:status', { tag: 'status', attrs: { id: 'S1' } });\n"
+                "  ws.emit('CB:ib,,offline_preview', {});\n"
+                "  for (let i = 0; i < 100; i++) ws.emit('frame', { tag: 'message', attrs: { offline: '1' } });\n"
+                "  await new Promise((r) => setTimeout(r, 20));\n"
+                "  assert.strictEqual(acked.length, 1);\n"
+                "  assert.strictEqual(sent.length, 1);\n"
+                "  ws.emit('CB:ib,,offline', {});\n"
+                "  for (let i = 0; i < 100; i++) ws.emit('frame', { tag: 'message', attrs: { offline: '1' } });\n"
+                "  await new Promise((r) => setTimeout(r, 20));\n"
+                "  assert.strictEqual(sent.length, 1);\n"
+                "  ws.emit('close');\n"
+                "  assert.strictEqual(ws.listenerCount('CB:status'), 0);\n"
+                "})().catch((e) => { console.error(e); process.exit(1); });\n"
+            )
+            run = subprocess.run([node, '--input-type=commonjs', '-e', harness], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
