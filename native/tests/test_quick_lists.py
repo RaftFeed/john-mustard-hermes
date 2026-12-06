@@ -89,6 +89,39 @@ class QuickListTests(unittest.TestCase):
         self.assertEqual(text.splitlines()[-1], '└── Berulang mingguan')
         self.assertIn('├── Ruang K-301', text)
 
+    def test_group_source_renders_as_bottom_italic_hash_branch_for_todos_and_events(self):
+        now = datetime(2026, 11, 12, 8, tzinfo=WIB)
+        due = int((now + timedelta(days=3)).timestamp() * 1000)
+
+        # Legacy inline "| WA #1 (<group>)" is stripped from details and placed as bottom italic # branch
+        legacy_todo = card({
+            'task': 'Tugas Akhir KDJK P3',
+            'deadline': due,
+            'description': 'Pengumpulan tugas KDJK P3. | WA #1 (Academic Info Ilkomerz 61)',
+        }, 'tasks', 1, now)
+        lines = legacy_todo.splitlines()
+        self.assertEqual(lines[0], '🟢 _1. Tugas Akhir KDJK P3_')
+        self.assertTrue(lines[1].startswith('├── H-3 ('))
+        self.assertEqual(lines[2], '├── Pengumpulan tugas KDJK P3.')
+        self.assertEqual(lines[3], '└── _#Academic Info Ilkomerz 61_')
+        self.assertNotIn('WA #1', legacy_todo)
+
+        # Event with link + recurrence + external group source puts source as the very bottom branch
+        event_text = card({
+            'message': 'Briefing Lab AI (https://meet.google.com/abc-defg-hij)',
+            'event_at': due,
+            'recurrence': 'weekly',
+        }, 'events', 1, now, source='Academic Info Ilkomerz 61')
+        ev_lines = event_text.splitlines()
+        self.assertEqual(ev_lines[-2], '├── Berulang mingguan')
+        self.assertEqual(ev_lines[-1], '└── _#Academic Info Ilkomerz 61_')
+
+        # Sanitization: underscore, leading #, raw JID, and MEDIA directive
+        sanitized = card({'task': 'Cek Info', 'deadline': due}, 'tasks', 1, now, source='#Info_Kuliah')
+        self.assertEqual(sanitized.splitlines()[-1], '└── _#Info Kuliah_')
+        jid_ignored = card({'task': 'Cek Info', 'deadline': due}, 'tasks', 1, now, source='1203630111222@g.us')
+        self.assertNotIn('_#', jid_ignored)
+
     def test_event_links_extracted_without_changing_storage(self):
         now = datetime(2026, 11, 12, tzinfo=WIB)
         for url in ('https://meet.google.com/abc-defg-hij',

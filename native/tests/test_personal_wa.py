@@ -1422,6 +1422,124 @@ class PersonalWaPluginTests(unittest.TestCase):
         finally:
             pwa.close()
 
+    def test_group_sourced_todos_and_events_render_italic_hash_bottom_branch(self):
+        from datetime import datetime
+        from john.briefing import render_digest
+        from john.identity import Caller
+        from john.personal_wa import execute_personal_wa
+        from john.quick_lists import WIB, card, list_display, lookup_sources
+        from john.store import Store
+
+        self._seed_whitelist_and_message(
+            chat_id='1203630111222@g.us',
+            chat_name='Academic Info Ilkomerz 61',
+            msg_id='m-fmt-1',
+            body='Tugas Akhir KDJK P3 deadline 2026-12-08 23:59 WIB dan Briefing Lab AI 2026-12-09 09:00 WIB',
+            from_me=0,
+        )
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+
+        def fake_llm(_sys, _usr):
+            return json.dumps({
+                'candidates': [
+                    {
+                        'action': 'create_todo',
+                        'confidence': 0.93,
+                        'source_message_id': 'm-fmt-1',
+                        'title': 'Tugas Akhir KDJK P3',
+                        'description': 'Pengumpulan tugas KDJK P3.',
+                        'deadline': '2026-12-08T23:59:00+07:00',
+                        'category': 'campus',
+                    },
+                    {
+                        'action': 'create_reminder',
+                        'confidence': 0.92,
+                        'source_message_id': 'm-fmt-1',
+                        'title': 'Briefing Lab AI',
+                        'event_at': '2026-12-09T09:00:00+07:00',
+                    },
+                ]
+            })
+
+        res = execute_personal_wa(
+            'john_personal_wa',
+            {'action': 'sync_now'},
+            caller=caller,
+            read_config=self.config.get,
+            llm_call=fake_llm,
+        )
+        self.assertEqual(res['auto_applied'], 2)
+
+        now_ts = int(datetime(2026, 12, 5, 12, 0, tzinfo=WIB).timestamp() * 1000)
+        bot = Store(self.bot_db)
+        try:
+            # New WA #1 todo keeps description clean (no "| WA #1 (...)" noise)
+            todos = bot.tasks(caller, include_done=False)
+            self.assertEqual(len(todos), 1)
+            self.assertEqual(todos[0]['description'], 'Pengumpulan tugas KDJK P3.')
+            self.assertNotIn('WA #1', todos[0]['description'])
+
+            # Add a normal DM todo (not from external group) and a legacy "| WA #1 (...)" todo
+            dm_todo = bot.add_task(caller, 'Belanja Harian')
+            legacy_todo = bot.add_task(
+                caller,
+                'Tugas Asyn OS P3',
+                deadline=int(datetime(2026, 12, 9, 23, 59, tzinfo=WIB).timestamp() * 1000),
+                description='Tugas OS P3. | WA #1 (Academic Info Ilkomerz 61)',
+            )
+
+            all_todos = bot.tasks(caller, include_done=False)
+            todo_display = list_display(all_todos, 'john_tasks', current=now_ts, store=bot)
+            self.assertNotIn('WA #1', todo_display)
+            self.assertIn('├── Pengumpulan tugas KDJK P3.\n└── _#Academic Info Ilkomerz 61_', todo_display)
+            self.assertIn('├── Tugas OS P3.\n└── _#Academic Info Ilkomerz 61_', todo_display)
+            # Plain DM todo without group source has no _# branch
+            self.assertIn('⚪ _3. Belanja Harian_\n└── Tanpa deadline', todo_display)
+
+            # Event from WA #1 also gets bottom _#<group>_ branch in list_display & render_digest
+            reminders = bot.reminders(caller)
+            self.assertEqual(reminders[0]['message'], 'Briefing Lab AI')
+            event_display = list_display(reminders, 'john_agenda', 'event', current=now_ts, store=bot)
+            self.assertIn('🟢 _1. Briefing Lab AI_\n├── H-4 (9 Des 2026 09:00)\n└── _#Academic Info Ilkomerz 61_', event_display)
+
+            todo_bubble, event_bubble = render_digest(bot, caller, current=now_ts)
+            self.assertIn('└── _#Academic Info Ilkomerz 61_', todo_bubble)
+            self.assertIn('└── _#Academic Info Ilkomerz 61_', event_bubble)
+
+            # Long description truncates cleanly without cutting off inline legacy source
+            long_card = card({
+                'task': 'Tugas Panjang',
+                'deadline': legacy_todo['deadline'],
+                'description': ('x' * 120) + ' | WA #1 (Academic Info (IPB 61))',
+            }, 'tasks', 1, datetime.fromtimestamp(now_ts / 1000, WIB))
+            self.assertEqual(long_card.splitlines()[-1], '└── _#Academic Info (IPB 61)_')
+            self.assertEqual(len(long_card.splitlines()[2].removeprefix('├── ')), 90)
+            self.assertEqual(lookup_sources(bot, 'todos', [dm_todo]), {})
+        finally:
+            bot.close()
+
+        # Verify end-to-end tools.execute(list) and quick_lists() match identically with bottom _#<group>_ branch
+        from unittest.mock import patch
+        from john.quick_lists import quick_lists
+        from john.tools import execute as execute_tool
+
+        with patch('john.quick_lists.now_ms', return_value=now_ts):
+            task_tool = json.loads(execute_tool(
+                'john_tasks', {'action': 'list', 'include_done': False},
+                read_session=self.owner_session.get, read_config=self.config.get,
+            ))
+            event_tool = json.loads(execute_tool(
+                'john_agenda', {'action': 'list', 'category': 'event', 'include_completed': False},
+                read_session=self.owner_session.get, read_config=self.config.get,
+            ))
+        ql_source = {'platform': 'whatsapp', 'chat_id': '90001@lid', 'user_id': '90001@lid', 'chat_type': 'dm'}
+        ql_todo = quick_lists(source=ql_source, text='todo', read_config=self.config.get, clock=lambda: now_ts)
+        ql_event = quick_lists(source=ql_source, text='acara', read_config=self.config.get, clock=lambda: now_ts)
+        self.assertEqual(task_tool['display'], ql_todo['reply'])
+        self.assertEqual(event_tool['display'], ql_event['reply'])
+        self.assertIn('└── _#Academic Info Ilkomerz 61_', ql_todo['reply'])
+        self.assertIn('└── _#Academic Info Ilkomerz 61_', ql_event['reply'])
+
 
 if __name__ == '__main__':
     unittest.main()

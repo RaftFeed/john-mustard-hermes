@@ -54,6 +54,48 @@ MONTHS_SHORT = ('Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep',
 RECURRENCE_LABELS = {'daily': 'harian', 'weekly': 'mingguan', 'monthly': 'bulanan',
                      'yearly': 'tahunan'}
 MAX_DETAIL_CHARS = 90
+_WA1_SOURCE_RE = re.compile(r'(?:^|\s*\|\s*)WA\s*#1\s*\((.+)\)\s*$', re.I)
+_JID_RE = re.compile(r'@(?:g\.us|s\.whatsapp\.net|c\.us|lid)\b', re.I)
+
+
+def _clean_source(value):
+    text = plain(value).lstrip('#').strip()
+    if not text or _JID_RE.search(text):
+        return ''
+    return ' '.join(text.replace('_', ' ').split())[:80].strip()
+
+
+def lookup_sources(store, table, rows):
+    """Return {row_id: source_chat_name} for todos/events sourced from external chats."""
+    if store is None or table not in {'todos', 'reminders'} or not rows:
+        return {}
+    ids = [r['id'] for r in rows if isinstance(r, dict) and isinstance(r.get('id'), int)]
+    if not ids:
+        return {}
+    try:
+        exists = store.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_wa_actions'"
+        ).fetchone()
+        if not exists:
+            return {}
+        placeholders = ','.join('?' for _ in ids)
+        found = store.db.execute(
+            'SELECT target_id, source_chat_name FROM personal_wa_actions '
+            f'WHERE target_table=? AND target_id IN ({placeholders}) '
+            "AND status='applied' AND source_chat_name != '' "
+            "ORDER BY CASE WHEN action_type IN ('create_todo', 'create_reminder') THEN 0 ELSE 1 END, id DESC",
+            (table, *ids),
+        ).fetchall()
+    except sqlite3.Error:
+        return {}
+    sources = {}
+    for row in found:
+        tid = row[0]
+        if tid not in sources:
+            cleaned = _clean_source(row[1])
+            if cleaned:
+                sources[tid] = cleaned
+    return sources
 
 
 def relative_date(when, now):
@@ -78,7 +120,7 @@ def color_for(days):
     return '🟡' if days == 1 else '🟢'
 
 
-def card(row, kind, index, now):
+def card(row, kind, index, now, *, source=None):
     when = row.get('deadline') if kind == 'tasks' else row.get('occurrence_at') or row.get('event_at') or row.get('remind_at')
     title = str(row.get('task') if kind == 'tasks' else row.get('message') or '')
     message_detail = ''
@@ -102,6 +144,12 @@ def card(row, kind, index, now):
             title = clean
             if not details:
                 details = plain(paren.group(1).strip())
+    inline_source = ''
+    src_match = _WA1_SOURCE_RE.search(details)
+    if src_match:
+        inline_source = src_match.group(1)
+        details = details[:src_match.start()].strip(' |')
+    source_label = _clean_source(source or row.get('source_group') or row.get('source') or inline_source)
     title = plain(title).strip(' -–|') or 'Tanpa judul'
     days = None
     if when:
@@ -121,6 +169,8 @@ def card(row, kind, index, now):
     recurrence = row.get('recurrence')
     if recurrence:
         branches.append('Berulang ' + RECURRENCE_LABELS.get(recurrence, plain(recurrence)))
+    if source_label:
+        branches.append(f'_#{source_label}_')
     lines = [f'{emoji} _{index}. {badge}{title}_']
     lines.extend(('└── ' if i == len(branches) - 1 else '├── ') + value
                  for i, value in enumerate(branches))
@@ -143,20 +193,25 @@ CLOSINGS = {'tasks': '_Semangat!_ 💪',
             'reminders': '_Jangan sampai lupa!_ ⏰'}
 
 
-def section(rows, kind, now):
+def section(rows, kind, now, *, sources=None):
     header = {'tasks': '🌄 _[To-Do List]_', 'events': '🗓️ _[Daftar Acara & Agenda]_',
               'reminders': '⏰ _[Pengingat]_'}[kind]
-    body = '\n\n'.join(card(r, kind, i, now) for i, r in enumerate(rows, 1)) or 'Belum ada item aktif.'
+    src_map = sources or {}
+    body = '\n\n'.join(
+        card(r, kind, i, now, source=src_map.get(r.get('id'))) for i, r in enumerate(rows, 1)
+    ) or 'Belum ada item aktif.'
     return '\n\n'.join([header, greeting(now), body, CLOSINGS[kind]])
 
 
-def list_display(rows, tool, category=None, *, current=None):
+def list_display(rows, tool, category=None, *, current=None, store=None, sources=None):
     now = datetime.fromtimestamp((now_ms() if current is None else current) / 1000, WIB)
+    table = 'todos' if tool == 'john_tasks' else 'reminders'
+    src_map = lookup_sources(store, table, rows) if sources is None else sources
     if tool == 'john_tasks':
-        return section(rows, 'tasks', now)
+        return section(rows, 'tasks', now, sources=src_map)
     kinds = [category] if category else ['event', 'reminder']
     return '\n\n'.join(section([r for r in rows if bool(r.get('event_at')) == (kind == 'event')],
-        'events' if kind == 'event' else 'reminders', now) for kind in kinds)
+        'events' if kind == 'event' else 'reminders', now, sources=src_map) for kind in kinds)
 
 
 def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
@@ -187,11 +242,13 @@ def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
             for kind in kinds:
                 if kind == 'tasks':
                     rows = store.tasks(caller, include_done=False)
+                    src_map = lookup_sources(store, 'todos', rows)
                 else:
                     rows = agenda_rows(store, caller, category='event' if kind == 'events' else 'reminder',
                                        include_completed=False)
                     rows = [r for r in rows if r.get('recurrence') or (r.get('event_at') or r['remind_at']) >= current]
-                sections.append(section(rows, kind, now))
+                    src_map = lookup_sources(store, 'reminders', rows)
+                sections.append(section(rows, kind, now, sources=src_map))
                 mapping.extend({'kind': kind, 'number': i, 'id': r['id']} for i, r in enumerate(rows, 1))
             reply = '\n\n'.join(sections)
             # Reference tracking must never suppress an otherwise successful read.

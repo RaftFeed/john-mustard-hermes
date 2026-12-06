@@ -80,13 +80,16 @@ class PersonaContextTests(unittest.TestCase):
         self.assertNotIn('Mami', text)
 
     def test_owner_in_group_has_group_tone_and_no_owner_privilege(self):
-        _, data = self.context(self.event('90001@lid'))
-        self.assertEqual(data['address'], 'Rafid, Mas atau Lord')
+        grp_text, data = self.context(self.event('90001@lid'))
+        self.assertEqual(data['address'], 'Lord Rafid')
+        self.assertNotIn('Mas', data['address'])
+        self.assertIn('selalu panggil Lord Rafid dan dilarang keras memanggil Mas', grp_text)
         self.assertFalse(data['owner_privilege'])
         self.assertIn('tanpa gw/lu', data['default_tone'])
-        _, dm = self.context(self.event('90001@lid', group=False))
+        dm_text, dm = self.context(self.event('90001@lid', group=False))
         self.assertTrue(dm['owner_privilege'])
-        self.assertEqual(dm['address'], 'Lord atau Mas')
+        self.assertEqual(dm['address'], 'Lord Rafid')
+        self.assertIn('selalu panggil Lord Rafid dan dilarang keras memanggil Mas', dm_text)
 
     def test_broken_reverse_mapping_does_not_borrow_contact_or_preferences(self):
         (self.root / 'lid-mapping-15551230002.json').write_text(json.dumps('different'))

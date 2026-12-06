@@ -70,6 +70,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         database = read_config('JOHN_DB_PATH', '')
         if not database:
             raise ValueError('Database John belum dikonfigurasi.')
+        display = None
         store = Store(database)
         try:
             owner_ids = read_config('JOHN_OWNER_IDS', '')
@@ -84,7 +85,10 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                 ):
                     raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
             result = dispatch(store, caller, name, args, read_config, read_session, dispatch_native)
-            if name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':
+            if name in {'john_tasks', 'john_agenda'} and args['action'] == 'list':
+                from .quick_lists import list_display
+                display = list_display(result, name, args.get('category'), store=store)
+            elif name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':
                 if dispatch_native is None:
                     result['native_reminders'] = {'ok': False, 'error': 'Native cron tidak terhubung dalam konteks ini.'}
                 else:
@@ -98,9 +102,8 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         finally:
             store.close()
         response = {'ok': True, 'result': result}
-        if name in {'john_tasks', 'john_agenda'} and args['action'] == 'list':
-            from .quick_lists import list_display
-            response['display'] = list_display(result, name, args.get('category'))
+        if display is not None:
+            response['display'] = display
         return json.dumps(response, ensure_ascii=False)
     except (ValueError, LookupError, PermissionError, TypeError, RuntimeError) as error:
         return json.dumps({'ok': False, 'error_type': type(error).__name__, 'error': str(error)}, ensure_ascii=False)

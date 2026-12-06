@@ -424,9 +424,6 @@ def _execute_proposed_mutation(store, caller, proposal, *, chat_meta, knowledge_
 
     if action == 'create_todo':
         desc = _clean_text(proposal.get('description', ''), 300)
-        if chat_name:
-            tag_note = f'WA #1 ({chat_name})'
-            desc = f'{desc} | {tag_note}' if desc else tag_note
         cat = proposal.get('category') or 'work'
         if cat not in {'work', 'personal', 'campus'}:
             cat = 'work'
