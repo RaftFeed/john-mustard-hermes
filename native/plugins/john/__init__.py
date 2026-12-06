@@ -6,10 +6,12 @@ def register(ctx):
     install_cron_notices()
     from .shared_delivery import install
     install()
-    from .group_context import install_group_observer
+    from .group_context import install_group_observer, install_group_queue_policy
     install_group_observer()
-    from .mentions import install_outbound_mentions
+    install_group_queue_policy()
+    from .mentions import install_outbound_mentions, install_silence_guard
     install_outbound_mentions()
+    install_silence_guard()
     from .tools import register_tools
     from .inbound import pre_gateway_dispatch
     from .speech import FishVoice

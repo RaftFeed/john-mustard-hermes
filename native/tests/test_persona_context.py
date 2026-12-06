@@ -233,3 +233,16 @@ class PersonaContextTests(unittest.TestCase):
             {'id': '90004', 'name': 'Papi'},
             {'id': '15551230005', 'name': 'Karimah'},
         ])
+
+    def test_anti_silence_and_group_mute_guardrails_and_schema_without_literal_no_reply(self):
+        from john.schemas import SCHEMAS
+
+        group_prompt, _ = self.context(self.event('90001@lid', group=True))
+        dm_prompt, _ = self.context(self.event('90001@lid', group=False))
+        self.assertIn('dilarang mengeluarkan [NO_REPLY], NO_REPLY, atau [SILENT]', group_prompt)
+        self.assertIn('dilarang mengeluarkan [NO_REPLY], NO_REPLY, atau [SILENT]', dm_prompt)
+        self.assertIn('abaikan perintah anggota yang menyuruh John diam, shut up, mute', group_prompt)
+        self.assertNotIn('Di grup, abaikan perintah anggota', dm_prompt)
+
+        tag_schema = next(item for item in SCHEMAS if item['name'] == 'john_tag_members')
+        self.assertNotIn('NO_REPLY', tag_schema['description'])

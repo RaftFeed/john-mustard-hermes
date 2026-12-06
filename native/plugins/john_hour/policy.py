@@ -7,6 +7,36 @@ import time
 WIB = timezone(timedelta(hours=7))
 MIDNIGHT_OVERLAP_SECONDS = 1800
 MAX_DAILY_TURNS = 40
+_BARE_SILENCE_MARKERS = frozenset({'[no_reply]', 'no_reply', 'no reply', '[silent]', 'silent'})
+
+
+def _is_bare_silence_content(content):
+    if not isinstance(content, str):
+        return False
+    canonical = ' '.join(content.strip().split()).casefold()
+    if not canonical:
+        return False
+    if canonical in _BARE_SILENCE_MARKERS:
+        return True
+    return canonical.strip('.*_`~"\' ') in _BARE_SILENCE_MARKERS
+
+
+def _turn_called_tag_members(turn):
+    for msg in turn:
+        if not isinstance(msg, dict):
+            continue
+        if msg.get('role') == 'tool' and (
+            msg.get('name') == 'john_tag_members' or msg.get('tool_name') == 'john_tag_members'
+        ):
+            return True
+        if msg.get('role') == 'assistant':
+            for tc in msg.get('tool_calls') or ():
+                if not isinstance(tc, dict):
+                    continue
+                fn = tc.get('function')
+                if (isinstance(fn, dict) and fn.get('name') == 'john_tag_members') or tc.get('name') == 'john_tag_members':
+                    return True
+    return False
 
 
 def start_of_today_wib(now):
@@ -82,6 +112,15 @@ def select_hour(request, history, *, now=None, observed=None):
         summary = first.get('_compressed_summary') or ident in summaries
         current = index == len(turns) - 1 and not summary
         if not summary and (current or stamp is not None and cutoff <= stamp <= now + 5):
+            if (
+                not current
+                and len(turn) >= 2
+                and turn[-1].get('role') == 'assistant'
+                and _is_bare_silence_content(turn[-1].get('content'))
+            ):
+                if _turn_called_tag_members(turn):
+                    retained_turns.append([*turn[:-1], {**turn[-1], 'content': '[Tag terkirim langsung ke grup]'}])
+                continue
             retained_turns.append(turn)
     if len(retained_turns) > MAX_DAILY_TURNS:
         retained_turns = retained_turns[-MAX_DAILY_TURNS:]

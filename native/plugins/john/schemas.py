@@ -69,7 +69,7 @@ SCHEMAS = [
            'Never guess IDs or paths.', ['list', 'get', 'save', 'search'], {'id': ID, 'path': STRING, 'query': STRING}),
     schema('john_tag_members', 'Tag or mention WhatsApp group members: all members or specific individuals. '
            'Available only in WhatsApp group chats. For action=all or action=members, this tool already sends '
-           'the tagged message directly to WhatsApp — reply ONLY [NO_REPLY] after success so it is not sent twice. '
+           'the tagged message directly to WhatsApp; after success, follow the tool result instruction so it is not sent twice. '
            'If tagging all fails (e.g. requires group admin privileges or the group restricts non-admin messages), '
            'returns a descriptive error for honest reporting.',
            ['all', 'members', 'list'],

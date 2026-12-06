@@ -469,3 +469,30 @@ def install_group_observer():
     """Idempotently capture unmentioned WhatsApp group messages before adapter drops them."""
     from .wa_hooks import register_whatsapp_adapter_patch
     register_whatsapp_adapter_patch(_patch_whatsapp_adapter)
+
+
+def _is_whatsapp_group_source(source):
+    platform = getattr(getattr(source, 'platform', None), 'value', getattr(source, 'platform', ''))
+    return str(platform).casefold() == 'whatsapp' and getattr(source, 'chat_type', '') == 'group'
+
+
+def install_group_queue_policy():
+    """Idempotently force FIFO queue busy mode for WhatsApp groups to prevent cross-user /steer."""
+    try:
+        from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    except ImportError:
+        return
+
+    for attr in ('_effective_busy_input_mode', '_effective_busy_text_mode'):
+        original = getattr(GatewayConfigLoadersMixin, attr, None)
+        if original is None or getattr(original, '_john_group_queue_policy', False):
+            continue
+
+        @wraps(original)
+        def wrapper(self, source, _orig=original):
+            if _is_whatsapp_group_source(source):
+                return 'queue'
+            return _orig(self, source)
+
+        wrapper._john_group_queue_policy = True
+        setattr(GatewayConfigLoadersMixin, attr, wrapper)

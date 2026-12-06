@@ -15,10 +15,13 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 from john.inbound import pre_gateway_dispatch
 from john.mentions import (
+    UNEXPECTED_SILENCE_FALLBACK,
     cache_group_participants,
     clear_memory,
     consume_direct_tag_suppression,
     install_outbound_mentions,
+    install_silence_guard,
+    is_bare_silence_marker,
     record_direct_tag_send,
     remember_chat_member_name,
     remember_chat_participants,
@@ -633,6 +636,124 @@ class MentionResolutionTests(unittest.TestCase):
         self.assertFalse(kwargs['allow_commitments'])
         self.assertFalse(kwargs['allow_corrections'])
         self.assertFalse(kwargs['allow_world'])
+
+    def test_is_bare_silence_marker_variants_and_prose(self):
+        for marker in ('[NO_REPLY]', 'NO_REPLY', ' [no_reply] ', 'NO  REPLY', '*[NO_REPLY]*', '[SILENT]', 'SILENT', '`NO_REPLY`'):
+            self.assertTrue(is_bare_silence_marker(marker), msg=marker)
+        for non_marker in ('gw ngeluarin [NO_REPLY]', 'NO_REPLY berarti diam', '', '   ', None, '[NO_REPLY'):
+            self.assertFalse(is_bare_silence_marker(non_marker), msg=repr(non_marker))
+
+    def test_install_silence_guard_rejects_unexpected_silence_and_allows_post_tag_or_machinery(self):
+        import asyncio
+
+        def fake_silence_allowed(display_kind, reply_expected=None):
+            return display_kind == 'internal_notification' or reply_expected is False
+
+        class FakeTurnPersistenceMixin:
+            async def _hmwa_shape_agent_response(
+                self, agent_result, source, history, session_entry, session_key,
+                _quick_key, run_generation, _run_start_session_id, _platform_name, _msg_start_time,
+                persist_user_display_kind=None, reply_expected=None,
+            ):
+                resp = agent_result.get('final_response') or ''
+                msgs = agent_result.get('messages', [])
+                if resp == 'NO_REPLY':
+                    if fake_silence_allowed(persist_user_display_kind, reply_expected):
+                        return resp, True, msgs
+                    return '⚠️ The model returned only a silence marker.', False, msgs
+                return resp, False, msgs
+
+        fake_gateway = SimpleNamespace(
+            run_turn_persistence=SimpleNamespace(GatewayTurnPersistenceMixin=FakeTurnPersistenceMixin),
+            response_filters=SimpleNamespace(silence_allowed=fake_silence_allowed),
+            session_context=SimpleNamespace(get_session_env=lambda _k, d='': d),
+        )
+        with patch.dict(sys.modules, {
+            'gateway': fake_gateway,
+            'gateway.run_turn_persistence': fake_gateway.run_turn_persistence,
+            'gateway.response_filters': fake_gateway.response_filters,
+            'gateway.session_context': fake_gateway.session_context,
+        }):
+            install_silence_guard()
+            wrapped = FakeTurnPersistenceMixin._hmwa_shape_agent_response
+            install_silence_guard()
+            self.assertIs(FakeTurnPersistenceMixin._hmwa_shape_agent_response, wrapped)
+            self.assertTrue(getattr(wrapped, '_john_silence_guard', False))
+
+            runner = FakeTurnPersistenceMixin()
+            wa_group = SimpleNamespace(platform=SimpleNamespace(value='whatsapp'), chat_id=self.group_id)
+            tg_group = SimpleNamespace(platform=SimpleNamespace(value='telegram'), chat_id='12345')
+            msgs = [{'role': 'user', 'content': 'hi'}]
+
+            def call(agent_result, src=wa_group, *, kind=None, reply_expected=None):
+                return asyncio.run(runner._hmwa_shape_agent_response(
+                    agent_result, src, [], None, 'sess', 'qk', 1, 's1', 'whatsapp', 0.0,
+                    persist_user_display_kind=kind, reply_expected=reply_expected,
+                ))
+
+            # Post-john_tag_members [NO_REPLY] and NO_REPLY turn into clean intentional silence.
+            for marker in ('[NO_REPLY]', 'NO_REPLY'):
+                record_direct_tag_send(self.group_id)
+                with self.assertLogs('john.mentions', level='INFO') as logs:
+                    resp, silent, out_msgs = call({'final_response': marker, 'messages': msgs})
+                self.assertEqual((resp, silent, out_msgs), ('', True, msgs))
+                self.assertFalse(consume_direct_tag_suppression(self.group_id))
+                self.assertTrue(any('Suppressed post-tag silence marker' in line for line in logs.output))
+
+            # Addressed human WA turns without direct tag send must never stay silent.
+            for marker in ('[NO_REPLY]', 'NO_REPLY', '[SILENT]'):
+                with self.assertLogs('john.mentions', level='WARNING') as logs:
+                    resp, silent, out_msgs = call({'final_response': marker, 'messages': msgs})
+                self.assertEqual((resp, silent, out_msgs), (UNEXPECTED_SILENCE_FALLBACK, False, msgs))
+                self.assertTrue(any('Rejected unexpected silence marker' in line for line in logs.output))
+
+            # Machinery / reply_expected=False / failed / non-WhatsApp pass through unchanged.
+            self.assertEqual(call({'final_response': 'NO_REPLY', 'messages': msgs}, kind='internal_notification'),
+                             ('NO_REPLY', True, msgs))
+            self.assertEqual(call({'final_response': '[NO_REPLY]', 'messages': msgs}, reply_expected=False),
+                             ('[NO_REPLY]', False, msgs))
+            self.assertEqual(call({'failed': True, 'final_response': '[NO_REPLY]', 'messages': msgs}),
+                             ('[NO_REPLY]', False, msgs))
+            self.assertEqual(call({'final_response': '[NO_REPLY]', 'messages': msgs}, src=tg_group),
+                             ('[NO_REPLY]', False, msgs))
+
+    def test_outbound_no_reply_logs_warning_without_active_tag_send(self):
+        import asyncio
+
+        class FakeAdapter:
+            def __init__(self):
+                self._profile_home = None
+                self._session_path = None
+                self._running = False
+                self._http_session = None
+
+            async def _post_bridge_message(self, path, payload, *, timeout):
+                return SimpleNamespace(success=True, message_id='ok')
+
+        fake_mod = SimpleNamespace(WhatsAppAdapter=FakeAdapter, _standalone_send=None, to_whatsapp_jid=lambda v: v)
+        fake_plugins = SimpleNamespace(platforms=SimpleNamespace(whatsapp=SimpleNamespace(adapter=fake_mod)))
+        with patch.dict(sys.modules, {
+            'plugins': fake_plugins,
+            'plugins.platforms': fake_plugins.platforms,
+            'plugins.platforms.whatsapp': fake_plugins.platforms.whatsapp,
+            'plugins.platforms.whatsapp.adapter': fake_mod,
+        }):
+            install_outbound_mentions()
+            adapter = FakeAdapter()
+            with self.assertLogs('john.mentions', level='WARNING') as warn_logs:
+                res = asyncio.run(adapter._post_bridge_message(
+                    'send', {'chatId': self.group_id, 'message': '[NO_REPLY]'}, timeout=30,
+                ))
+            self.assertTrue(res.success)
+            self.assertTrue(any('Suppressed unexpected outbound' in line for line in warn_logs.output))
+
+            record_direct_tag_send(self.group_id)
+            with self.assertLogs('john.mentions', level='INFO') as info_logs:
+                res_tag = asyncio.run(adapter._post_bridge_message(
+                    'send', {'chatId': self.group_id, 'message': '[NO_REPLY]'}, timeout=30,
+                ))
+            self.assertTrue(res_tag.success)
+            self.assertTrue(any('after direct john_tag_members send' in line for line in info_logs.output))
 
 
 if __name__ == '__main__':

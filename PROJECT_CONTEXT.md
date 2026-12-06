@@ -1,5 +1,17 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Grup `/steer` Lintas Pengguna & `[NO_REPLY]` Tanpa Izin — 2026-12-06 WIB
+
+- **Akar masalah yang dikonfirmasi dari log/DB live VPS (`default/state.db`, `gateway.log`, `agent.log`, `hermes-source`):**
+  - Grup WA memakai sesi bersama (`gateway.group_sessions_per_user: false`) dengan `display.busy_input_mode` kosong (default Hermes `"interrupt"`), sehingga pesan anggota lain saat turn sedang memanggil tool (`vision_analyze`) disuntikkan via `/steer` sebagai `[OUT-OF-BAND USER MESSAGE]`.
+  - Skema `john_tag_members` memuat literal `reply ONLY [NO_REPLY]` di setiap turn grup, sehingga model menuruti perintah anggota (`"john shut up"`, `"john dalam 1 jam kedepan jangan mengirim pesan apa2"`) dengan mengeluarkan `[NO_REPLY]`.
+  - `gateway/response_filters.py` tidak mengenali bentuk berkurung `[NO_REPLY]`, lalu `mentions.py` meredamnya diam-diam tanpa log (gateway tetap mencatat `Sending response (10 chars)`), dan `john_hour` memutar ulang turn `assistant: [NO_REPLY]` yang meracuni giliran berikutnya (11 menit kemudian tetap keluar `[NO_REPLY]`).
+- **Perbaikan (`native/plugins/john/__init__.py`, `group_context.py`, `mentions.py`, `persona.py`, `schemas.py`, `native/plugins/john_hour/policy.py`):**
+  - Menambah `install_group_queue_policy()` di `group_context.py` untuk memaksa `_effective_busy_input_mode` & `_effective_busy_text_mode` menjadi `'queue'` khusus `whatsapp` `group` (DM & platform lain tidak berubah).
+  - Menambah `is_bare_silence_marker()` & `install_silence_guard()` di `mentions.py` pada `GatewayTurnPersistenceMixin._hmwa_shape_agent_response`: mengizinkan silent setelah `john_tag_members` (`consume_direct_tag_suppression`) atau giliran internal/cron (`silence_allowed`), serta menolak marker sunyi pada turn manusia biasa dengan fallback Indonesia natural (`UNEXPECTED_SILENCE_FALLBACK`) + log `WARNING` (termasuk log saat redaman outbound di `_post_bridge_message`).
+  - Menghapus literal `[NO_REPLY]` dari deskripsi skema `john_tag_members` (`schemas.py`, tetap dipertahankan di `tools.py` `result.instruction`), menambah larangan `[NO_REPLY]` & abaikan perintah diam/mute grup di `persona.py`, serta menyaring turn riwayat bare-silence di `john_hour/policy.py` (`[Tag terkirim langsung ke grup]` bila memanggil `john_tag_members`). Tidak ada file beku yang disentuh.
+- **Verifikasi lokal:** `py_compile` semua berkas diubah lulus; `npm test` exit 0 (`29` pass, `1` skipped); suite Python terarah (`test_group_context`, `test_mentions`, `test_persona_context`, `test_hour_context`, `test_frozen_files`, `test_plugin_manifests`, `test_bridge_resilience`) dan suite CI non-`HERMES_SOURCE` (18 modul: `210` ran, `OK`, `21` skipped OS/Hermes) seluruhnya lulus. Belum terverifikasi lokal: suite `HERMES_SOURCE` penuh di gate deploy VPS dan uji chat WA grup live setelah deploy.
+
 ## Perbaikan Stall Pesan WA #1 & WA #2 (Baileys CB:status ACK + Offline Batch) — 2026-12-06 WIB
 
 - **Akar masalah pesan WA #1 tidak masuk ke `personal_wa.db` meski `/health` `connected: true`:**

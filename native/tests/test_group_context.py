@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 from john.group_context import (
     clear_memory,
     install_group_observer,
+    install_group_queue_policy,
     latest_observed_group_video,
     observe_skipped_group_event,
     observe_unmentioned_message,
@@ -436,6 +437,45 @@ class GroupContextTests(unittest.TestCase):
         prompt = observed_group_prompt(self._addressed_event(), read_config=self.config.get)
         self.assertIn('Inget co', prompt)
         self.assertIn('Tiap Jam 00.00 update knowledge', prompt)
+
+    def test_install_group_queue_policy_forces_queue_only_for_whatsapp_groups(self):
+        class FakeConfigLoadersMixin:
+            def _effective_busy_input_mode(self, _source):
+                return 'interrupt'
+
+            def _effective_busy_text_mode(self, _source):
+                return 'interrupt'
+
+        fake_gateway = SimpleNamespace(
+            run_config_loaders=SimpleNamespace(GatewayConfigLoadersMixin=FakeConfigLoadersMixin)
+        )
+        with patch.dict(sys.modules, {
+            'gateway': fake_gateway,
+            'gateway.run_config_loaders': fake_gateway.run_config_loaders,
+        }):
+            install_group_queue_policy()
+            first_input = FakeConfigLoadersMixin._effective_busy_input_mode
+            first_text = FakeConfigLoadersMixin._effective_busy_text_mode
+            install_group_queue_policy()
+            self.assertIs(FakeConfigLoadersMixin._effective_busy_input_mode, first_input)
+            self.assertIs(FakeConfigLoadersMixin._effective_busy_text_mode, first_text)
+            self.assertTrue(getattr(first_input, '_john_group_queue_policy', False))
+            self.assertTrue(getattr(first_text, '_john_group_queue_policy', False))
+
+            loader = FakeConfigLoadersMixin()
+            wa_group = SimpleNamespace(platform=SimpleNamespace(value='whatsapp'), chat_type='group')
+            wa_group_str = SimpleNamespace(platform='whatsapp', chat_type='group')
+            wa_dm = SimpleNamespace(platform=SimpleNamespace(value='whatsapp'), chat_type='dm')
+            tg_group = SimpleNamespace(platform=SimpleNamespace(value='telegram'), chat_type='group')
+
+            self.assertEqual(loader._effective_busy_input_mode(wa_group), 'queue')
+            self.assertEqual(loader._effective_busy_text_mode(wa_group), 'queue')
+            self.assertEqual(loader._effective_busy_input_mode(wa_group_str), 'queue')
+            self.assertEqual(loader._effective_busy_text_mode(wa_group_str), 'queue')
+            self.assertEqual(loader._effective_busy_input_mode(wa_dm), 'interrupt')
+            self.assertEqual(loader._effective_busy_text_mode(wa_dm), 'interrupt')
+            self.assertEqual(loader._effective_busy_input_mode(tg_group), 'interrupt')
+            self.assertEqual(loader._effective_busy_text_mode(tg_group), 'interrupt')
 
 
 if __name__ == '__main__':

@@ -194,3 +194,54 @@ class HourContextTests(unittest.TestCase):
                         handle.close()
         finally:
             SessionLifecycleMixin._route_reset_reason = original
+
+    def test_select_hour_drops_poisoned_bare_silence_turns_and_preserves_prose(self):
+        morning = datetime(2026, 12, 6, 9, 0, tzinfo=WIB).timestamp()
+        noon = datetime(2026, 12, 6, 12, 0, tzinfo=WIB).timestamp()
+        messages = [
+            {'role': 'system', 'content': 's'},
+            {'role': 'user', 'content': '[Rafid] Ye ga john', 'timestamp': morning},
+            {'role': 'assistant', 'content': '', 'tool_calls': [{'id': 'c1', 'function': {'name': 'vision_analyze'}}]},
+            {'role': 'tool', 'tool_call_id': 'c1', 'name': 'vision_analyze', 'content': '{"success": true}'},
+            {'role': 'user', 'content': '[OUT-OF-BAND USER MESSAGE]\njohn shut up', 'timestamp': morning + 20},
+            {'role': 'assistant', 'content': '[NO_REPLY]'},
+            {'role': 'user', 'content': '[Adillah] john jangan kirim pesan', 'timestamp': morning + 35},
+            {'role': 'assistant', 'content': 'NO_REPLY'},
+            {'role': 'user', 'content': 'tes silent', 'timestamp': morning + 60},
+            {'role': 'assistant', 'content': '[SILENT]'},
+            {'role': 'user', 'content': 'kemarin keluar [NO_REPLY] ya', 'timestamp': morning + 90},
+            {'role': 'assistant', 'content': 'Iya, kemarin sempat ada [NO_REPLY] di log.'},
+            {'role': 'user', 'content': 'halo john', 'timestamp': noon},
+        ]
+        before = copy.deepcopy(messages)
+        result = select_hour(messages, messages, now=noon)
+        self.assertEqual(messages, before)
+        contents = [m.get('content') for m in result]
+        self.assertIn('[Rafid] Ye ga john', contents)
+        self.assertIn('Iya, kemarin sempat ada [NO_REPLY] di log.', contents)
+        self.assertIn('halo john', contents)
+        self.assertNotIn('[NO_REPLY]', contents)
+        self.assertNotIn('NO_REPLY', contents)
+        self.assertNotIn('[SILENT]', contents)
+        self.assertNotIn('[Adillah] john jangan kirim pesan', contents)
+        self.assertNotIn('[OUT-OF-BAND USER MESSAGE]\njohn shut up', contents)
+
+    def test_select_hour_keeps_tag_members_turn_with_sanitized_summary_and_unmutated_input(self):
+        morning = datetime(2026, 12, 6, 9, 0, tzinfo=WIB).timestamp()
+        noon = datetime(2026, 12, 6, 12, 0, tzinfo=WIB).timestamp()
+        messages = [
+            {'role': 'system', 'content': 's'},
+            {'role': 'user', 'content': 'tag semua dong john', 'timestamp': morning},
+            {'role': 'assistant', 'content': '', 'tool_calls': [{'id': 't1', 'function': {'name': 'john_tag_members'}}]},
+            {'role': 'tool', 'tool_call_id': 't1', 'name': 'john_tag_members', 'content': '{"ok": true}'},
+            {'role': 'assistant', 'content': '[NO_REPLY]'},
+            {'role': 'user', 'content': 'thanks', 'timestamp': noon},
+        ]
+        before = copy.deepcopy(messages)
+        result = select_hour(messages, messages, now=noon)
+        self.assertEqual(messages, before)
+        contents = [m.get('content') for m in result]
+        self.assertIn('tag semua dong john', contents)
+        self.assertIn('[Tag terkirim langsung ke grup]', contents)
+        self.assertNotIn('[NO_REPLY]', contents)
+        self.assertEqual(result[-1]['content'], 'thanks')

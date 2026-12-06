@@ -3,6 +3,7 @@
 from contextlib import closing
 from functools import wraps
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -11,6 +12,11 @@ import threading
 import time
 
 from .identity import read_profile_env as _read_profile_env
+
+logger = logging.getLogger(__name__)
+
+_BARE_SILENCE_MARKERS = frozenset({'[no_reply]', 'no_reply', 'no reply', '[silent]', 'silent'})
+UNEXPECTED_SILENCE_FALLBACK = 'Eh bentar, tadi sempat ke-skip. Coba panggil lagi ya.'
 
 _LOCK = threading.RLock()
 _CHAT_PARTICIPANTS = {}  # chat_id -> {'jids': tuple[str, ...], 'authoritative': bool, 'at': float}
@@ -610,11 +616,15 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
                     is_cron = get_session_env('HERMES_CRON_SESSION', '') == '1'
                 except Exception:
                     is_cron = False
-                if msg_text.casefold() in {'[no_reply]', 'no_reply'}:
-                    if chat_id and not is_cron:
-                        consume_direct_tag_suppression(chat_id)
+                if is_bare_silence_marker(msg_text):
+                    had_direct_tag = bool(chat_id and not is_cron and consume_direct_tag_suppression(chat_id))
+                    if had_direct_tag:
+                        logger.info('Suppressed outbound %r for %s after direct john_tag_members send', msg_text, chat_id)
+                    else:
+                        logger.warning('Suppressed unexpected outbound %r for %s (no active direct tag send)', msg_text, chat_id)
                     return _suppressed_send_result(wa_mod, 'no_reply')
                 if not is_cron and chat_id and consume_direct_tag_suppression(chat_id):
+                    logger.info('Suppressed duplicate outbound reply for %s after direct john_tag_members send', chat_id)
                     return _suppressed_send_result(wa_mod, 'direct_tag_already_sent')
             if path in ('send', 'send-media') and isinstance(payload, dict):
                 text_key = 'message' if path == 'send' else 'caption'
@@ -690,6 +700,82 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
 
         standalone_send._john_outbound_mentions = True
         wa_mod._standalone_send = standalone_send
+
+
+def is_bare_silence_marker(text):
+    """True when *text* is solely a silence sentinel (with optional edge punctuation)."""
+    if not isinstance(text, str):
+        return False
+    canonical = ' '.join(text.strip().split()).casefold()
+    if not canonical:
+        return False
+    if canonical in _BARE_SILENCE_MARKERS:
+        return True
+    return canonical.strip('.*_`~"\' ') in _BARE_SILENCE_MARKERS
+
+
+def install_silence_guard():
+    """Idempotently reject unexpected silence markers on addressed WhatsApp turns."""
+    try:
+        from gateway.run_turn_persistence import GatewayTurnPersistenceMixin
+    except ImportError:
+        return
+
+    original = getattr(GatewayTurnPersistenceMixin, '_hmwa_shape_agent_response', None)
+    if original is None or getattr(original, '_john_silence_guard', False):
+        return
+
+    @wraps(original)
+    async def shape_agent_response(self, agent_result, source, *args, **kwargs):
+        response, intentional_silence, agent_messages = await original(self, agent_result, source, *args, **kwargs)
+        platform = getattr(getattr(source, 'platform', None), 'value', getattr(source, 'platform', ''))
+        if str(platform).casefold() != 'whatsapp':
+            return response, intentional_silence, agent_messages
+        if not isinstance(agent_result, dict) or agent_result.get('failed'):
+            return response, intentional_silence, agent_messages
+        raw_final = str(agent_result.get('final_response') or '').strip()
+        if not is_bare_silence_marker(raw_final):
+            return response, intentional_silence, agent_messages
+
+        chat_id = str(getattr(source, 'chat_id', '') or '')
+        is_cron = False
+        try:
+            from gateway.session_context import get_session_env
+            is_cron = get_session_env('HERMES_CRON_SESSION', '') == '1'
+        except Exception:
+            is_cron = False
+
+        if not is_cron and chat_id and consume_direct_tag_suppression(chat_id):
+            logger.info('Suppressed post-tag silence marker %r for %s', raw_final, chat_id)
+            return '', True, agent_messages
+
+        persist_kind = kwargs['persist_user_display_kind'] if 'persist_user_display_kind' in kwargs else (
+            args[8] if len(args) >= 9 else None
+        )
+        reply_expected = kwargs['reply_expected'] if 'reply_expected' in kwargs else (
+            args[9] if len(args) >= 10 else None
+        )
+        silence_kind = agent_result.get('queued_terminal_display_kind', persist_kind)
+        silence_reply_expected = agent_result.get('queued_terminal_reply_expected', reply_expected)
+
+        allowed = False
+        try:
+            from gateway.response_filters import silence_allowed
+            allowed = bool(silence_allowed(silence_kind, silence_reply_expected))
+        except Exception:
+            allowed = False
+
+        if allowed or is_cron:
+            return response, intentional_silence, agent_messages
+
+        logger.warning(
+            'Rejected unexpected silence marker %r on addressed WhatsApp turn for chat=%s',
+            raw_final, chat_id or 'unknown',
+        )
+        return UNEXPECTED_SILENCE_FALLBACK, False, agent_messages
+
+    shape_agent_response._john_silence_guard = True
+    GatewayTurnPersistenceMixin._hmwa_shape_agent_response = shape_agent_response
 
 
 def install_outbound_mentions():
