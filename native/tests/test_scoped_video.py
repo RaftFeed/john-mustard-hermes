@@ -292,3 +292,44 @@ class ScopedVideoTests(unittest.TestCase):
             res = asyncio.run(analyze_video(self.video, 'Razita lagi apa?'))
 
         self.assertEqual(json.loads(res), {'success': True, 'analysis': 'Storyboard melihat Razita menggambar.'})
+
+    def test_adaptive_video_profiles_scale_bitrate_by_duration_and_skip_extreme_lengths(self):
+        from john.attachments import MAX_NATIVE_INLINE_BYTES, _adaptive_video_profiles, _transcode_compact_mp4
+
+        # 30s clip: fast CRF pass first, followed by VBV fallback
+        short = _adaptive_video_profiles(30.0)
+        self.assertEqual(short[0]['mode'], 'crf')
+        self.assertEqual(short[1]['mode'], 'cbr')
+
+        # 180s (3 min) & 300s (5 min) clips: go straight to duration-targeted VBV bitrate fitting <= 3.8 MB
+        for dur in (180.0, 300.0):
+            profs = _adaptive_video_profiles(dur)
+            self.assertGreaterEqual(len(profs), 2)
+            self.assertEqual(profs[0]['mode'], 'cbr')
+            est_bytes = (profs[0]['video_kbps'] + profs[0]['audio_kbps']) * 1000 / 8 * dur
+            self.assertLessEqual(est_bytes, MAX_NATIVE_INLINE_BYTES)
+
+        # 15 min clip (900s): skip native transcode immediately (falls back to storyboard + Whisper)
+        self.assertEqual(_adaptive_video_profiles(900.0), ())
+        with patch('john.attachments._find_binary', return_value='/usr/bin/ffmpeg'), \
+                patch('john.attachments._probe_duration_seconds', return_value=900.0), \
+                patch('john.attachments.subprocess.run') as mock_run:
+            self.assertIsNone(_transcode_compact_mp4(self.video, self.root / 'out.mp4'))
+            mock_run.assert_not_called()
+
+        # 3 min clip invokes ffmpeg with -b:v and -maxrate VBV flags
+        out_path = self.root / 'compact_3m.mp4'
+
+        def fake_run(cmd, **_kw):
+            out_path.write_bytes(b'x' * 1024)
+            return SimpleNamespace(returncode=0)
+
+        with patch('john.attachments._find_binary', return_value='/usr/bin/ffmpeg'), \
+                patch('john.attachments._probe_duration_seconds', return_value=180.0), \
+                patch('john.attachments.subprocess.run', side_effect=fake_run) as mock_run:
+            result = _transcode_compact_mp4(self.video, out_path)
+        self.assertEqual(result, out_path)
+        argv = mock_run.call_args.args[0]
+        self.assertIn('-b:v', argv)
+        self.assertIn('-maxrate', argv)
+        self.assertIn('-bufsize', argv)

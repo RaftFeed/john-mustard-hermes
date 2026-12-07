@@ -262,31 +262,70 @@ def _extract_video_transcript(video_path, temp_dir):
     return ''
 
 
+def _adaptive_video_profiles(duration, *, max_bytes=MAX_NATIVE_INLINE_BYTES):
+    """Build ordered ffmpeg encode profiles sized from video duration to fit *max_bytes*."""
+    dur = max(1.0, float(duration or 10.0))
+    target_bytes = int(max_bytes * 0.88)
+    total_kbps = int((target_bytes * 8) / (dur * 1000))
+    # Too long (>~6 min) to fit intelligible native MP4+audio under 9Router's 5 MiB base64 cap.
+    if total_kbps < 72:
+        return ()
+    audio_kbps = 64 if total_kbps >= 260 else (48 if total_kbps >= 160 else 32)
+    video_kbps = max(48, min(900, total_kbps - audio_kbps))
+    if video_kbps >= 350:
+        max_edge, fps = 640, 12
+    elif video_kbps >= 180:
+        max_edge, fps = 480, 8
+    else:
+        max_edge, fps = 360, 5
+
+    profiles = []
+    if dur <= 60.0 and video_kbps >= 350:
+        profiles.append({'mode': 'crf', 'max_edge': 640, 'crf': 30, 'fps': 12, 'audio_kbps': 64})
+    profiles.append({
+        'mode': 'cbr', 'max_edge': max_edge, 'video_kbps': video_kbps,
+        'fps': fps, 'audio_kbps': audio_kbps,
+    })
+    tighter_v = max(40, int(video_kbps * 0.75))
+    profiles.append({
+        'mode': 'cbr', 'max_edge': min(max_edge, 420), 'video_kbps': tighter_v,
+        'fps': min(fps, 5), 'audio_kbps': min(audio_kbps, 32),
+    })
+    return tuple(profiles)
+
+
 def _transcode_compact_mp4(video_path, output_path, *, max_bytes=MAX_NATIVE_INLINE_BYTES):
     """Downscale an oversized video (landscape or portrait) to MP4+audio under *max_bytes*."""
     ffmpeg = _find_binary('ffmpeg')
     if not ffmpeg:
         return None
+    duration = _probe_duration_seconds(video_path)
+    profiles = _adaptive_video_profiles(duration, max_bytes=max_bytes)
+    if not profiles:
+        return None
     out = Path(output_path)
-    # Try 640px/12fps first; if a longer clip is still >max_bytes, retry tighter at 480px/8fps.
-    profiles = (
-        ('640', '30', '12', '64k'),
-        ('480', '35', '8', '48k'),
-    )
-    for max_edge, crf, fps, audio_br in profiles:
+    for prof in profiles:
+        max_edge = prof['max_edge']
+        cmd = [
+            ffmpeg, '-nostdin', '-y', '-i', str(video_path),
+            '-vf', f'scale={max_edge}:{max_edge}:force_original_aspect_ratio=decrease,'
+                   'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:v', 'libx264', '-preset', 'ultrafast',
+        ]
+        if prof['mode'] == 'crf':
+            cmd.extend(['-crf', str(prof['crf'])])
+        else:
+            v_br = f"{prof['video_kbps']}k"
+            buf = f"{prof['video_kbps'] * 2}k"
+            cmd.extend(['-b:v', v_br, '-maxrate', v_br, '-bufsize', buf])
+        cmd.extend([
+            '-r', str(prof['fps']),
+            '-c:a', 'aac', '-ac', '1', '-b:a', f"{prof['audio_kbps']}k",
+            '-movflags', '+faststart',
+            str(out),
+        ])
         try:
-            res = subprocess.run(
-                [
-                    ffmpeg, '-nostdin', '-y', '-i', str(video_path),
-                    '-vf', f'scale={max_edge}:{max_edge}:force_original_aspect_ratio=decrease,'
-                           'scale=trunc(iw/2)*2:trunc(ih/2)*2',
-                    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', crf, '-r', fps,
-                    '-c:a', 'aac', '-ac', '1', '-b:a', audio_br,
-                    '-movflags', '+faststart',
-                    str(out),
-                ],
-                capture_output=True, timeout=45, check=False,
-            )
+            res = subprocess.run(cmd, capture_output=True, timeout=60, check=False)
             if res.returncode == 0 and out.is_file() and 0 < out.stat().st_size <= max_bytes:
                 return out
         except Exception:

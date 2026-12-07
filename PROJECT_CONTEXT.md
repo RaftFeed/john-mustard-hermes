@@ -7,7 +7,7 @@
   - Selain itu filter lama `scale='min(640,iw):-2'` hanya mengecilkan lebar sehingga video potret (`474x850`) tidak dikompres optimal.
 - **Perbaikan (`native/plugins/john/attachments.py`, `native/tests/test_scoped_video.py`):**
   - Menurunkan `MAX_NATIVE_INLINE_BYTES` dari `6 MiB` menjadi **`3,800,000` byte** (~`5.07 MiB` base64, selalu di bawah batas drop `5,242,880` byte 9Router).
-  - Mengubah `_transcode_compact_mp4()` memakai batas sisi terpanjang `640px` (`force_original_aspect_ratio=decrease` + genap `trunc`) untuk video lanskap & potret, dengan retry kedua `480px`/`8fps`/`crf 35` untuk klip lebih panjang sebelum jatuh ke storyboard + Whisper.
+  - Mengubah `_transcode_compact_mp4()` memakai batas sisi terpanjang `640px` (`force_original_aspect_ratio=decrease` + genap `trunc`) untuk video lanskap & potret serta profil bitrate adaptif berbasis durasi (`_adaptive_video_profiles`: CRF cepat untuk `<=60s`, VBV `-b:v`/`-maxrate`/`-bufsize` target `~3.34 MB` untuk klip 1-5 menit, dan skip langsung ke storyboard + Whisper bila `>~6` menit).
   - Menambah deteksi `_looks_like_missing_video_reply()` pada hasil native `ag/` agar balasan palsu-sukses "tidak ada video terlampir" otomatis jatuh ke fallback storyboard + transkrip.
 
 ## Perbaikan Analisis Video WA >10 MB (`attachments.py`) — 2026-12-07 WIB
