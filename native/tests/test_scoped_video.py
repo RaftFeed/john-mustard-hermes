@@ -262,3 +262,33 @@ class ScopedVideoTests(unittest.TestCase):
 
         self.assertEqual(json.loads(res), {'success': True, 'analysis': 'Fallback storyboard sukses.'})
         vision_mod._run_analysis.assert_not_awaited()
+
+    def test_5mb_video_transcodes_under_9router_5mb_base64_drop_limit_and_missing_reply_falls_back(self):
+        from john.attachments import MAX_NATIVE_INLINE_BYTES
+
+        # Raw threshold must stay strictly below 5 MiB base64 (5,242,880 * 3/4 = 3,932,160 bytes)
+        self.assertLessEqual(MAX_NATIVE_INLINE_BYTES, 3_900_000)
+
+        # If native provider silently drops media and replies "tidak ada video yang terlampir",
+        # analyze_video must reject that false-success and fall back to storyboard + transcript.
+        async def fake_vision(image_url, prompt, model=None, **_kw):
+            return json.dumps({'success': True, 'analysis': 'Storyboard melihat Razita menggambar.'})
+
+        vision_mod = SimpleNamespace(
+            _configured_aux_model=lambda *_a, **_k: 'ag/gemini-4-hydrogen-medium',
+            _cfg_auxiliary=lambda *_a, **_k: {'provider': 'custom', 'base_url': 'http://localhost:20128/v1'},
+            _detect_video_mime_type=lambda _p: 'video/mp4',
+            _run_analysis=AsyncMock(return_value=json.dumps({
+                'success': True,
+                'analysis': 'Maaf, tidak ada video yang terlampir atau tersedia untuk saya lihat dan dengar.',
+            })),
+            vision_analyze_tool=fake_vision,
+        )
+        with patch.dict(sys.modules, {
+            'tools': SimpleNamespace(vision_tools=vision_mod),
+            'tools.vision_tools': vision_mod,
+        }), patch('john.attachments._build_storyboard_jpeg', side_effect=lambda _s, dst: Path(dst).write_bytes(b'jpg')), \
+                patch('john.attachments._extract_video_transcript', return_value=''):
+            res = asyncio.run(analyze_video(self.video, 'Razita lagi apa?'))
+
+        self.assertEqual(json.loads(res), {'success': True, 'analysis': 'Storyboard melihat Razita menggambar.'})

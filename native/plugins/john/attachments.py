@@ -6,6 +6,7 @@ import json
 import logging
 import math
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -22,9 +23,20 @@ _ttl = 600
 
 VIDEO_EXTENSIONS = frozenset({'.mp4', '.webm', '.mov', '.avi', '.wmv', '.3gp', '.mkv', '.gif'})
 MAX_VIDEO_BYTES = 64 * 1024 * 1024
-# 9Router's default JSON body limit is 10 MiB; ~6 MiB raw encodes to ~8 MiB base64 JSON.
-MAX_NATIVE_INLINE_BYTES = 6 * 1024 * 1024
+# 9Router's Gemini translator silently drops `image_url` data URLs whose base64
+# payload exceeds 5,242,880 bytes (5 MiB = 3,932,160 raw bytes). Keep raw inline
+# video strictly under 3.8 MB (~5.07 MB base64) so frames are never dropped.
+MAX_NATIVE_INLINE_BYTES = 3_800_000
 _TRANSIENT_VISION_PATTERNS = ('502', 'bad_gateway', 'no active connections', 'connection', 'not found')
+_MISSING_VIDEO_REPLY_RE = re.compile(
+    r'(?i)(?:'
+    r'tidak ada video yang (?:terlampir|dilampirkan|tersedia)|'
+    r'belum (?:ada|melampirkan|mengunggah) video|'
+    r'silakan (?:unggah|lampirkan|kirim) videonya|'
+    r'no video (?:is |was )?(?:attached|provided|included)|'
+    r'didn\'?t (?:attach|include|provide) (?:a |any )?video'
+    r')'
+)
 
 
 def permitted(path, roots):
@@ -251,28 +263,39 @@ def _extract_video_transcript(video_path, temp_dir):
 
 
 def _transcode_compact_mp4(video_path, output_path, *, max_bytes=MAX_NATIVE_INLINE_BYTES):
-    """Downscale an oversized video to a compact MP4+audio stream under *max_bytes*."""
+    """Downscale an oversized video (landscape or portrait) to MP4+audio under *max_bytes*."""
     ffmpeg = _find_binary('ffmpeg')
     if not ffmpeg:
         return None
     out = Path(output_path)
-    try:
-        res = subprocess.run(
-            [
-                ffmpeg, '-nostdin', '-y', '-i', str(video_path),
-                '-vf', "scale='min(640,iw):-2'",
-                '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-r', '12',
-                '-c:a', 'aac', '-ac', '1', '-b:a', '64k',
-                '-movflags', '+faststart',
-                str(out),
-            ],
-            capture_output=True, timeout=45, check=False,
-        )
-        if res.returncode == 0 and out.is_file() and 0 < out.stat().st_size <= max_bytes:
-            return out
-    except Exception:
-        return None
+    # Try 640px/12fps first; if a longer clip is still >max_bytes, retry tighter at 480px/8fps.
+    profiles = (
+        ('640', '30', '12', '64k'),
+        ('480', '35', '8', '48k'),
+    )
+    for max_edge, crf, fps, audio_br in profiles:
+        try:
+            res = subprocess.run(
+                [
+                    ffmpeg, '-nostdin', '-y', '-i', str(video_path),
+                    '-vf', f'scale={max_edge}:{max_edge}:force_original_aspect_ratio=decrease,'
+                           'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+                    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', crf, '-r', fps,
+                    '-c:a', 'aac', '-ac', '1', '-b:a', audio_br,
+                    '-movflags', '+faststart',
+                    str(out),
+                ],
+                capture_output=True, timeout=45, check=False,
+            )
+            if res.returncode == 0 and out.is_file() and 0 < out.stat().st_size <= max_bytes:
+                return out
+        except Exception:
+            return None
     return None
+
+
+def _looks_like_missing_video_reply(text):
+    return bool(_MISSING_VIDEO_REPLY_RE.search(str(text or '')))
 
 
 async def analyze_video(path, question):
@@ -323,14 +346,15 @@ async def analyze_video(path, question):
                     messages = vision._media_messages(stage_prompt, 'image_url', data_url)
                     options = vision._aux_call_kwargs(messages, model, 180.0, min_timeout=180.0)
                     analysis = await vision._call_vision_llm(options, 'Empty video response, retrying once')
-                    if not analysis:
-                        raise ValueError('Model video tidak mengembalikan hasil analisis.')
+                    if not analysis or _looks_like_missing_video_reply(analysis):
+                        raise ValueError('Model video tidak menerima atau gagal menganalisis video.')
                     return analysis, None
 
                 try:
                     native_result = await vision._run_analysis('video', str(video_path), prompt, model, stage)
                     parsed = json.loads(native_result) if isinstance(native_result, str) else native_result
-                    if isinstance(parsed, dict) and parsed.get('success'):
+                    if (isinstance(parsed, dict) and parsed.get('success')
+                            and not _looks_like_missing_video_reply(parsed.get('analysis'))):
                         return native_result
                 except Exception:
                     pass

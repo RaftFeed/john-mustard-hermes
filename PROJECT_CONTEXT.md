@@ -1,5 +1,15 @@
 # John Mustard Hermes — konteks proyek
 
+## Perbaikan Drop Video >3.75 MiB pada 9Router (`attachments.py`) — 2026-12-07 WIB
+
+- **Akar masalah video 0:26 `5.38 MB` di HS2R (`16:53 WIB`) tetap dibalas "videonya belum kebuka":**
+  - Translator `9router-go/internal/translator/gemini.go:1137` secara diam-diam membuang blok `image_url` (`data:video/mp4;base64,...`) jika panjang base64 **`> 5,242,880` byte (`5 MiB` base64 = `3.75 MiB` mentah)** tanpa error HTTP, sehingga `ag/gemini-4-hydrogen-medium` menerima prompt teks kosong tanpa video dan membalas `success: true` berisi `"Maaf, tidak ada video yang terlampir..."`.
+  - Selain itu filter lama `scale='min(640,iw):-2'` hanya mengecilkan lebar sehingga video potret (`474x850`) tidak dikompres optimal.
+- **Perbaikan (`native/plugins/john/attachments.py`, `native/tests/test_scoped_video.py`):**
+  - Menurunkan `MAX_NATIVE_INLINE_BYTES` dari `6 MiB` menjadi **`3,800,000` byte** (~`5.07 MiB` base64, selalu di bawah batas drop `5,242,880` byte 9Router).
+  - Mengubah `_transcode_compact_mp4()` memakai batas sisi terpanjang `640px` (`force_original_aspect_ratio=decrease` + genap `trunc`) untuk video lanskap & potret, dengan retry kedua `480px`/`8fps`/`crf 35` untuk klip lebih panjang sebelum jatuh ke storyboard + Whisper.
+  - Menambah deteksi `_looks_like_missing_video_reply()` pada hasil native `ag/` agar balasan palsu-sukses "tidak ada video terlampir" otomatis jatuh ke fallback storyboard + transkrip.
+
 ## Perbaikan Analisis Video WA >10 MB (`attachments.py`) — 2026-12-07 WIB
 
 - **Akar masalah video 0:30 gagal dibuka di grup HS2R (`00:13 WIB`):**
