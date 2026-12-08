@@ -356,6 +356,13 @@ test('selective media candidate filter and queuing respect relevance keywords an
         message: { imageMessage: { mimetype: 'image/jpeg', caption: 'lucu banget wkwk', fileLength: 1024 } },
       },
       {
+        // Uncaptioned screenshot from fresh sender without prior text -> downloaded & auto-OCR ready
+        key: { remoteJid: wlGroup, participant: '628555@s.whatsapp.net', id: 'img-uncaptioned', fromMe: false },
+        pushName: 'Dhikral',
+        messageTimestamp: 1796300142,
+        message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 1024 } },
+      },
+      {
         // Non-PDF doc -> skipped
         key: { remoteJid: wlGroup, participant: '628333@s.whatsapp.net', id: 'doc-zip', fromMe: false },
         pushName: 'Teman',
@@ -387,9 +394,9 @@ test('selective media candidate filter and queuing respect relevance keywords an
   });
 
   await outcome.mediaPromise;
-  assert.equal(downloads, 3);
+  assert.equal(downloads, 4);
   const queued = store.db.prepare('SELECT * FROM media_queue ORDER BY id ASC').all();
-  assert.equal(queued.length, 3);
+  assert.equal(queued.length, 4);
   assert.equal(queued[0].status, 'ready');
   const meta0 = JSON.parse(queued[0].media_key_json);
   assert.equal(fs.existsSync(meta0.tmp_path), true);
@@ -402,6 +409,10 @@ test('selective media candidate filter and queuing respect relevance keywords an
   const meta2 = JSON.parse(queued[2].media_key_json);
   assert.equal(fs.existsSync(meta2.tmp_path), true);
   assert.ok(meta2.tmp_path.includes(`${path.sep}media${path.sep}`));
+  assert.equal(queued[3].status, 'ready');
+  const meta3 = JSON.parse(queued[3].media_key_json);
+  assert.equal(fs.existsSync(meta3.tmp_path), true);
+  assert.ok(meta3.tmp_path.includes(`${path.sep}media${path.sep}`));
 });
 
 test('pruneMediaCache enforces age and byte budgets safely and link/meet/absen keywords trigger relevance', (t) => {

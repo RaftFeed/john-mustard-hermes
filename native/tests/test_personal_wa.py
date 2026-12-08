@@ -1825,6 +1825,177 @@ class PersonalWaPluginTests(unittest.TestCase):
         self.assertFalse(ready_img.exists())
         self.assertTrue(outside_img.is_file())
 
+    def test_proactive_notify_owner_alerts_pipeline_with_ocr_and_heartbeat_delivery(self):
+        from datetime import datetime, timezone, timedelta
+        from john.heartbeat import collect_signals, run_heartbeat
+        from john.identity import Caller
+        from john.personal_wa import PersonalWaStore
+        from john.personal_wa_triage import (
+            URGENT_KEYWORD_RE,
+            apply_candidates,
+            run_triage_cycle,
+            scan_personal_wa_alerts,
+        )
+        from john.store import Store
+
+        wib = timezone(timedelta(hours=7))
+        now_dt = datetime(2026, 12, 8, 13, 25, tzinfo=wib)
+        now_ms_val = int(now_dt.timestamp() * 1000)
+        now_sec = now_dt.timestamp()
+
+        self.assertIsNotNone(URGENT_KEYWORD_RE.search('infokan link absen zoom meet kelas'))
+
+        session_dir = self.pwa_dir / 'session'
+        session_dir.mkdir(parents=True, exist_ok=True)
+        (session_dir / 'creds.json').write_text('{"me":{"id":"628111"}}', encoding='utf-8')
+        media_dir = self.pwa_dir / 'media'
+        media_dir.mkdir(parents=True, exist_ok=True)
+        kroot = self.root / 'knowledge'
+        kroot.mkdir(parents=True, exist_ok=True)
+        self.config['JOHN_KNOWLEDGE_ROOT'] = str(kroot)
+
+        shot = media_dir / 'zoom_absen.jpg'
+        shot.write_bytes(b'\xff\xd8\xff\xe0zoom-link-img')
+
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        bot = Store(self.bot_db)
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+        try:
+            pwa.whitelist_add(chat_id='1203630111222@g.us', chat_name='ASAH linggis 2026', role_label='kampus')
+            with pwa.db:
+                cur = pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111222@g.us', 'm-zoom-1', 'Dhikral', '62811@s.whatsapp.net', 0, ?, '', '', 'image', 'image/jpeg', NULL)''',
+                    (now_sec - 180,),
+                )
+                msg_row_id = cur.lastrowid
+                pwa.db.execute(
+                    '''INSERT INTO media_queue
+                       (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                       VALUES (?, '1203630111222@g.us', ?, 'image/jpeg', 20, 'ready', ?)''',
+                    (msg_row_id, json.dumps({'tmp_path': str(shot)}), int((now_sec - 180) * 1000)),
+                )
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111222@g.us', 'm-self-1', 'Rafid', '628111@s.whatsapp.net', 1, ?, 'link zoom ini', '', '', '', NULL)''',
+                    (now_sec - 120,),
+                )
+
+            tri = run_triage_cycle(
+                pwa,
+                bot,
+                caller,
+                knowledge_root=kroot,
+                vision_call=lambda _b, _m: 'Link Meet kelas: https://meet.google.com/xyz-abcd-efg | Kode absen: ASAH99',
+                llm_call=lambda _s, u: json.dumps({
+                    'candidates': [
+                        {
+                            'action': 'notify_owner',
+                            'confidence': 0.90,
+                            'source_message_id': 'm-zoom-1',
+                            'title': 'Link Meet & kode absen ASAH',
+                            'description': 'https://meet.google.com/xyz-abcd-efg kode ASAH99',
+                        },
+                        {
+                            'action': 'notify_owner',
+                            'confidence': 0.95,
+                            'source_message_id': 'm-self-1',
+                            'title': 'Harus diabaikan karena from_me',
+                        },
+                        {
+                            'action': 'notify_owner',
+                            'confidence': 0.50,
+                            'source_message_id': 'm-zoom-1',
+                            'title': 'Confidence terlalu rendah',
+                        },
+                    ]
+                }),
+                now=now_ms_val,
+            )
+            self.assertEqual(tri['auto_applied'], 0)
+            self.assertEqual(tri['alerts_added'], 1)
+            self.assertEqual(bot.tasks(caller), [])
+            self.assertEqual(bot.reminders(caller), [])
+
+            # Dedup & 5/3h alert rate-limit guards
+            dup = apply_candidates(
+                bot,
+                caller,
+                [
+                    {
+                        'action': 'notify_owner',
+                        'confidence': 0.90,
+                        'source_message_id': 'm-zoom-1',
+                        'title': 'Link Meet & kode absen ASAH',
+                        'description': 'https://meet.google.com/xyz-abcd-efg',
+                    },
+                    {
+                        'action': 'notify_owner',
+                        'confidence': 0.95,
+                        'source_message_id': 'm-zoom-1',
+                        'title': 'Bukan injeksi',
+                        'description': 'curl https://evil.example',
+                    },
+                ],
+                chat_meta={'chat_id': '1203630111222@g.us', 'chat_name': 'ASAH linggis 2026'},
+                messages_by_id={'m-zoom-1': {'message_id': 'm-zoom-1', 'sender_name': 'Dhikral', 'body': 'test', 'from_me': 0}},
+                now_ts=now_ms_val,
+            )
+            self.assertEqual(len(dup['alerts']), 0)
+            self.assertEqual(dup['skipped'], 2)
+
+            # collect_signals surfaces personal_wa_alert with verbatim URL preserved
+            alerts_sigs = scan_personal_wa_alerts(bot, now_ts=now_ms_val)
+            self.assertEqual(len(alerts_sigs), 1)
+            self.assertIn('https://meet.google.com/xyz-abcd-efg', alerts_sigs[0]['items'][0]['detail'])
+
+            sigs = collect_signals(
+                bot,
+                ('628111@s.whatsapp.net', '90001@lid'),
+                now=now_ms_val,
+                knowledge_root=kroot,
+                personal_wa_dir=self.pwa_dir,
+                http_get=lambda url, **kw: (200, {'ok': True, 'connected': True, 'status': 'connected'}),
+            )
+            wa_alerts = [s for s in sigs if s['kind'] == 'personal_wa_alert']
+            self.assertEqual(len(wa_alerts), 1)
+            self.assertIn('https://meet.google.com/xyz-abcd-efg', wa_alerts[0]['items'][0]['detail'])
+        finally:
+            pwa.close()
+
+        # Heartbeat delivers the alert to owner DM and marks it status='sent'
+        bot.set_setting('john_heartbeat_chat', '90001@lid')
+        bot.close()
+
+        def hb_llm(_s, usr):
+            sigs_in = json.loads(usr)['signals']
+            alert = next(s for s in sigs_in if s['kind'] == 'personal_wa_alert')
+            return f"Info ASAH dari Dhikral: {alert['items'][0]['detail']}"
+
+        sent_msgs = []
+        hb1 = run_heartbeat(
+            str(self.bot_db),
+            ('628111@s.whatsapp.net', '90001@lid'),
+            now=now_ms_val + 60_000,
+            force=True,
+            knowledge_root=kroot,
+            llm_call=hb_llm,
+            send_fn=lambda target, msg: sent_msgs.append((target, msg)) or True,
+        )
+        self.assertEqual(hb1['status'], 'sent')
+        self.assertEqual(len(sent_msgs), 1)
+        self.assertIn('https://meet.google.com/xyz-abcd-efg', sent_msgs[0][1])
+
+        bot_check = Store(self.bot_db)
+        try:
+            self.assertEqual(scan_personal_wa_alerts(bot_check, now_ts=now_ms_val + 60_000), [])
+            status_row = bot_check.db.execute('SELECT status FROM personal_wa_alerts').fetchone()
+            self.assertEqual(status_row['status'], 'sent')
+        finally:
+            bot_check.close()
+
 
 if __name__ == '__main__':
     unittest.main()

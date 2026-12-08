@@ -18,6 +18,7 @@ Evaluasi apakah gabungan sinyal ini benar-benar layak mengganggu Lord Rafid seka
    - Gabungkan sinyal penting secara ringkas (maksimal 3-4 poin pendek) dan akhiri dengan 1 opsi tindak lanjut praktis:
      - `infra_health` / `deploy_failed`: beri tahu kendala konkret + saran cek/perbaikan.
      - `personal_wa_health`: beri tahu jika sidecar read-only WA #1 terputus/logged out dan sarankan cek service atau pair ulang via SSH.
+     - `personal_wa_alert`: ada kabar/tautan penting atau mendesak di grup whitelist WA #1 (mis. link Zoom/Meet/kelas, link absen/presensi, kode akses, pengumuman dosen/ruang, atau info dari foto/OCR). WAJIB kabari Lord Rafid langsung (jangan balas `HEARTBEAT_OK`), sebutkan nama grup, pengirim, ringkasan info, dan salin URL/kode dari `detail` persis apa adanya.
      - `personal_wa_pending`: ringkas item jadwal/tugas dari WA #1 yang butuh konfirmasi cepat Lord (sebut ID konfirmasi).
      - `personal_wa_audit`: laporkan singkat tugas/acara yang barusan otomatis dicatat dari WA #1 + info bisa di-undo.
      - `commitment_due`: ingatkan komitmen terbuka secara natural (tanya apakah sudah beres atau mau ditutup).

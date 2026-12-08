@@ -1,5 +1,16 @@
 # John Mustard Hermes — konteks proyek
 
+## Notifikasi DM Proaktif Info Penting/Mendesak Grup Whitelist (`personal_wa_alert`) — 2026-12-08 WIB
+
+- **Tujuan:** John proaktif mengabari Lord Rafid di DM saat heartbeat aktif (`08:00-20:30 WIB`, jadwal VPS `*/30`) bila grup whitelist WA #1 mengirim info penting/mendesak di luar tugas/acara — seperti link Zoom/Google Meet/kelas, link atau kode absen/presensi, atau pengumuman dosen/pindah ruang dari teks maupun gambar/screenshot.
+- **Perubahan:**
+  - **`native/personal_wa/listener.mjs`:** perluas `MEDIA_RELEVANCE_RE` (`ruang|dosen|asprak|pindah|batal|cancel|urgent|penting`) dan tandai foto whitelist tanpa caption (`!body`) menjadi `status='ready'` agar screenshot tanpa teks tetap otomatis di-OCR di latar belakang (foto bercaption santai tetap `status='cached'`, 0 token LLM latar belakang).
+  - **`native/plugins/john/personal_wa_media.py`:** `_VISION_OCR_PROMPT` kini mengekstrak URL Zoom/Meet/absen/form dan kode akses secara verbatim (tanpa memotong/mengarang) di samping jadwal/tugas.
+  - **`native/plugins/john/personal_wa_triage.py`:** tambah aksi `notify_owner` (`confidence >= 0.75`, skip `from_me`, dedup + batas 5/chat/3 jam + filter injeksi), tabel `personal_wa_alerts`, sensor `scan_personal_wa_alerts()` (menjaga URL utuh di `detail`), `mark_personal_wa_alerts_sent()`, dan kata kunci cepat `link|zoom|meet.google|gmeet|absen|presensi|ruang|pindah|pengumuman|penting` di `URGENT_KEYWORD_RE`.
+  - **`native/plugins/john/heartbeat.py` & `native/host/HEARTBEAT.md`:** daftarkan `personal_wa_alert` di `COOLDOWN_SECONDS` (`6 jam`), kumpulkan di `collect_signals()`, tandai `'sent'` setelah DM berhasil terkirim, dan wajibkan `HEARTBEAT.md` melaporkan ringkas plus menyalin URL/kode verbatim.
+  - **Tes (`tests/personal_wa_listener.test.js`, `native/tests/test_personal_wa.py`):** uji auto-OCR foto tanpa caption serta alur end-to-end OCR link Meet/absen -> `notify_owner` -> `personal_wa_alerts` -> `collect_signals` -> kirim DM heartbeat -> `status='sent'`.
+- **Verifikasi lokal:** `node --check` & `py_compile` lulus; `npm test` lulus (`31` pass, `1` skipped, `0` fail); `test_personal_wa.py` lulus (`24` tests, `OK`); `test_frozen_files` lulus (`12` tests, `OK`); `26` modul Python standalone lulus (`224` tests, `OK`, `skipped=18`). Belum terverifikasi lokal: suite `HERMES_SOURCE` penuh di gate deploy VPS & uji heartbeat DM live sesudah deploy.
+
 ## Cache Foto Whitelist & Aksi `read_media` (`personal_wa`) — 2026-12-08 WIB
 
 - **Akar masalah John tidak bisa membaca foto dari chat whitelist WA #1 (kasus foto Dhikral `"infokan link absen"` di grup ASAH):**

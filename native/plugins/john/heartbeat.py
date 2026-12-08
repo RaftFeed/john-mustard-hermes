@@ -54,6 +54,7 @@ COOLDOWN_SECONDS = {
     'personal_wa_health': 6 * 3600,
     'personal_wa_pending': 6 * 3600,
     'personal_wa_audit': 6 * 3600,
+    'personal_wa_alert': 6 * 3600,
 }
 
 _KEY_CHAT = 'john_heartbeat_chat'
@@ -536,7 +537,12 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     except Exception:
         pass
     try:
-        from .personal_wa_triage import scan_personal_wa_audit, scan_personal_wa_pending
+        from .personal_wa_triage import (
+            scan_personal_wa_alerts,
+            scan_personal_wa_audit,
+            scan_personal_wa_pending,
+        )
+        signals.extend(scan_personal_wa_alerts(store, now_ts=now_ts))
         signals.extend(scan_personal_wa_pending(store))
         signals.extend(scan_personal_wa_audit(store, now_ts=now_ts))
     except Exception:
@@ -881,6 +887,18 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 if fp:
                     pruned[fp] = now_sec
             store.set_setting(_KEY_COOLDOWNS, json.dumps(pruned))
+            sent_alert_ids = [
+                aid
+                for item in fresh
+                if item.get('kind') == 'personal_wa_alert'
+                for aid in (item.get('alert_ids') or ())
+            ]
+            if sent_alert_ids:
+                try:
+                    from .personal_wa_triage import mark_personal_wa_alerts_sent
+                    mark_personal_wa_alerts_sent(store, sent_alert_ids)
+                except Exception:
+                    pass
             return _record({
                 'status': 'sent',
                 'fresh_signals': len(fresh),

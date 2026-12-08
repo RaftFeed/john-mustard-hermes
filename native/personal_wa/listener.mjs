@@ -25,7 +25,7 @@ const RECENT_TEXT_WINDOW_SEC = 120;
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 export const MAX_MEDIA_CACHE_BYTES = 150 * 1024 * 1024;
 export const MAX_MEDIA_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-export const MEDIA_RELEVANCE_RE = /\b(?:jadwal|tugas|pengumuman|deadline|surat|rapat|acara|ujian|kuis|kuliah|seminar|lomba|beasiswa|kumpul|materi|agenda|revisi|kelas|praktikum|edaran|link|meet|zoom|absen|presensi|daftar|form|qr)\b/i;
+export const MEDIA_RELEVANCE_RE = /\b(?:jadwal|tugas|pengumuman|deadline|surat|rapat|acara|ujian|kuis|kuliah|seminar|lomba|beasiswa|kumpul|materi|agenda|revisi|kelas|praktikum|edaran|link|meet|zoom|absen|presensi|daftar|form|qr|ruang|dosen|asprak|pindah|batal|cancel|urgent|penting)\b/i;
 
 export function isRelevantMediaCandidate({
   mediaKind = '',
@@ -921,6 +921,7 @@ export function createPersonalWaListener({
     if (!isImage && !relevant) {
       return false;
     }
+    const autoOcr = relevant || (isImage && !String(payload.body || '').trim());
     if (payload.fileLength > MAX_MEDIA_BYTES) {
       return false;
     }
@@ -953,7 +954,7 @@ export function createPersonalWaListener({
         filename: payload.fileName || path.basename(finalPath),
         mimeType: payload.mimeType || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
         fileSize: buffer.length,
-        status: relevant ? 'ready' : 'cached',
+        status: autoOcr ? 'ready' : 'cached',
       });
       if (!queued) {
         try {
