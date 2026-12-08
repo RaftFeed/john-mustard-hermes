@@ -383,7 +383,7 @@ def _fetch_live_chats(url, token='', *, http_get=None):
 
 
 def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None,
-                        dispatch_native=None, llm_call=None):
+                        dispatch_native=None, llm_call=None, vision_call=None):
     del name
     caller.require_owner()
     if caller.chat_id.endswith('@g.us'):
@@ -468,9 +468,49 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None,
             }
 
         if action == 'whitelist_remove':
-            return store.whitelist_remove(
+            removed = store.whitelist_remove(
                 chat_id=args.get('chat_id', ''),
                 chat_name=args.get('chat_name', ''),
+            )
+            try:
+                from .personal_wa_media import purge_chat_media
+                pwa_base = store.db_path.resolve().parent
+                purge_chat_media(
+                    store,
+                    removed['chat_id'],
+                    tmp_root=pwa_base / 'tmp',
+                    media_root=pwa_base / 'media',
+                )
+            except Exception:
+                pass
+            return removed
+
+        if action == 'read_media':
+            from .personal_wa_media import (
+                DEFAULT_LLM_URL as DEFAULT_VISION_URL,
+                DEFAULT_VISION_MODEL,
+                read_whitelisted_media,
+            )
+            pwa_base = store.db_path.resolve().parent
+            api_url = (
+                _read_setting(read_config, 'JOHN_PERSONAL_WA_TRIAGE_URL', '')
+                or _read_setting(read_config, 'JOHN_HEARTBEAT_API_URL', '')
+                or DEFAULT_VISION_URL
+            )
+            api_key = _read_setting(read_config, 'OPENAI_API_KEY', '')
+            vision_model = _read_setting(read_config, 'JOHN_PERSONAL_WA_VISION_MODEL', '') or DEFAULT_VISION_MODEL
+            return read_whitelisted_media(
+                store,
+                tmp_root=pwa_base / 'tmp',
+                media_root=pwa_base / 'media',
+                message_id=args.get('id'),
+                chat_id=args.get('chat_id', ''),
+                chat_name=args.get('chat_name', ''),
+                query=args.get('query', ''),
+                vision_call=vision_call,
+                api_url=api_url,
+                api_key=api_key,
+                vision_model=vision_model,
             )
 
         if action == 'search_raw':

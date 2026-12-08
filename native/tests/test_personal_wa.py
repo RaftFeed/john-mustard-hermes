@@ -1599,6 +1599,232 @@ class PersonalWaPluginTests(unittest.TestCase):
         finally:
             bot.close()
 
+    def test_cached_whitelisted_photos_on_demand_read_media_retention_and_security(self):
+        import os
+        import time
+        from john.identity import Caller
+        from john.personal_wa import PersonalWaStore, execute_personal_wa
+        from john.personal_wa_media import process_media_queue, prune_cached_media
+        from john.reflection import run_reflection
+        from john.tools import execute as execute_tool
+
+        media_dir = self.pwa_dir / 'media'
+        tmp_dir = self.pwa_dir / 'tmp'
+        media_dir.mkdir(parents=True, exist_ok=True)
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        kroot = self.root / 'knowledge'
+        for sub in ('people', 'facts', 'preferences', 'tools', 'world', 'learned', 'episodes', 'chats', 'personal_chats'):
+            (kroot / sub).mkdir(parents=True, exist_ok=True)
+        self.config['JOHN_KNOWLEDGE_ROOT'] = str(kroot)
+
+        cached_img = media_dir / 'dhikral_absen.jpg'
+        cached_img.write_bytes(b'\xff\xd8\xff\xe0cached-meet-photo')
+        ready_img = media_dir / 'jadwal_uts.jpg'
+        ready_img.write_bytes(b'\xff\xd8\xff\xe0ready-jadwal-photo')
+        expired_img = media_dir / 'expired_old.jpg'
+        expired_img.write_bytes(b'\xff\xd8\xff\xe0old-photo')
+        outside_img = self.root / 'secret_outside.jpg'
+        outside_img.write_bytes(b'do-not-read-outside')
+
+        now_sec = time.time()
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            pwa.whitelist_add(chat_id='1203630111@g.us', chat_name='ASAH linggis 2026', role_label='kampus')
+            pwa.whitelist_add(chat_id='1203630999@g.us', chat_name='Outside Group', role_label='test')
+            pwa.whitelist_remove(chat_id='1203630999@g.us')
+
+            with pwa.db:
+                # 1. Non-keyword image (status='cached') -> skipped by background OCR, readable via read_media
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111@g.us', 'm-cached', 'Dhikral', '62811@s.whatsapp.net', 0, ?, 'infokan link absen', '', 'image', 'image/jpeg', NULL)''',
+                    (now_sec - 120,),
+                )
+                cached_msg_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+                pwa.db.execute(
+                    '''INSERT INTO media_queue
+                       (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                       VALUES (?, '1203630111@g.us', ?, 'image/jpeg', 24, 'cached', ?)''',
+                    (cached_msg_id, json.dumps({'tmp_path': str(cached_img)}), int((now_sec - 120) * 1000)),
+                )
+
+                # 2. Keyword image in media/ (status='ready') -> OCR'd by process_media_queue AND file retained
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111@g.us', 'm-ready', 'Sekre', '62812@s.whatsapp.net', 0, ?, 'jadwal', '', 'image', 'image/jpeg', NULL)''',
+                    (now_sec - 60,),
+                )
+                ready_msg_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+                pwa.db.execute(
+                    '''INSERT INTO media_queue
+                       (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                       VALUES (?, '1203630111@g.us', ?, 'image/jpeg', 24, 'ready', ?)''',
+                    (ready_msg_id, json.dumps({'tmp_path': str(ready_img)}), int((now_sec - 60) * 1000)),
+                )
+
+                # 3. Pre-existing metadata-only photo (newest overall, no media_queue row)
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111@g.us', 'm-nocache', 'Budi', '62813@s.whatsapp.net', 0, ?, 'foto lama', '', 'image', 'image/jpeg', NULL)''',
+                    (now_sec - 30,),
+                )
+                nocache_msg_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+                # 4. Expired 8-day-old image row for reflection pruning check
+                old_sec = now_sec - 8 * 86400
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111@g.us', 'm-expired', 'Arsip', '62814@s.whatsapp.net', 0, ?, 'foto lama sekali', '', 'image', 'image/jpeg', ?)''',
+                    (old_sec, old_sec),
+                )
+                exp_msg_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+                pwa.db.execute(
+                    '''INSERT INTO media_queue
+                       (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                       VALUES (?, '1203630111@g.us', ?, 'image/jpeg', 15, 'cached', ?)''',
+                    (exp_msg_id, json.dumps({'tmp_path': str(expired_img)}), int(old_sec * 1000)),
+                )
+
+                # 5. Traversal path pointing outside allowed roots
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES ('1203630111@g.us', 'm-trav', 'Mallory', '62815@s.whatsapp.net', 0, ?, 'trav', '', 'image', 'image/jpeg', NULL)''',
+                    (now_sec - 200,),
+                )
+                trav_msg_id = pwa.db.execute('SELECT last_insert_rowid()').fetchone()[0]
+                pwa.db.execute(
+                    '''INSERT INTO media_queue
+                       (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
+                       VALUES (?, '1203630111@g.us', ?, 'image/jpeg', 20, 'cached', ?)''',
+                    (trav_msg_id, json.dumps({'tmp_path': str(outside_img)}), int((now_sec - 200) * 1000)),
+                )
+
+            bg_calls = []
+            proc_res = process_media_queue(
+                pwa,
+                tmp_root=tmp_dir,
+                media_root=media_dir,
+                vision_call=lambda raw, mime: bg_calls.append(raw) or 'UTS 2026-12-10 09:00 WIB',
+            )
+            self.assertEqual(proc_res, {'processed': 1, 'extracted': 1, 'failed': 0})
+            self.assertEqual(len(bg_calls), 1)  # status='cached' NOT processed automatically
+            self.assertTrue(cached_img.is_file())
+            self.assertTrue(ready_img.is_file())  # retained in media/ after background OCR!
+        finally:
+            pwa.close()
+
+        # recent returns message id + has_cached_media without exposing file paths
+        recent_res = self._run_tool({'action': 'recent', 'chat_name': 'ASAH linggis 2026', 'limit': 10})
+        self.assertTrue(recent_res['ok'])
+        by_msg_id = {item['message_id']: item for item in recent_res['result']['items']}
+        self.assertEqual(by_msg_id['m-cached']['id'], cached_msg_id)
+        self.assertTrue(by_msg_id['m-cached']['has_cached_media'])
+        self.assertTrue(by_msg_id['m-ready']['has_cached_media'])
+        self.assertFalse(by_msg_id['m-nocache']['has_cached_media'])
+        self.assertFalse(by_msg_id['m-trav']['has_cached_media'])
+        self.assertNotIn(str(media_dir), json.dumps(recent_res))
+
+        # On-demand read_media works by exact id and passes owner's query
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+        seen_queries = []
+
+        def fake_on_demand(raw, mime, prompt=''):
+            seen_queries.append((raw, mime, prompt))
+            return 'Link Meet: https://meet.google.com/abc-defg-hij (dari foto Dhikral)'
+
+        by_id = execute_personal_wa(
+            'john_personal_wa',
+            {'action': 'read_media', 'id': cached_msg_id, 'query': 'ambilin link meet di foto ini'},
+            caller=caller,
+            read_config=self.config.get,
+            vision_call=fake_on_demand,
+        )
+        self.assertTrue(by_id['readable'])
+        self.assertEqual(by_id['sender_name'], 'Dhikral')
+        self.assertIn('https://meet.google.com/abc-defg-hij', by_id['analysis'])
+        self.assertIn('ambilin link meet', seen_queries[0][2])
+        self.assertNotIn(str(cached_img), json.dumps(by_id))
+
+        # Latest-in-chat lookup skips metadata-only m-nocache and reads newest cached image (m-ready)
+        latest = execute_personal_wa(
+            'john_personal_wa',
+            {'action': 'read_media', 'chat_name': 'ASAH linggis 2026'},
+            caller=caller,
+            read_config=self.config.get,
+            vision_call=fake_on_demand,
+        )
+        self.assertTrue(latest['readable'])
+        self.assertEqual(latest['message_id'], 'm-ready')
+
+        # Requesting uncached photo explicitly returns honest readable=False
+        uncached = execute_personal_wa(
+            'john_personal_wa',
+            {'action': 'read_media', 'id': nocache_msg_id},
+            caller=caller,
+            read_config=self.config.get,
+            vision_call=fake_on_demand,
+        )
+        self.assertFalse(uncached['readable'])
+        self.assertEqual(uncached['reason'], 'not_cached')
+
+        # Path traversal outside allowed roots never reads outside file
+        trav_res = execute_personal_wa(
+            'john_personal_wa',
+            {'action': 'read_media', 'id': trav_msg_id},
+            caller=caller,
+            read_config=self.config.get,
+            vision_call=fake_on_demand,
+        )
+        self.assertFalse(trav_res['readable'])
+        self.assertEqual(trav_res['reason'], 'invalid_path')
+
+        # Non-owner & group callers blocked
+        group_session = {
+            'HERMES_SESSION_PLATFORM': 'whatsapp',
+            'HERMES_SESSION_CHAT_ID': '1203630111@g.us',
+            'HERMES_SESSION_USER_ID': '90001@lid',
+            'HERMES_SESSION_CHAT_TYPE': 'group',
+        }
+        denied_grp = json.loads(execute_tool(
+            'john_personal_wa', {'action': 'read_media', 'id': cached_msg_id},
+            read_session=group_session.get, read_config=self.config.get,
+        ))
+        self.assertFalse(denied_grp['ok'])
+        self.assertEqual(denied_grp['error_type'], 'PermissionError')
+
+        # Nightly reflection 7-day cleanup deletes expired_img on disk while leaving fresh cached_img
+        refl = run_reflection(
+            str(self.bot_db),
+            ('628111@s.whatsapp.net', '90001@lid'),
+            now=int(now_sec * 1000),
+            knowledge_root=kroot,
+            personal_wa_dir=self.pwa_dir,
+            chat_llm_call=lambda _u: json.dumps({'bullets': ['Info grup Asah.']}),
+        )
+        self.assertEqual(refl['pruned_personal_messages'], 1)
+        self.assertFalse(expired_img.exists())
+        self.assertTrue(cached_img.is_file())
+
+        # prune_cached_media enforces max_total_bytes oldest-first & skips symlinks
+        old_mtime = now_sec - 500
+        os.utime(cached_img, (old_mtime, old_mtime))
+        pruned_count = prune_cached_media(media_dir, max_age_hours=168, max_total_bytes=len(ready_img.read_bytes()))
+        self.assertEqual(pruned_count, 1)
+        self.assertFalse(cached_img.exists())
+        self.assertTrue(ready_img.is_file())
+        self.assertTrue(outside_img.is_file())
+
+        # whitelist_remove immediately purges chat's remaining cached images
+        rem = self._run_tool({'action': 'whitelist_remove', 'chat_name': 'ASAH linggis 2026'})
+        self.assertTrue(rem['ok'])
+        self.assertFalse(ready_img.exists())
+        self.assertTrue(outside_img.is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

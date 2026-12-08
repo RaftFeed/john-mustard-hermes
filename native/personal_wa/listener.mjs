@@ -2,7 +2,9 @@ import { timingSafeEqual, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -21,7 +23,9 @@ const MAX_QUOTED_CHARS = 1000;
 const MAX_NAME_CHARS = 120;
 const RECENT_TEXT_WINDOW_SEC = 120;
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
-export const MEDIA_RELEVANCE_RE = /\b(?:jadwal|tugas|pengumuman|deadline|surat|rapat|acara|ujian|kuis|kuliah|seminar|lomba|beasiswa|kumpul|materi|agenda|revisi|kelas|praktikum|edaran)\b/i;
+export const MAX_MEDIA_CACHE_BYTES = 150 * 1024 * 1024;
+export const MAX_MEDIA_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const MEDIA_RELEVANCE_RE = /\b(?:jadwal|tugas|pengumuman|deadline|surat|rapat|acara|ujian|kuis|kuliah|seminar|lomba|beasiswa|kumpul|materi|agenda|revisi|kelas|praktikum|edaran|link|meet|zoom|absen|presensi|daftar|form|qr)\b/i;
 
 export function isRelevantMediaCandidate({
   mediaKind = '',
@@ -436,6 +440,7 @@ export class PersonalWaStore {
     filename = '',
     mimeType = '',
     fileSize = 0,
+    status = 'ready',
     nowMs = Date.now(),
   }) {
     const normChat = normalizeJid(chatId);
@@ -445,6 +450,7 @@ export class PersonalWaStore {
       .prepare('SELECT id FROM media_queue WHERE message_row_id = ? LIMIT 1')
       .get(rowId);
     if (existing) return false;
+    const safeStatus = status === 'cached' ? 'cached' : 'ready';
     const metaJson = JSON.stringify({
       tmp_path: String(tmpPath),
       filename: cleanText(filename, 120),
@@ -453,7 +459,7 @@ export class PersonalWaStore {
       .prepare(
         `INSERT INTO media_queue
          (message_row_id, chat_id, media_key_json, mime_type, file_size, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 'ready', ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         rowId,
@@ -461,6 +467,7 @@ export class PersonalWaStore {
         metaJson,
         cleanText(mimeType, 120),
         Math.max(0, Number(fileSize) || 0),
+        safeStatus,
         Math.floor(nowMs),
       );
     return Number(res?.changes || 0) > 0;
@@ -685,10 +692,90 @@ export function installBaileysQueueResilience(sock, { logger = console, batchInt
   return cleanup;
 }
 
+export function pruneMediaCache(
+  mediaDir,
+  {
+    maxBytes = MAX_MEDIA_CACHE_BYTES,
+    maxAgeMs = MAX_MEDIA_CACHE_AGE_MS,
+    nowMs = Date.now(),
+  } = {},
+) {
+  if (!mediaDir) return 0;
+  const targetDir = path.resolve(String(mediaDir));
+  let dirResolved = '';
+  try {
+    const dirStat = lstatSync(targetDir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return 0;
+    dirResolved = realpathSync(targetDir);
+  } catch {
+    return 0;
+  }
+
+  let entries = [];
+  try {
+    entries = readdirSync(dirResolved, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+
+  const kept = [];
+  let totalBytes = 0;
+  let removed = 0;
+  const ageCutoff = Number(nowMs) - Math.max(0, Number(maxAgeMs) || 0);
+  const stagingCutoff = Number(nowMs) - 600_000;
+
+  for (const entry of entries) {
+    if (entry.isSymbolicLink?.()) continue;
+    const candidate = path.join(dirResolved, entry.name);
+    let st;
+    try {
+      st = lstatSync(candidate);
+      if (st.isSymbolicLink() || !st.isFile()) continue;
+      const realFile = realpathSync(candidate);
+      if (!realFile.startsWith(dirResolved + path.sep)) continue;
+    } catch {
+      continue;
+    }
+
+    if (entry.name.endsWith('.new') && st.mtimeMs > stagingCutoff) {
+      continue;
+    }
+    if (st.mtimeMs < ageCutoff) {
+      try {
+        unlinkSync(candidate);
+        removed += 1;
+      } catch {
+        // Best-effort cleanup.
+      }
+      continue;
+    }
+    const size = Math.max(0, Number(st.size) || 0);
+    kept.push({ path: candidate, size, mtimeMs: st.mtimeMs });
+    totalBytes += size;
+  }
+
+  const byteLimit = Math.max(0, Number(maxBytes) || 0);
+  if (totalBytes > byteLimit) {
+    kept.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const item of kept) {
+      if (totalBytes <= byteLimit) break;
+      try {
+        unlinkSync(item.path);
+        totalBytes -= item.size;
+        removed += 1;
+      } catch {
+        // Best-effort cleanup.
+      }
+    }
+  }
+  return removed;
+}
+
 export function createPersonalWaListener({
   store,
   sessionDir,
   tmpDir = '',
+  mediaDir = '',
   baileysModule = null,
   hermesSource = '',
   baileysPath = '',
@@ -704,8 +791,12 @@ export function createPersonalWaListener({
   const resolvedTmpDir = path.resolve(
     tmpDir ? String(tmpDir) : path.join(path.dirname(resolvedSession), 'tmp'),
   );
+  const resolvedMediaDir = path.resolve(
+    mediaDir ? String(mediaDir) : path.join(path.dirname(resolvedSession), 'media'),
+  );
   mkdirSync(resolvedSession, { recursive: true, mode: 0o700 });
   mkdirSync(resolvedTmpDir, { recursive: true, mode: 0o700 });
+  mkdirSync(resolvedMediaDir, { recursive: true, mode: 0o700 });
 
   let whitelistMap = expandWhitelistAliasMap(store.getWhitelistSet(), resolvedSession);
   let lastWhitelistRefresh = Date.now();
@@ -819,13 +910,15 @@ export function createPersonalWaListener({
 
   async function maybeQueueSelectiveMedia(msg, payload, messageRowId) {
     if (typeof mediaDownloader !== 'function' || messageRowId <= 0) return false;
+    const isImage = String(payload.mediaKind || '').trim().toLowerCase() === 'image';
     const recentText = lookupRecentSenderText(payload.chatId, payload.senderJid, payload.ts);
-    if (!isRelevantMediaCandidate({
+    const relevant = isRelevantMediaCandidate({
       mediaKind: payload.mediaKind,
       mediaHint: payload.mediaHint,
       body: payload.body,
       recentSenderText: recentText,
-    })) {
+    });
+    if (!isImage && !relevant) {
       return false;
     }
     if (payload.fileLength > MAX_MEDIA_BYTES) {
@@ -838,10 +931,11 @@ export function createPersonalWaListener({
       if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > MAX_MEDIA_BYTES) {
         return false;
       }
-      mkdirSync(resolvedTmpDir, { recursive: true, mode: 0o700 });
+      const targetDir = isImage ? resolvedMediaDir : resolvedTmpDir;
+      mkdirSync(targetDir, { recursive: true, mode: 0o700 });
       const safeId = String(payload.messageId || Date.now()).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
       const ext = mediaExtensionFor(payload);
-      finalPath = path.join(resolvedTmpDir, `${Date.now()}_${safeId}.${ext}`);
+      finalPath = path.join(targetDir, `${Date.now()}_${safeId}.${ext}`);
       stagingPath = `${finalPath}.new`;
       writeFileSync(stagingPath, buffer, { mode: 0o600 });
       renameSync(stagingPath, finalPath);
@@ -859,10 +953,17 @@ export function createPersonalWaListener({
         filename: payload.fileName || path.basename(finalPath),
         mimeType: payload.mimeType || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
         fileSize: buffer.length,
+        status: relevant ? 'ready' : 'cached',
       });
       if (!queued) {
         try {
           unlinkSync(finalPath);
+        } catch {
+          // Best-effort cleanup.
+        }
+      } else if (isImage) {
+        try {
+          pruneMediaCache(resolvedMediaDir);
         } catch {
           // Best-effort cleanup.
         }

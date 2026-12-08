@@ -766,10 +766,11 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
 
     try:
         from .personal_wa_media import process_media_queue
-        tmp_root = Path(pwa_store.db_path).resolve().parent / 'tmp'
+        pwa_base = Path(pwa_store.db_path).resolve().parent
         process_media_queue(
             pwa_store,
-            tmp_root=tmp_root,
+            tmp_root=pwa_base / 'tmp',
+            media_root=pwa_base / 'media',
             vision_call=vision_call,
             pdf_extract=pdf_extract,
             api_url=api_url,
@@ -1146,7 +1147,7 @@ def _query_raw_messages(pwa_store, *, chat_id='', chat_name='', needle='', limit
         params.append(target_chat)
 
     rows = pwa_store.db.execute(
-        f'''SELECT m.chat_id, COALESCE(NULLIF(w.chat_name, ''), m.chat_id) AS chat_name,
+        f'''SELECT m.id, m.chat_id, COALESCE(NULLIF(w.chat_name, ''), m.chat_id) AS chat_name,
                    m.message_id, m.sender_name, m.from_me, m.ts, m.body, m.quoted_body,
                    m.media_kind, m.media_hint
             FROM messages m
@@ -1156,10 +1157,42 @@ def _query_raw_messages(pwa_store, *, chat_id='', chat_name='', needle='', limit
             LIMIT ?''',
         (*params, safe_limit),
     ).fetchall()
+
+    cached_media_ids = set()
+    image_row_ids = [int(r['id']) for r in rows if str(r['media_kind'] or '').lower() == 'image']
+    if image_row_ids:
+        from .personal_wa_media import has_safe_cached_media
+        pwa_base = Path(pwa_store.db_path).resolve().parent
+        tmp_root = pwa_base / 'tmp'
+        media_root = pwa_base / 'media'
+        placeholders = ','.join('?' for _ in image_row_ids)
+        q_rows = pwa_store.db.execute(
+            f'''SELECT message_row_id, media_key_json
+                FROM media_queue
+                WHERE message_row_id IN ({placeholders}) AND status != 'skipped'
+                ORDER BY id DESC''',
+            tuple(image_row_ids),
+        ).fetchall()
+        seen_ids = set()
+        for qr in q_rows:
+            rid = int(qr['message_row_id'])
+            if rid in seen_ids:
+                continue
+            seen_ids.add(rid)
+            try:
+                meta = json.loads(qr['media_key_json'] or '{}')
+                raw_path = meta.get('tmp_path', '') if isinstance(meta, dict) else ''
+            except Exception:
+                raw_path = ''
+            if raw_path and has_safe_cached_media(raw_path, tmp_root=tmp_root, media_root=media_root):
+                cached_media_ids.add(rid)
+
     return [
         {
             **dict(r),
+            'id': int(r['id']),
             'from_me': bool(r['from_me']),
+            'has_cached_media': int(r['id']) in cached_media_ids,
             'ts_wib': datetime.fromtimestamp(float(r['ts']), WIB).strftime('%Y-%m-%d %H:%M WIB'),
         }
         for r in rows

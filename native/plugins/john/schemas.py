@@ -141,11 +141,12 @@ SCHEMAS = [
            'whitelist_add / whitelist_remove: manage authorized WA #1 chats and optional role_label (kuliah/organisasi). '
            'pending_list / confirm / reject: review and approve or reject uncertain extracted tasks/events. '
            'audit / undo: inspect silent auto-writes or undo an auto-created/updated item by action id (or latest). '
-           'recent: fetch latest messages from a whitelisted WA #1 group/chat (or all whitelisted chats) when owner asks what happened in a group. '
-           'search_raw: search whitelisted WA #1 message history by keyword. '
+           'recent: fetch latest messages (with id and has_cached_media) from a whitelisted WA #1 group/chat when owner asks what happened in a group. '
+           'search_raw: search whitelisted WA #1 message history by keyword (returns id and has_cached_media). '
+           'read_media: inspect/OCR a cached photo from a whitelisted WA #1 chat on demand by message id (from recent/search_raw) or latest photo in chat_id/chat_name, with optional query. '
            'sync_now: run deterministic Policy Gate triage immediately on unprocessed whitelisted messages.',
            ['status', 'list_chats', 'whitelist_add', 'whitelist_remove',
-            'pending_list', 'confirm', 'reject', 'audit', 'undo', 'recent', 'search_raw', 'sync_now'],
+            'pending_list', 'confirm', 'reject', 'audit', 'undo', 'recent', 'search_raw', 'read_media', 'sync_now'],
            {'id': ID, 'chat_id': STRING, 'chat_name': STRING, 'role_label': STRING,
             'query': STRING, 'whitelisted_only': {'type': 'boolean'},
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},

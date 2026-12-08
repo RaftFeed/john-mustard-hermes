@@ -6,6 +6,9 @@ import path from 'node:path';
 
 import {
   MAX_MEDIA_BYTES,
+  MAX_MEDIA_CACHE_AGE_MS,
+  MAX_MEDIA_CACHE_BYTES,
+  MEDIA_RELEVANCE_RE,
   PersonalWaStore,
   createPersonalWaListener,
   ensureApiToken,
@@ -14,6 +17,7 @@ import {
   installBaileysQueueResilience,
   isRelevantMediaCandidate,
   normalizeJid,
+  pruneMediaCache,
   startPersonalWaServer,
 } from '../native/personal_wa/listener.mjs';
 
@@ -345,11 +349,25 @@ test('selective media candidate filter and queuing respect relevance keywords an
         },
       },
       {
-        // Irrelevant meme image from another sender -> NOT downloaded
+        // Non-keyword whitelisted image -> still downloaded & cached in media/ with status='cached'
         key: { remoteJid: wlGroup, participant: '628333@s.whatsapp.net', id: 'img-meme', fromMe: false },
         pushName: 'Teman',
         messageTimestamp: 1796300140,
         message: { imageMessage: { mimetype: 'image/jpeg', caption: 'lucu banget wkwk', fileLength: 1024 } },
+      },
+      {
+        // Non-PDF doc -> skipped
+        key: { remoteJid: wlGroup, participant: '628333@s.whatsapp.net', id: 'doc-zip', fromMe: false },
+        pushName: 'Teman',
+        messageTimestamp: 1796300145,
+        message: { documentMessage: { mimetype: 'application/zip', fileName: 'arsip.zip', caption: 'tugas', fileLength: 1024 } },
+      },
+      {
+        // Video -> skipped
+        key: { remoteJid: wlGroup, participant: '628333@s.whatsapp.net', id: 'vid-skip', fromMe: false },
+        pushName: 'Teman',
+        messageTimestamp: 1796300147,
+        message: { videoMessage: { mimetype: 'video/mp4', caption: 'meet', fileLength: 1024 } },
       },
       {
         // Oversized (>5MB) -> skipped safely
@@ -358,17 +376,81 @@ test('selective media candidate filter and queuing respect relevance keywords an
         messageTimestamp: 1796300150,
         message: { imageMessage: { mimetype: 'image/png', caption: 'jadwal besar', fileLength: MAX_MEDIA_BYTES + 1 } },
       },
+      {
+        // Non-whitelisted image -> dropped in RAM, never downloaded
+        key: { remoteJid: '1203639998887@g.us', participant: '628444@s.whatsapp.net', id: 'img-unwl', fromMe: false },
+        pushName: 'Stranger',
+        messageTimestamp: 1796300155,
+        message: { imageMessage: { mimetype: 'image/jpeg', caption: 'jadwal', fileLength: 1024 } },
+      },
     ],
   });
 
   await outcome.mediaPromise;
-  assert.equal(downloads, 2);
+  assert.equal(downloads, 3);
   const queued = store.db.prepare('SELECT * FROM media_queue ORDER BY id ASC').all();
-  assert.equal(queued.length, 2);
+  assert.equal(queued.length, 3);
   assert.equal(queued[0].status, 'ready');
   const meta0 = JSON.parse(queued[0].media_key_json);
   assert.equal(fs.existsSync(meta0.tmp_path), true);
+  assert.ok(meta0.tmp_path.includes(`${path.sep}media${path.sep}`));
+  assert.equal(queued[1].status, 'ready');
   assert.equal(queued[1].mime_type, 'application/pdf');
+  const meta1 = JSON.parse(queued[1].media_key_json);
+  assert.ok(meta1.tmp_path.includes(`${path.sep}tmp${path.sep}`));
+  assert.equal(queued[2].status, 'cached');
+  const meta2 = JSON.parse(queued[2].media_key_json);
+  assert.equal(fs.existsSync(meta2.tmp_path), true);
+  assert.ok(meta2.tmp_path.includes(`${path.sep}media${path.sep}`));
+});
+
+test('pruneMediaCache enforces age and byte budgets safely and link/meet/absen keywords trigger relevance', (t) => {
+  assert.equal(MAX_MEDIA_CACHE_BYTES, 150 * 1024 * 1024);
+  assert.equal(MAX_MEDIA_CACHE_AGE_MS, 7 * 24 * 60 * 60 * 1000);
+  assert.equal(MEDIA_RELEVANCE_RE.test('infokan link absen'), true);
+  assert.equal(MEDIA_RELEVANCE_RE.test('join zoom / meet sekarang'), true);
+
+  const { dir } = makeTempDir(t);
+  const mediaDir = path.join(dir, 'media');
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  const nowMs = Date.now();
+  const expired = path.join(mediaDir, 'expired.jpg');
+  const oldKeep = path.join(mediaDir, 'old.jpg');
+  const newerKeep = path.join(mediaDir, 'new.jpg');
+  const freshStaging = path.join(mediaDir, 'wip.jpg.new');
+  const outside = path.join(dir, 'outside.jpg');
+
+  fs.writeFileSync(expired, Buffer.alloc(50, 1));
+  fs.writeFileSync(oldKeep, Buffer.alloc(60, 2));
+  fs.writeFileSync(newerKeep, Buffer.alloc(60, 3));
+  fs.writeFileSync(freshStaging, Buffer.alloc(100, 4));
+  fs.writeFileSync(outside, 'keep');
+
+  fs.utimesSync(expired, new Date(nowMs - 8 * 24 * 3600 * 1000), new Date(nowMs - 8 * 24 * 3600 * 1000));
+  fs.utimesSync(oldKeep, new Date(nowMs - 3600 * 1000), new Date(nowMs - 3600 * 1000));
+  fs.utimesSync(newerKeep, new Date(nowMs - 1000), new Date(nowMs - 1000));
+
+  const symlinkPath = path.join(mediaDir, 'sym.jpg');
+  let hasSymlink = false;
+  try {
+    fs.symlinkSync(outside, symlinkPath);
+    hasSymlink = true;
+  } catch {
+    hasSymlink = false;
+  }
+
+  // Age cap removes expired.jpg; byte cap (80) evicts oldest remaining (old.jpg) while keeping newerKeep & fresh .new
+  const removed = pruneMediaCache(mediaDir, { maxBytes: 80, maxAgeMs: MAX_MEDIA_CACHE_AGE_MS, nowMs });
+  assert.equal(removed, 2);
+  assert.equal(fs.existsSync(expired), false);
+  assert.equal(fs.existsSync(oldKeep), false);
+  assert.equal(fs.existsSync(newerKeep), true);
+  assert.equal(fs.existsSync(freshStaging), true);
+  assert.equal(fs.existsSync(outside), true);
+  if (hasSymlink) {
+    assert.equal(fs.lstatSync(symlinkPath).isSymbolicLink(), true);
+  }
 });
 
 test('maybeQueueSelectiveMedia unlinks tmp file if store.enqueueMedia returns false or throws', async (t) => {

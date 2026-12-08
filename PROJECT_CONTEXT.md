@@ -1,5 +1,17 @@
 # John Mustard Hermes — konteks proyek
 
+## Cache Foto Whitelist & Aksi `read_media` (`personal_wa`) — 2026-12-08 WIB
+
+- **Akar masalah John tidak bisa membaca foto dari chat whitelist WA #1 (kasus foto Dhikral `"infokan link absen"` di grup ASAH):**
+  1. `native/personal_wa/listener.mjs` (`maybeQueueSelectiveMedia`) hanya mengunduh gambar yang caption/teks 120 detik pengirimnya cocok dengan `MEDIA_RELEVANCE_RE`, sehingga foto tanpa kata kunci jadwal/tugas (termasuk `"infokan link absen"` atau screenshot tanpa caption) langsung dibuang tanpa pernah diunduh.
+  2. `native/plugins/john/personal_wa_media.py` (`process_media_queue`) selalu menghapus file gambar (`unlink`) tepat setelah OCR latar belakang, dan `_VISION_OCR_PROMPT` memerintahkan model membalas kosong (`""`) jika gambar bukan jadwal/tugas.
+  3. `john_personal_wa` belum memiliki aksi on-demand untuk membaca ulang foto dari chat whitelist.
+- **Perbaikan:**
+  - **`native/personal_wa/listener.mjs`:** memperluas `MEDIA_RELEVANCE_RE` (`link|meet|zoom|absen|presensi|daftar|form|qr|info`) untuk triase latar belakang; mengunduh & menyimpan **seluruh foto whitelisted (`mediaKind === 'image'`, `<= 5 MB`)** secara atomik ke `personal-wa/media/` (`status='ready'` bila cocok keyword untuk OCR otomatis, `status='cached'` bila non-keyword sehingga 0 token LLM terbuang sebelum diminta), tetap menjatuhkan chat non-whitelist di RAM, menjaga PDF tetap selektif ke `tmp/`, dan membatasi cache via `pruneMediaCache` (`150 MiB` / 7 hari). Sidecar tetap 100% read-only.
+  - **`native/plugins/john/personal_wa_media.py`:** mempertahankan foto di `media/` setelah OCR triase (sementara file di `tmp/` tetap dihapus langsung), menambah `_safe_allowed_path` + `has_safe_cached_media` (tolak symlink/traversal), `prune_cached_media`, `purge_chat_media`, fallback `ag/gemini-4-hydrogen-medium` pada `_default_vision_call`, dan `read_whitelisted_media()` (khusus owner DM, chat whitelist aktif, tanpa membocorkan path berkas lokal).
+  - **`native/plugins/john/personal_wa_triage.py`, `personal_wa.py`, `schemas.py`, `reflection.py`, `knowledge/tools/inventory.md`:** mengembalikan `id` dan `has_cached_media` di `recent`/`search_raw`, menambah aksi `john_personal_wa(action="read_media", id|chat_id|chat_name, query)`, menghapus cache foto saat `whitelist_remove`, dan membersihkan file media kadaluwarsa >7 hari saat refleksi malam.
+- **Verifikasi lokal:** `node --check native/personal_wa/listener.mjs` & `py_compile` lulus; `npm test` lulus (`31` pass, `1` skipped, `0` fail); `test_personal_wa.py` lulus (`23` tests, OK); `26` modul Python standalone non-`HERMES_SOURCE` lulus (`224` tests, `OK`, `skipped=18`). Belum terverifikasi lokal: suite `HERMES_SOURCE` penuh di gate deploy VPS & uji foto live setelah deploy.
+
 ## Perbaikan Drop Video >3.75 MiB pada 9Router (`attachments.py`) — 2026-12-07 WIB
 
 - **Akar masalah video 0:26 `5.38 MB` di HS2R (`16:53 WIB`) tetap dibalas "videonya belum kebuka":**

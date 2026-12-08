@@ -667,13 +667,38 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
             _safe_write(knowledge_root, 'personal_chats', f'{chat_key}/{today_str}.md', content)
             summarized.append(chat_key)
 
+        from .personal_wa_media import _safe_allowed_path, prune_cached_media
+        pwa_base = Path(pwa_store.db_path).resolve().parent
+        tmp_root = pwa_base / 'tmp'
+        media_root = pwa_base / 'media'
+
         with pwa_store.db:
             cur_msg = pwa_store.db.execute('DELETE FROM messages WHERE ts < ?', (raw_cutoff_sec,))
             pruned_messages = int(cur_msg.rowcount or 0)
+            expired_media = pwa_store.db.execute(
+                "SELECT id, media_key_json FROM media_queue WHERE status != 'ready' AND created_at < ?",
+                (raw_cutoff_ms,),
+            ).fetchall()
+            for mq_row in expired_media:
+                try:
+                    meta = json.loads(mq_row['media_key_json'] or '{}')
+                    raw_path = meta.get('tmp_path', '') if isinstance(meta, dict) else ''
+                    if raw_path:
+                        safe_file, _ = _safe_allowed_path(
+                            raw_path, tmp_root=tmp_root, media_root=media_root,
+                        )
+                        safe_file.unlink(missing_ok=True)
+                except Exception:
+                    pass
             pwa_store.db.execute(
                 "DELETE FROM media_queue WHERE status != 'ready' AND created_at < ?",
                 (raw_cutoff_ms,),
             )
+
+        try:
+            prune_cached_media(media_root)
+        except Exception:
+            pass
 
     pruned_summaries = prune_old_personal_chat_summaries(knowledge_root)
     return {
