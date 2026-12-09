@@ -6,6 +6,7 @@ exist. Loading is selective — never the whole tree.
 """
 
 from pathlib import Path
+import json
 import re
 
 def default_knowledge_root(module_file=__file__):
@@ -38,12 +39,41 @@ def safe_chat_key(chat_id):
     return cleaned[:80]
 
 
-def _read_safe(path, max_chars=MAX_FILE_CHARS):
+def _markdown_parts(text):
+    """Honor flat temporal status even when the optional search index is unavailable."""
+    block = re.match(r'\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)', text, re.DOTALL)
+    if not block:
+        return True, text
+    statuses = re.findall(r'^[ \t]*status\s*:\s*(.*?)\s*$', block[1], re.MULTILINE | re.IGNORECASE)
+    if statuses:
+        raw = statuses[-1].strip()
+        value = raw.split('#', 1)[0].strip().strip('\'"')
+        if raw.startswith('"'):
+            try:
+                decoded, _ = json.JSONDecoder().raw_decode(raw)
+                value = decoded if isinstance(decoded, str) else value
+            except ValueError:
+                pass
+        value = value.casefold()
+        if value in {'superseded', 'archived'}:
+            return False, text[block.end():]
+    return True, text[block.end():]
+
+
+def _is_active_markdown(content):
+    return _markdown_parts(content)[0]
+
+
+def _read_safe(path, max_chars=MAX_FILE_CHARS, *, hints=None):
     try:
-        text = path.read_text(encoding='utf-8')
-    except OSError:
+        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+            return ''
+        active, text = _markdown_parts(path.read_text(encoding='utf-8'))
+        if not active:
+            return ''
+    except (OSError, UnicodeError):
         return ''
-    return text[:max_chars] if len(text) > max_chars else text
+    return _topic_excerpt(text, hints, max_chars) if hints else text[:max_chars]
 
 
 def _word_boundary_pattern(token):
@@ -78,20 +108,24 @@ def _keyword_match(filename, hints, content=''):
     return False
 
 
-def _daily_candidates(directory, hints):
+def _daily_candidates(directory, hints, ranked_paths=None):
     """Rank topic hits across retained days; ordinary continuity stays latest-two."""
     paths = sorted(
         [p for p in directory.glob('*.md') if re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.stem)],
         key=lambda p: p.stem, reverse=True,
-    )[:ARCHIVE_DAYS_LIMIT if hints else RECENT_EPISODES_LIMIT]
+    )[:ARCHIVE_DAYS_LIMIT]
+    rank = {path: index for index, path in enumerate(ranked_paths or ())}
     candidates = []
-    for index, path in enumerate(paths):
-        content = _read_safe(path)
+    recent = 0
+    for path in paths:
+        content = _read_safe(path, hints=hints)
         if content:
-            matched = bool(hints and _keyword_match(f'{directory.name}_{path.name}', hints, content))
-            if matched or index < RECENT_EPISODES_LIMIT:
+            matched = bool(hints and (path in rank if ranked_paths is not None else
+                           _keyword_match(f'{directory.name}_{path.name}', hints, content)))
+            if matched or recent < RECENT_EPISODES_LIMIT:
                 candidates.append((matched, path, content))
-    candidates.sort(key=lambda item: not item[0])  # Preserve newest-first within each rank.
+            recent += 1
+    candidates.sort(key=lambda item: (not item[0], rank.get(item[1], len(rank))))
     return candidates
 
 
@@ -126,7 +160,7 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
     Only owner episode context may search other chats. ``people/``, ``facts/``,
     ``world/``, and ``learned/`` are searched only when their flags permit it.
     """
-    root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
+    root = (Path(knowledge_root) if knowledge_root else DEFAULT_ROOT).resolve()
     if not root.is_dir():
         return ''
 
@@ -154,6 +188,40 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
             keys.append(stem)
 
     hints = [str(hint) for hint in (topic_hints or []) if hint]
+    index_search = None
+    index_attempted = False
+
+    def _ranked(folders, *, chat_key=None):
+        nonlocal index_search, index_attempted
+        if not hints:
+            return None
+        if not index_attempted:
+            index_attempted = True
+            try:
+                from .memory_index import ensure_index_fresh, _search_index_fresh
+                ensure_index_fresh(root)
+                index_search = _search_index_fresh
+            except Exception:
+                pass  # Files remain authoritative when the disposable index is unavailable.
+        if index_search is None:
+            return None
+        try:
+            hits = index_search(root, ' '.join(hints), folders=folders, chat_key=chat_key, limit=20)
+            paths = []
+            for hit in hits:
+                parts = str(hit.get('path') or '').replace('\\', '/').split('/')
+                if (len(parts) < 2 or parts[0] not in folders
+                        or any(not part or part.startswith('.') for part in parts)
+                        or (chat_key is not None and (len(parts) != 3 or parts[1] != chat_key))):
+                    continue
+                path = root.joinpath(*parts)
+                if path.suffix != '.md' or not path.resolve().is_relative_to(root):
+                    continue
+                if path not in paths:
+                    paths.append(path)
+            return paths
+        except Exception:
+            return None
     if include_episodes:
         correction_budget = MAX_CORRECTION_CHARS
         for sender_key in keys:
@@ -178,7 +246,7 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
         ep_dir = root / 'episodes'
         if ep_dir.is_dir():
             ep_budget = 0
-            for _, ep_path, content in _daily_candidates(ep_dir, hints)[:RECENT_EPISODES_LIMIT]:
+            for _, ep_path, content in _daily_candidates(ep_dir, hints, _ranked(('episodes',)))[:RECENT_EPISODES_LIMIT]:
                 remaining = MAX_EPISODE_CHARS - ep_budget
                 if remaining <= 0:
                     break
@@ -202,7 +270,8 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
             chat_dir = root / 'chats' / chat_key
             if chat_dir.is_dir():
                 chat_budget = 0
-                for _, chat_path, content in _daily_candidates(chat_dir, hints)[:RECENT_EPISODES_LIMIT]:
+                for _, chat_path, content in _daily_candidates(chat_dir, hints,
+                        _ranked(('chats',), chat_key=chat_key))[:RECENT_EPISODES_LIMIT]:
                     remaining = MAX_EPISODE_CHARS - chat_budget
                     if remaining <= 0:
                         break
@@ -213,11 +282,16 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
 
     if include_episodes and hints:
         candidates = []
+        ranked_chats = _ranked(('chats',))
+        chat_ranks = {path: index for index, path in enumerate(ranked_chats or ())}
         for chat_dir in sorted((root / 'chats').glob('*')):
             if chat_dir.is_dir():
-                candidates.extend((path, content) for matched, path, content in _daily_candidates(chat_dir, hints)
+                candidates.extend((path, content) for matched, path, content in _daily_candidates(chat_dir, hints, ranked_chats)
                                   if matched)
-        candidates.sort(key=lambda item: item[0].stem, reverse=True)
+        if ranked_chats is None:
+            candidates.sort(key=lambda item: item[0].stem, reverse=True)
+        else:
+            candidates.sort(key=lambda item: chat_ranks[item[0]])
         archive_budget = MAX_EPISODE_CHARS
         for path, content in candidates:
             if archive_budget <= 0:
@@ -230,12 +304,15 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
         p_dir = root / 'personal_chats'
         if p_dir.is_dir():
             candidates = []
+            ranked_personal = _ranked(('personal_chats',))
+            personal_ranks = {path: index for index, path in enumerate(ranked_personal or ())}
             for chat_subdir in sorted(p_dir.iterdir()):
                 if not chat_subdir.is_dir():
                     continue
-                for matched, p_path, content in _daily_candidates(chat_subdir, hints):
+                for matched, p_path, content in _daily_candidates(chat_subdir, hints, ranked_personal):
                     candidates.append((matched, p_path.stem, chat_subdir.name, p_path, content))
-            candidates.sort(key=lambda item: (0 if item[0] else 1, -int(item[1].replace('-', ''))))
+            candidates.sort(key=lambda item: (not item[0], personal_ranks.get(item[3], len(personal_ranks)),
+                                               -int(item[1].replace('-', ''))))
             p_budget = 0
             for _, stem, chat_key, p_path, content in candidates:
                 remaining = MAX_PERSONAL_CHAT_CHARS - p_budget
@@ -261,16 +338,21 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
             folders.append(('facts', 'FAKTA'))
         if include_world:
             folders.extend((('world', 'WORLD'), ('learned', 'PELAJARAN')))
-        for folder, label in folders:
-            directory = root / folder
-            if not directory.is_dir():
-                continue
-            for path in sorted(directory.iterdir()):
-                if path.suffix != '.md':
-                    continue
-                content = _read_safe(path)
-                if content and _keyword_match(path.name, hints, content):
-                    _add(f'{label}: {path.stem}', content, path)
+        labels = dict(folders)
+        ranked_notes = _ranked(tuple(labels)) if labels else []
+        if ranked_notes is None:
+            ranked_notes = []
+            for folder, _ in folders:
+                directory = root / folder
+                if directory.is_dir():
+                    for path in sorted(directory.glob('*.md')):
+                        content = _read_safe(path, hints=hints)
+                        if content and _keyword_match(path.name, hints, content):
+                            ranked_notes.append(path)
+        for path in ranked_notes:
+            content = _read_safe(path, hints=hints)
+            if content:
+                _add(f'{labels[path.relative_to(root).parts[0]]}: {path.stem}', content, path)
 
     return '\n\n'.join(parts)
 

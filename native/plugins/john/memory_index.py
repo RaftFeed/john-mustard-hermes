@@ -1,0 +1,492 @@
+"""Disposable FTS5 recall derived from the human-owned Markdown knowledge tree."""
+
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import sqlite3
+import stat
+
+from . import frozen
+from .knowledge import default_knowledge_root
+from .locks import exclusive_lock
+
+INDEX_FILENAME = '.memory_index.sqlite'
+LOCK_FILENAME = '.memory_index.lock'
+INDEXABLE_FOLDERS = frozenset({'people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools'})
+VALID_STATUSES = frozenset({'active', 'superseded', 'archived'})
+WIB = timezone(timedelta(hours=7))
+_SUFFIX = re.compile(r'^([a-z0-9_]{3,})-?(?:nya|ku|mu)$')
+_KEY = re.compile(r'^[A-Za-z_][A-Za-z0-9_-]*$')
+_SCHEMA = '''
+CREATE TABLE IF NOT EXISTS docs (
+    path TEXT PRIMARY KEY, folder TEXT NOT NULL, chat_key TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', updated_at TEXT NOT NULL DEFAULT '',
+    superseded_by TEXT NOT NULL DEFAULT '', mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL,
+    preview TEXT NOT NULL DEFAULT ''
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
+    path UNINDEXED, folder UNINDEXED, title, body, stems,
+    tokenize='unicode61 remove_diacritics 2'
+);
+'''
+
+
+def _uncomment(value):
+    quote = ''
+    escaped = False
+    for index, char in enumerate(value):
+        if escaped:
+            escaped = False
+        elif char == '\\' and quote == '"':
+            escaped = True
+        elif char in {'"', "'"}:
+            if not quote:
+                quote = char
+            elif char == quote:
+                quote = ''
+        elif char == '#' and not quote and (index == 0 or value[index - 1].isspace()):
+            return value[:index].rstrip()
+    return value.strip()
+
+
+def parse_frontmatter(text):
+    """Parse only flat leading metadata; never execute YAML tags or constructors."""
+    text = str(text or '')
+    lines = text.splitlines(keepends=True)
+    meta, body = {}, text
+    if lines and lines[0].rstrip('\r\n') == '---':
+        end = next((i for i in range(1, len(lines)) if lines[i].rstrip('\r\n') == '---'), None)
+        if end is not None:
+            for line in lines[1:end]:
+                if ':' not in line or line.lstrip().startswith('#'):
+                    continue
+                key, value = line.split(':', 1)
+                key, value = key.strip(), _uncomment(value.strip())
+                if not _KEY.fullmatch(key):
+                    continue
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+                    if value[0] == '"':
+                        try:
+                            decoded = json.loads(value)
+                            value = decoded if isinstance(decoded, str) else value[1:-1]
+                        except ValueError:
+                            value = value[1:-1]
+                    else:
+                        value = value[1:-1].replace("''", "'")
+                meta[key] = value
+            body = ''.join(lines[end + 1:])
+    status = str(meta.get('status', 'active')).strip().casefold()
+    meta['status'] = status if status in VALID_STATUSES else 'active'
+    if not meta.get('title'):
+        heading = re.search(r'^#\s+(.+)$', body, re.MULTILINE)
+        if heading:
+            meta['title'] = heading[1].strip()
+    return meta, body
+
+
+def render_frontmatter(meta, body):
+    """Quote every flat scalar so data cannot inject another metadata key."""
+    fields = dict(meta)
+    fields.setdefault('status', 'active')
+    lines = ['---']
+    for key, value in fields.items():
+        if _KEY.fullmatch(str(key)):
+            lines.append(f'{key}: {json.dumps(str(value or ""), ensure_ascii=False)}')
+    return '\n'.join([*lines, '---', '']) + str(body)
+
+
+def normalize_stem_tokens(text):
+    tokens = []
+    seen = set()
+    for token in re.findall(r'[A-Za-z0-9_]{2,}', str(text or '').casefold()):
+        stem = _SUFFIX.fullmatch(token)
+        for value in (token, stem[1]) if stem else (token,):
+            if value not in seen:
+                seen.add(value)
+                tokens.append(value)
+                if len(tokens) >= 500:
+                    return ' '.join(tokens)
+    return ' '.join(tokens)
+
+
+def _build_fts_query(query):
+    clauses = []
+    for token in dict.fromkeys(re.findall(r'[A-Za-z0-9_]+', str(query or '').casefold())):
+        stem = _SUFFIX.fullmatch(token)
+        clauses.append(f'("{token}" OR "{stem[1]}")' if stem else f'"{token}"')
+        if len(clauses) >= 30:
+            break
+    return ' OR '.join(clauses)
+
+
+def _safe_rel_path(knowledge_root, rel_path):
+    root = Path(knowledge_root).resolve()
+    raw = str(rel_path or '').replace('\\', '/')
+    parts = PurePosixPath(raw).parts
+    if (not raw or not parts or raw.startswith('/') or re.match(r'^[A-Za-z]:', raw)
+            or any(ord(char) < 32 for char in raw)
+            or any(part.startswith('.') or ':' in part for part in raw.split('/'))
+            or PurePosixPath(raw).suffix.casefold() != '.md'):
+        raise ValueError('Path memori harus berupa Markdown relatif yang aman.')
+    target = root.joinpath(*parts)
+    current = root
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            raise PermissionError('Symlink tidak diizinkan untuk memori.')
+    resolved = target.resolve()
+    if not resolved.is_relative_to(root):
+        raise PermissionError('Path memori keluar dari knowledge.')
+    return root, resolved, PurePosixPath(*parts).as_posix()
+
+
+def _private_file(path):
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink > 1)):
+        raise PermissionError('Berkas indeks harus berupa berkas privat biasa.')
+
+
+def _cache_paths(root):
+    return tuple(root / (INDEX_FILENAME + suffix) for suffix in ('', '-wal', '-shm'))
+
+
+def _walk_markdown(root, folders=INDEXABLE_FOLDERS):
+    # DirEntry caches stat metadata; validate ancestors once per directory, not per note.
+    for folder in sorted(folders):
+        directory = root / folder
+        try:
+            metadata = directory.lstat()
+        except OSError:
+            continue
+        if (not stat.S_ISDIR(metadata.st_mode) or directory.is_symlink()
+                or getattr(metadata, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+            continue
+        pending = [(directory, (folder,))]
+        while pending:
+            base, parts = pending.pop()
+            try:
+                if not base.resolve().is_relative_to(root):
+                    continue
+                with os.scandir(base) as entries:
+                    children = sorted(entries, key=lambda item: item.name)
+                for entry in children:
+                    name = entry.name
+                    if name.startswith('.') or ':' in name or any(ord(c) < 32 for c in name) or entry.is_symlink():
+                        continue
+                    try:
+                        metadata = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if getattr(metadata, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0):
+                        continue
+                    if stat.S_ISDIR(metadata.st_mode):
+                        pending.append((Path(entry.path), (*parts, name)))
+                    elif stat.S_ISREG(metadata.st_mode) and name.casefold().endswith('.md'):
+                        yield '/'.join((*parts, name)), Path(entry.path), metadata
+            except OSError:
+                continue
+
+
+def _metadata(path, text):
+    meta, body = parse_frontmatter(text)
+    meta['title'] = meta.get('title') or path.stem
+    return meta, body
+
+
+def _sync(conn, root, force):
+    existing = {row['path']: (row['mtime_ns'], row['size']) for row in conn.execute('SELECT path,mtime_ns,size FROM docs')}
+    present = set()
+    indexed = updated = 0
+    with conn:
+        for rel, path, stamp in _walk_markdown(root):
+            try:
+                present.add(rel)
+                if not force and existing.get(rel) == (stamp.st_mtime_ns, stamp.st_size):
+                    continue
+                text = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeError):
+                # An unreadable changed source must not keep a stale searchable copy.
+                present.discard(rel)
+                continue
+            meta, body = _metadata(path, text)
+            parts = PurePosixPath(rel).parts
+            chat_key = parts[1] if parts[0] in {'chats', 'personal_chats'} and len(parts) == 3 else ''
+            conn.execute('DELETE FROM docs_fts WHERE path=?', (rel,))
+            conn.execute('''INSERT OR REPLACE INTO docs
+                (path,folder,chat_key,title,status,updated_at,superseded_by,mtime_ns,size,preview)
+                VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                (rel, parts[0], chat_key, meta['title'], meta['status'], meta.get('updated_at', ''),
+                 meta.get('superseded_by', ''), stamp.st_mtime_ns, stamp.st_size, body[:180]))
+            conn.execute('INSERT INTO docs_fts(path,folder,title,body,stems) VALUES (?,?,?,?,?)',
+                         (rel, parts[0], meta['title'], body,
+                          normalize_stem_tokens(path.stem + ' ' + meta['title'] + ' ' + body)))
+            if rel in existing:
+                updated += 1
+            else:
+                indexed += 1
+        removed = existing.keys() - present
+        conn.executemany('DELETE FROM docs WHERE path=?', [(rel,) for rel in removed])
+        conn.executemany('DELETE FROM docs_fts WHERE path=?', [(rel,) for rel in removed])
+    return {'indexed': indexed, 'updated': updated, 'removed': len(removed), 'total': len(present)}
+
+
+def _recoverable(exc):
+    code = getattr(exc, 'sqlite_errorcode', None)
+    if code is not None and code & 255 in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}:
+        return True
+    return str(exc) in {'no such table: docs', 'no such table: docs_fts', 'Incomplete memory index schema'}
+
+
+def _validate_schema(conn):
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    required = {'docs', 'docs_fts'}
+    if not tables:
+        return
+    expected = {
+        'docs': {'path', 'folder', 'chat_key', 'title', 'status', 'updated_at', 'superseded_by', 'mtime_ns', 'size', 'preview'},
+        'docs_fts': {'path', 'folder', 'title', 'body', 'stems'},
+    }
+    if not required <= tables or any(
+            {row[1] for row in conn.execute(f'PRAGMA table_info({table})')} != names
+            for table, names in expected.items()):
+        raise sqlite3.DatabaseError('Incomplete memory index schema')
+
+
+def _index_operation(knowledge_root, *, refresh, force=False, query_fn=None):
+    root = Path(knowledge_root).resolve()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = root / LOCK_FILENAME
+    _private_file(lock)
+    with exclusive_lock(lock):
+        for attempt in range(2):
+            for path in _cache_paths(root):
+                _private_file(path)
+            index = root / INDEX_FILENAME
+            if not index.exists():
+                descriptor = os.open(index, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                os.close(descriptor)
+            for path in _cache_paths(root):
+                if path.exists():
+                    path.chmod(0o600)
+            try:
+                with closing(sqlite3.connect(index, timeout=5)) as conn:
+                    conn.row_factory = sqlite3.Row
+                    conn.execute('PRAGMA busy_timeout=5000')
+                    conn.execute('PRAGMA journal_mode=WAL')
+                    _validate_schema(conn)
+                    if refresh:
+                        conn.executescript(_SCHEMA)
+                        stats = _sync(conn, root, force)
+                    else:
+                        stats = None
+                    for path in _cache_paths(root):
+                        if path.exists():
+                            path.chmod(0o600)
+                    return query_fn(conn) if query_fn else stats
+            except sqlite3.DatabaseError as exc:
+                if attempt or not _recoverable(exc):
+                    raise
+                # Only this module's three disposable cache files may be removed.
+                for path in _cache_paths(root):
+                    _private_file(path)
+                    path.unlink(missing_ok=True)
+                refresh, force = True, True
+
+
+def ensure_index_fresh(knowledge_root, *, force=False):
+    return _index_operation(knowledge_root, refresh=True, force=force)
+
+
+def _search(knowledge_root, query, *, folders=None, chat_key=None, limit=8,
+            include_superseded=False, refresh=True):
+    if folders is not None:
+        if isinstance(folders, str) or not all(isinstance(f, str) and f in INDEXABLE_FOLDERS for f in folders):
+            raise ValueError('Folder memori tidak valid.')
+        folders = tuple(dict.fromkeys(folders))
+        if not folders:
+            return []
+    if type(limit) is not int:
+        raise ValueError('Limit memori harus bilangan bulat.')
+    limit = max(1, min(20, limit))
+    expression = _build_fts_query(query)
+    if not expression:
+        return []
+    clauses = ['docs_fts MATCH ?']
+    params = [expression]
+    if not include_superseded:
+        clauses.append("d.status='active'")
+    if folders is not None:
+        clauses.append(f'd.folder IN ({",".join("?" for _ in folders)})')
+        params.extend(folders)
+    if chat_key is not None:
+        if not isinstance(chat_key, str):
+            raise ValueError('Scope chat memori tidak valid.')
+        clauses.append('d.chat_key=?')
+        params.append(chat_key)
+    params.append(limit)
+
+    def query_index(conn):
+        rows = conn.execute('''SELECT d.path,d.folder,d.title,d.status,d.updated_at,d.preview,
+            bm25(docs_fts,0.0,0.0,2.0,1.0,0.8) AS score,
+            snippet(docs_fts,3,'[',']','...',24) AS snippet
+            FROM docs_fts JOIN docs d ON d.path=docs_fts.path WHERE ''' + ' AND '.join(clauses)
+            + ' ORDER BY score ASC,d.path ASC LIMIT ?', params).fetchall()
+        matches = []
+        for row in rows:
+            try:
+                _, target, _ = _safe_rel_path(knowledge_root, row['path'])
+                if not target.is_file():
+                    continue
+            except (OSError, ValueError, PermissionError):
+                continue
+            matches.append({key: row[key] for key in ('path', 'folder', 'title', 'status', 'updated_at', 'score')}
+                           | {'snippet': (row['snippet'] or row['preview'])[:180]})
+        return matches
+
+    return _index_operation(knowledge_root, refresh=refresh, query_fn=query_index)
+
+
+def search_memory(knowledge_root, query, *, folders=None, chat_key=None, limit=8, include_superseded=False):
+    return _search(knowledge_root, query, folders=folders, chat_key=chat_key, limit=limit,
+                   include_superseded=include_superseded)
+
+
+def _search_index_fresh(knowledge_root, query, *, folders=None, chat_key=None, limit=8, include_superseded=False):
+    """Internal batched-retrieval path; caller has already refreshed this tree."""
+    return _search(knowledge_root, query, folders=folders, chat_key=chat_key, limit=limit,
+                   include_superseded=include_superseded, refresh=False)
+
+
+def peek_memory(knowledge_root, rel_path, *, query='', max_chars=1200):
+    _, target, rel = _safe_rel_path(knowledge_root, rel_path)
+    if not target.is_file():
+        raise LookupError('Catatan memori tidak ditemukan.')
+    if type(max_chars) is not int:
+        raise ValueError('Batas karakter harus bilangan bulat.')
+    max_chars = max(200, min(3000, max_chars))
+    with target.open(encoding='utf-8', newline='') as handle:
+        text = handle.read()
+    meta, body = _metadata(target, text)
+    from .knowledge import _topic_excerpt
+    hints = re.findall(r'[A-Za-z0-9_]+', str(query or ''))
+    content = _topic_excerpt(body, hints, max_chars)
+    return {'path': rel, 'title': meta['title'], 'status': meta['status'],
+            'updated_at': meta.get('updated_at', ''), 'superseded_by': meta.get('superseded_by', ''),
+            'truncated': len(content) < len(body), 'total_chars': len(body), 'content': content}
+
+
+def mark_superseded(knowledge_root, rel_path, *, superseded_by=''):
+    root, target, rel = _safe_rel_path(knowledge_root, rel_path)
+    frozen.check_write_allowed(str(target))
+    if not target.is_file():
+        raise LookupError('Catatan memori tidak ditemukan.')
+    if superseded_by:
+        _, _, superseded_by = _safe_rel_path(root, superseded_by)
+    lock = target.with_name(f'.{target.name}.lock')
+    _private_file(lock)
+    with exclusive_lock(lock):
+        with target.open(encoding='utf-8', newline='') as handle:
+            meta, body = _metadata(target, handle.read())
+        meta.update(status='superseded', updated_at=datetime.now(WIB).strftime('%Y-%m-%d %H:%M WIB'))
+        if superseded_by:
+            meta['superseded_by'] = superseded_by
+        tmp = target.with_suffix(target.suffix + '.new')
+        _private_file(tmp)
+        frozen.check_write_allowed(str(tmp))
+        with tmp.open('w', encoding='utf-8', newline='') as handle:
+            handle.write(render_frontmatter(meta, body))
+        tmp.chmod(0o600)
+        tmp.replace(target)
+    ensure_index_fresh(root)
+    return {'path': rel, 'status': 'superseded', 'updated_at': meta['updated_at'],
+            'superseded_by': meta.get('superseded_by', '')}
+
+
+def lint_memory(knowledge_root):
+    root = Path(knowledge_root).resolve()
+    documents = []
+    for rel, path, _ in _walk_markdown(root, INDEXABLE_FOLDERS | {'preferences'}):
+        try:
+            meta, body = _metadata(path, path.read_text(encoding='utf-8'))
+            documents.append((rel, path, meta, body))
+        except (OSError, UnicodeError):
+            continue
+    known = set()
+    for rel, path, _, _ in documents:
+        known.update((rel.casefold(), rel.removesuffix('.md').casefold(), path.stem.casefold()))
+    broken, oversized, duplicate = [], [], []
+    broken_count = oversized_count = 0
+    groups = {}
+    statuses = {status: 0 for status in sorted(VALID_STATUSES)}
+    missing_updated = 0
+    for rel, path, meta, body in documents:
+        if PurePosixPath(rel).parts[0] != 'preferences':
+            statuses[meta['status']] += 1
+        folder = PurePosixPath(rel).parts[0]
+        if folder in {'facts', 'people', 'world'} and not meta.get('updated_at'):
+            missing_updated += 1
+        if folder in {'facts', 'people'}:
+            for value in {path.stem.casefold().replace('_', ' '), meta['title'].strip().casefold()}:
+                groups.setdefault(value, set()).add(rel)
+        bullets = sum(line.startswith('- [') for line in body.splitlines())
+        if folder in {'learned', 'preferences', 'world'} and bullets > 25:
+            oversized_count += 1
+            if len(oversized) < 15:
+                oversized.append({'path': rel, 'bullets': bullets})
+        fence = None
+        visible = []
+        for line in body.splitlines():
+            marker = re.match(r'^\s*(`{3,}|~{3,})', line)
+            if marker:
+                if fence is None:
+                    fence = marker[1]
+                elif (marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                      and not line[marker.end():].strip()):
+                    fence = None
+                continue
+            if fence is None:
+                visible.append(line)
+        for match in re.finditer(r'\[\[([^\[\]\n]+)\]\]', '\n'.join(visible)):
+            target = match[1].split('|', 1)[0].split('#', 1)[0].strip().replace('\\', '/')
+            if not target:
+                continue
+            relative = (PurePosixPath(rel).parent / target).as_posix().casefold()
+            if target.casefold() not in known and relative not in known:
+                broken_count += 1
+                if len(broken) < 15:
+                    broken.append({'path': rel, 'target': target[:120]})
+    seen_groups = set()
+    for value, paths in sorted(groups.items()):
+        group = tuple(sorted(paths))
+        if len(group) > 1 and group not in seen_groups:
+            seen_groups.add(group)
+            if len(duplicate) < 15:
+                duplicate.append({'name': value[:120], 'paths': list(group)[:15]})
+    return {'broken_links_count': broken_count, 'duplicate_stems_count': len(seen_groups),
+            'oversized_count': oversized_count, 'superseded_count': statuses['superseded'],
+            'broken_links': broken, 'duplicate_stems': duplicate, 'oversized_files': oversized,
+            'status_counts': statuses, 'missing_updated_at_count': missing_updated}
+
+
+def execute_memory(name, args, *, caller, read_config):
+    caller.require_owner()
+    if caller.chat_id.endswith('@g.us'):
+        raise PermissionError('john_memory hanya tersedia di DM owner.')
+    configured = read_config('JOHN_KNOWLEDGE_ROOT', '') or ''
+    root = Path(configured) if configured else default_knowledge_root(__file__)
+    action = args.get('action')
+    if action == 'search':
+        query = args.get('query')
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError('Pencarian memori memerlukan query.')
+        return {'matches': search_memory(root, query, folders=args.get('folders'),
+                    limit=args.get('limit', 8), include_superseded=args.get('include_superseded', False))}
+    if action == 'peek':
+        return peek_memory(root, args.get('path'), query=args.get('query', ''), max_chars=args.get('max_chars', 1200))
+    if action == 'reindex':
+        return ensure_index_fresh(root, force=True)
+    if action == 'lint':
+        return lint_memory(root)
+    raise ValueError('Aksi john_memory tidak valid.')

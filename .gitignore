@@ -13,6 +13,8 @@ key-oracle/
 bot.db
 *.db
 *.sqlite
+knowledge/.memory_index.sqlite*
+knowledge/.memory_index.lock
 data/
 vault/
 # plugins/vault is a source manifest, not runtime document storage

@@ -16,4 +16,5 @@ Alat aktif di runtime native Hermes (untuk menjawab "bisa apa?"):
 - `john_evolve` — Evolusi diri JARVIS: proposal perubahan inti beku (untuk diubah owner), draft skill, pelacak komitmen, dan review mingguan (khusus owner DM)
 - `john_personal_wa` - Kontrol, whitelist, baca pesan terbaru (`recent`), cari, baca foto chat whitelist (`read_media`), triase, konfirmasi, audit & undo sidecar read-only WA pribadi (#1) (khusus owner DM)
 - `john_runtime` — Diagnostik runtime & konfigurasi (khusus owner DM)
+- `john_memory` - Pencarian BM25/FTS5, baca selektif (`peek`), `reindex`, dan audit kesehatan (`lint`) memori Layer 3 (khusus owner DM)
 - `john_workflow` — Pekerjaan coding background opsional via OpenCode (khusus owner DM)

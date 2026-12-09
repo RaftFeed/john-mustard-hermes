@@ -617,8 +617,18 @@ def run_weekly_review(store, owner_aliases_set, knowledge_root, *, now=None, llm
             except OSError:
                 continue
 
+    memory_lint = None
+    try:
+        from .memory_index import lint_memory
+        lint = lint_memory(root)
+        if any(lint.get(key) for key in ('broken_links_count', 'duplicate_stems_count', 'oversized_count')):
+            memory_lint = {key: lint.get(key, 0) for key in (
+                'broken_links_count', 'duplicate_stems_count', 'oversized_count', 'superseded_count')}
+    except Exception:
+        pass
+
     if (not episodes and not overdue_todos and not completed_todos and not open_commits and not drafts
-            and not proposals and not personal_calibration and not personal_highlights and not suggestions):
+            and not proposals and not personal_calibration and not personal_highlights and not suggestions and not memory_lint):
         return {'status': 'idle', 'week': week_label}
 
     payload_obj = {
@@ -635,6 +645,8 @@ def run_weekly_review(store, owner_aliases_set, knowledge_root, *, now=None, llm
         payload_obj['personal_wa_calibration'] = personal_calibration
     if personal_highlights:
         payload_obj['personal_wa_highlights'] = personal_highlights
+    if memory_lint:
+        payload_obj['memory_lint'] = memory_lint
     payload = json.dumps(payload_obj, ensure_ascii=False)
 
     api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL, home=home)
@@ -665,6 +677,13 @@ def run_weekly_review(store, owner_aliases_set, knowledge_root, *, now=None, llm
         f'Dibuat: {now_dt.strftime("%Y-%m-%d %H:%M WIB")}\n\n'
         f'{summary}\n'
     )
+    if out_path.is_file():
+        from .memory_index import _safe_rel_path, parse_frontmatter, render_frontmatter
+        _, existing_path, _ = _safe_rel_path(root, f'episodes/{out_path.name}')
+        existing = existing_path.read_text(encoding='utf-8')
+        meta, previous_body = parse_frontmatter(existing)
+        if previous_body != existing:
+            content = render_frontmatter(meta, content)
     _atomic_write(out_path, content, allowed_root=ep_dir)
     suggested = {**(suggestions if isinstance(suggestions, dict) else {}), **structured}
     draft_saved = None

@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 
 from .identity import owner_aliases, read_profile_env
-from .knowledge import default_knowledge_root
+from .knowledge import default_knowledge_root, _read_safe
 from .locks import exclusive_lock
 from .store import Store, now_ms
 
@@ -522,11 +522,7 @@ def _scan_weekly_review(knowledge_root, now_dt):
     year, week, _ = (now_dt - timedelta(days=1)).isocalendar()
     label = f'{year}-W{week:02d}'
     path = Path(knowledge_root) / 'episodes' / f'weekly-{label}.md'
-    try:
-        with path.open(encoding='utf-8') as handle:
-            content = handle.read(1800)
-    except OSError:
-        return []
+    content = _read_safe(path, max_chars=1800)
     summary = '\n'.join(line for line in content.splitlines() if not line.startswith('#')).strip()
     if not summary:
         return []

@@ -130,12 +130,20 @@ def _safe_write(knowledge_root, folder, filename, content):
     root = Path(knowledge_root).resolve()
     directory = (root / folder).resolve()
     target = (directory / filename).resolve()
+    target.relative_to(root)
     rel = target.relative_to(directory)
     expected_depth = 2 if folder in {'chats', 'personal_chats'} else 1
     if len(rel.parts) != expected_depth:
         raise ValueError('Path refleksi keluar dari direktori knowledge.')
     frozen.check_write_allowed(str(target))
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if target.is_file():
+        from .memory_index import parse_frontmatter, render_frontmatter
+        existing = target.read_text(encoding='utf-8')
+        meta, previous_body = parse_frontmatter(existing)
+        if previous_body != existing:
+            _, body = parse_frontmatter(content)
+            content = render_frontmatter(meta, body)
     tmp = target.with_suffix(target.suffix + '.new')
     tmp.write_text(content, encoding='utf-8')
     tmp.replace(target)
@@ -1076,6 +1084,14 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 result['weekly_review_error'] = weekly_error
             if status == 'failed':
                 result['error'] = owner_llm_error or 'REFLECTION_LLM_FAILED'
+            try:
+                from .memory_index import ensure_index_fresh, lint_memory
+                result['memory_index'] = ensure_index_fresh(knowledge_root)
+                lint = lint_memory(knowledge_root)
+                result['memory_lint'] = {key: lint.get(key, 0) for key in (
+                    'broken_links_count', 'duplicate_stems_count', 'oversized_count', 'superseded_count')}
+            except Exception as exc:
+                result['memory_index_error'] = type(exc).__name__
             return _record(result)
     finally:
         store.close()

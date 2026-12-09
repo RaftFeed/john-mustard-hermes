@@ -45,6 +45,11 @@ results below are not a current live-state check.
 - SQLite/Vault own business data; Sheets is a one-way monitoring copy.
   Keep WAL, parameterized SQL, defensive migrations and private evidence.
   Shared Markdown/state writes use locks and atomic replacement.
+- Markdown owns Layer 3 memory. `.memory_index.sqlite` is a private disposable
+  FTS5 cache, never committed or authoritative. Cache errors fall back to scoped
+  file recall; busy/locked databases are never deleted as corruption.
+- Temporal `superseded`/`archived` notes stay out of active recall and Monday
+  review delivery. Regeneration preserves owner-edited temporal metadata.
 - Owner people/facts/world/episodes/evolution/WA summaries never enter group
   or non-owner context. Group notes and daily summaries stay chat-scoped.
 - Enabled owner stateful learning runs nightly from indexed user evidence;
@@ -81,9 +86,15 @@ results below are not a current live-state check.
 - `knowledge/`: persistent selective Markdown memory; context budget 12,000
   characters including labels. Owner corrections get 600 characters before
   ordinary context. Topic hints retain ten words and support -nya/-ku/-mu.
-  Matching people and retained daily summaries are retrieved on demand;
+  FTS5/BM25 ranks matching notes and retained daily summaries on demand;
   inspect at most 14 daily files per directory. No-hints continuity remains
-  latest two. Cross-chat archives require owner episode privileges.
+  latest two. Cross-chat archives require owner episode privileges. Each recall
+  turn refreshes once; mtime/size changes capture manual Markdown edits.
+- `john_memory`: owner-DM-only search/peek/reindex/lint, no business DB needed.
+  Query tokens are quoted; paths reject traversal, hidden components and links.
+  The cache uses WAL/private modes and constrained corruption recovery.
+  Frontmatter is flat data; lint checks links, duplicates, oversized bullets and
+  status. Reflection/weekly review attach bounded, nonfatal lint telemetry.
 - Nightly reflection defaults to 23:50 WIB, silent. Daily summaries retain
   14 days, weekly reviews eight weeks, raw WA messages/media seven days,
   and `chat_daily_log` two days. Naive state timestamps mean UTC, budgets retain
@@ -148,6 +159,16 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-09, Batch 3 implementation:** FTS5 cache, ranked scoped recall,
+  owner memory tools, temporal preservation and lint integration implemented;
+  standalone sweep: 374 tests, OK, 19 skipped for OS/upstream requirements.
+  Independent review: 40 new tests, OK, one POSIX-only assertion skipped on
+  Windows. npm: 31 passed/1 skipped. Two native-video integration cases and
+  31 upstream-dependent modules require the full pinned-Hermes deployment gate.
+  Existing assertions/frozen files unchanged. Warm public search over 100 notes:
+  median 7.70 ms on Windows after
+  measured optimization (was 62.56 ms); sub-5-ms target is not claimed.
+  Plan: `docs/plans/2026-12-09-living-agent-batch3-fts5-memory.md`.
 - **2026-12-09, Batch 2 implementation:** reflection/mirror fixes, nightly owner
   learning, weekly suggestions/delivery and commitment/feedback lifecycle are
   implemented. Final isolated native suite: 197 passed; independent reviewer
@@ -174,6 +195,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - **2026-12-08, cached photos (`434552e`):** cache whitelisted images; owner
   `read_media`; whitelist removal purges media. Historical npm31 pass/1 skipped,
   Personal WA23, broader standalone224/18 skipped. Live photo receipt unverified.
-- **2026-12-07, compact videos (`28176d2`, `08eef9a`):** 3,800,000-byte inline
-  ceiling avoids gateway base64 drops; longest-side scaling/adaptive bitrate;
-  missing-video replies trigger fallback. Earlier 6 MiB ceiling is superseded.

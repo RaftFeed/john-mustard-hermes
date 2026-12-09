@@ -17,6 +17,7 @@ provides_tools:
   - john_reflection
   - john_evolve
   - john_personal_wa
+  - john_memory
 provides_hooks:
   - pre_gateway_dispatch
   - post_gateway_admission

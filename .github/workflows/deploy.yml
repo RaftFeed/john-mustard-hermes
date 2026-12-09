@@ -43,6 +43,9 @@ jobs:
             native.tests.test_heartbeat \
             native.tests.test_reflection \
             native.tests.test_knowledge \
+            native.tests.test_memory_index \
+            native.tests.test_memory_retrieval \
+            native.tests.test_memory_integration \
             native.tests.test_learning \
             native.tests.test_evolution \
             native.tests.test_frozen_files \

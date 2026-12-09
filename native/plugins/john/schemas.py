@@ -15,6 +15,17 @@ TIME = {'type': ['string', 'integer', 'null'], 'description': 'Prefer ISO 8601 w
 TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {'type': ['string', 'null']},
                'category': STRING, 'assignee': STRING, 'done': {'type': 'boolean'}}
 SCHEMAS = [
+    schema('john_memory', 'Owner-DM-only Layer 3 memory recall and health tools. '
+           'Search first for compact BM25-ranked snippets, then peek only promising returned paths. '
+           'Markdown is authoritative; reindex rebuilds a disposable cache and lint audits links/status/bullets. '
+           'Inactive notes are hidden unless include_superseded is requested. Never invent paths.',
+           ['search', 'peek', 'reindex', 'lint'],
+           {'query': STRING, 'path': STRING,
+            'folders': {'type': 'array', 'items': {'type': 'string', 'enum':
+                ['people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools']}},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
+            'max_chars': {'type': 'integer', 'minimum': 200, 'maximum': 3000},
+            'include_superseded': {'type': 'boolean'}}),
     schema('john_runtime', 'Read-only diagnostics for authenticated owner DM self-repair. '
            'When asked which commit, version, or release John is running ("cek commit", "versi sekarang"), '
            'ALWAYS call action="inspect" and report source_revision (the live running release from releases/<sha>), '

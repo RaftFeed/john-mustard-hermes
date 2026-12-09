@@ -1,5 +1,12 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Living Agent Batch 3 - 2026-12-09
+
+- Markdown `knowledge/` tetap sumber utama. Cache privat `.memory_index.sqlite` memakai SQLite FTS5/BM25, pembaruan berdasarkan mtime/ukuran, dan pemulihan cache rusak; kegagalan atau lock indeks memakai fallback berkas. Cache tidak masuk Git dan tidak menggantikan catatan.
+- Tool `john_memory` khusus DM owner menyediakan `search`, `peek`, `reindex`, dan `lint`. Pencarian memberi cuplikan pendek, `peek` membaca path hasil yang tervalidasi; folder dan chat difilter sebelum batas hasil. Grup dan DM lain tidak mendapat tool ini.
+- Recall topik memilih hasil berdasarkan relevansi sambil mempertahankan batas konteks/koreksi dan isolasi chat Batch 1. Status frontmatter `superseded`/`archived` tidak masuk konteks aktif, termasuk saat indeks gagal. Regenerasi harian/mingguan mempertahankan metadata temporal yang diedit owner; review tidak aktif tidak dikirim hari Senin.
+- Refleksi melaporkan ringkasan indeks/lint tanpa menggagalkan pekerjaan saat cache bermasalah. Review mingguan dapat menyoroti wikilink rusak, catatan duplikat, dan bullet berlebih tanpa mengubah isi otomatis. Tidak ada dependensi baru atau perubahan file beku.
+
 ## Living Agent Batch 2 - 2026-12-09
 
 - Refleksi membaca timestamp ISO tanpa zona sebagai UTC dan mempertahankan giliran terbaru saat anggaran transkrip penuh. Mirror SQLite memakai hash konten terakhir untuk memperbarui kontak/fakta yang masih dikelola otomatis; berkas manual atau lama tanpa provenance tetap dilindungi.
