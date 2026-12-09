@@ -44,6 +44,8 @@ jobs:
             native.tests.test_reflection \
             native.tests.test_knowledge \
             native.tests.test_memory_index \
+            native.tests.test_memory_graph \
+            native.tests.test_dashboard_memory \
             native.tests.test_memory_retrieval \
             native.tests.test_memory_integration \
             native.tests.test_learning \
@@ -57,4 +59,5 @@ jobs:
             native.tests.test_identity \
             native.tests.test_pending_action \
             native.tests.test_deploy_soul \
+            native.tests.test_deploy_dashboard \
             native.tests.test_release_guard

@@ -7,6 +7,71 @@ from pathlib import Path
 import sqlite3
 import sys
 
+MEMORY_ERRORS = {
+    400: 'Permintaan memori tidak valid.',
+    403: 'Catatan ini tidak dapat diubah.',
+    404: 'Catatan atau endpoint memori tidak ditemukan.',
+    409: 'Catatan berubah. Muat ulang sebelum menyimpan.',
+    503: 'Operasi memori belum terverifikasi. Muat ulang catatan sebelum mencoba lagi.',
+}
+
+
+def _resolve_knowledge_root(home):
+    from agent.secret_scope import get_secret
+    from john.knowledge import DEFAULT_ROOT
+    configured = (get_secret('JOHN_KNOWLEDGE_ROOT', '') or '').strip()
+    if configured:
+        return Path(configured)
+    if home.name == 'owner' and home.parent.name == 'profiles':
+        candidate = home.parents[2] / 'knowledge'
+        if candidate.is_dir():
+            return candidate
+    return DEFAULT_ROOT
+
+
+def _memory_operation(payload, home):
+    from john.memory_index import (build_memory_graph, search_memory, read_note_with_backlinks,
+                                   save_note_content, mark_superseded, ensure_index_fresh)
+    root = _resolve_knowledge_root(home)
+    action = payload['action']
+    include = payload.get('include_superseded', False)
+    if type(include) is not bool:
+        raise ValueError('Filter status tidak valid.')
+    if action == 'memory_graph':
+        return build_memory_graph(root, include_superseded=include)
+    if action == 'memory_search':
+        query = payload.get('query')
+        if not isinstance(query, str) or not query.strip() or len(query) > 4096:
+            raise ValueError('Pencarian tidak valid.')
+        return {'matches': search_memory(root, query, folders=payload.get('folders'),
+            limit=payload.get('limit', 8), include_superseded=include)}
+    if action == 'memory_note':
+        return read_note_with_backlinks(root, payload.get('path'))
+    if action == 'memory_save':
+        revision = payload.get('revision')
+        if not isinstance(revision, str) or len(revision) != 64 or any(c not in '0123456789abcdef' for c in revision.casefold()):
+            raise ValueError('Revisi catatan diperlukan.')
+        return save_note_content(root, payload.get('path'), payload.get('content'), expected_revision=revision)
+    if action == 'memory_supersede':
+        note = read_note_with_backlinks(root, payload.get('path'))
+        if not note.get('editable'):
+            raise PermissionError('Catatan hanya dapat dibaca.')
+        return mark_superseded(root, payload.get('path'), superseded_by=payload.get('superseded_by') or '')
+    if action == 'memory_reindex':
+        return ensure_index_fresh(root, force=True)
+    raise LookupError('Endpoint memori tidak dikenal.')
+
+
+def response(payload, home):
+    try:
+        return {'ok': True, 'result': main(payload, home)}
+    except Exception as error:
+        if isinstance(payload, dict) and str(payload.get('action') or '').startswith('memory_'):
+            status = (403 if isinstance(error, PermissionError) else 404 if isinstance(error, LookupError)
+                      else (409 if str(error) == 'REVISION_CONFLICT' else 400) if isinstance(error, ValueError) else 503)
+            return {'ok': False, 'error_status': status, 'error_message': MEMORY_ERRORS[status]}
+        return {'ok': False, 'error': 'Operasi native belum berhasil. Data bisnis mungkin sudah tersimpan; periksa jadwal sebelum mengulang.'}
+
 
 def snapshot(home):
     from hermes_cli.config import load_config
@@ -40,7 +105,11 @@ def snapshot(home):
 
 
 def main(payload, home):
+    if not isinstance(payload, dict):
+        raise ValueError('Payload tidak valid.')
     action = payload.get('action')
+    if isinstance(action, str) and action.startswith('memory_'):
+        return _memory_operation(payload, home)
     if action == 'snapshot':
         return snapshot(home)
     if action == 'cron':
@@ -91,8 +160,10 @@ if __name__ == '__main__':
     load_dotenv(home / '.env')
     sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
     try:
-        result = main(json.loads(sys.stdin.read(100000)), home)
-        print(json.dumps({'ok': True, 'result': result}, ensure_ascii=False))
-    except Exception:
-        print(json.dumps({'ok': False, 'error': 'Operasi native belum berhasil. Data bisnis mungkin sudah tersimpan; periksa jadwal sebelum mengulang.'}))
-        raise SystemExit(1)
+        raw = sys.stdin.read(400001)
+        payload = json.loads(raw) if len(raw) <= 400000 else None
+    except ValueError:
+        payload = None
+    result = response(payload, home)
+    print(json.dumps(result, ensure_ascii=False))
+    raise SystemExit(0 if result['ok'] else 1)

@@ -52,17 +52,42 @@ Known conflicts, also shown in the Hermes page:
 
 This increment restores the original UI and adds selected native controls. It
 is not full upstream dashboard feature parity: provider/OAuth setup, chat console,
-plugin installation, full session transcripts and memory editing are not exposed
-by the new page. They must be integrated into John's UI rather than substituted
-as an unrelated frontend.
+plugin installation and full session transcripts remain follow-up work.
+Knowledge's Graf Memori tab exposes scoped Markdown memory editing as described
+below. Further controls belong in John's UI.
+
+## Knowledge memory graph
+
+Knowledge > Graf Memori provides a bounded Canvas graph, FTS5 search, folder
+filters, safe Markdown reader, backlinks, reindex and confirmed supersede.
+Inactive notes are hidden by default. The graph shows at most 400 indexed
+notes; search can open notes outside that subset. Preferences remain outside
+FTS but explicit wikilinks can open them.
+
+Editing is limited to existing notes in people, facts, world, learned,
+preferences and episodes, at most 50,000 UTF-8 bytes. Browser saves require the
+full-byte SHA-256 revision; a conflict returns 409 and retains the draft.
+Chats, personal_chats, tools, frozen and oversized notes stay read-only.
+All six memory routes share the existing owner authentication, CSRF and origin
+checks. Untrusted Markdown becomes DOM text, never raw HTML. No dependency or
+CSP exception is added. Mobile layouts switch between list, graph and reader;
+reduced motion uses a static graph.
 
 ## Operation and verification
 
-Install a commit-addressed archive of `src`, `dashboard`, `native/plugins` and
-these dashboard scripts under the native installation, point `dashboard-release`
-to it, install `native/host/john-dashboard.service` and enable that user service.
+For initial installation, install a commit-addressed archive of `src`,
+`dashboard`, `native/plugins` and these dashboard scripts under the native
+installation, point `dashboard-release` to it, install
+`native/host/john-dashboard.service` and enable that user service.
 The unit loads existing private dashboard Access configuration from the legacy
 installation's `.env`; credentials never enter Git. Keep the backend loopback-only.
+
+Later official native deployments update an already installed and active
+dashboard to the same tested full-repository release, refresh its tracked unit,
+restart it after native health stabilizes, and verify that loopback app.js
+matches the tested bytes. Failure restores the exact prior dashboard unit and
+release link alongside native rollback. Release pruning protects the current
+dashboard and immediate fallback. An absent or inactive dashboard is left alone.
 
 Verify root and John assets return 200; `/dashboard/api/session` returns 401
 without an Access JWT; `/dashboard` invokes Google/Cloudflare Access publicly.

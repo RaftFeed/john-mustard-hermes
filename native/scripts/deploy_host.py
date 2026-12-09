@@ -56,12 +56,30 @@ def wait_healthy(root):
             time.sleep(2)
 
 
+def wait_dashboard_healthy(release):
+    """Confirm the restarted service serves assets from the tested release."""
+    expected = (release / 'dashboard/app.js').read_bytes()
+    deadline = time.monotonic() + 30
+    while True:
+        active = subprocess.run(['systemctl', '--user', 'is-active', '--quiet', 'john-dashboard']).returncode == 0
+        if active:
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:4600/dashboard/app.js', timeout=3) as response:
+                    if response.read(len(expected) + 1) == expected:
+                        return
+            except OSError:
+                pass
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Dashboard did not serve the tested release.')
+        time.sleep(1)
+
+
 def ensure_external_deploy(cgroup_file=Path('/proc/self/cgroup')):
     """Do not let restarting John kill the deployer's health/rollback process."""
     groups = cgroup_file.read_text()
-    if any(part == 'john-native.service' for line in groups.splitlines()
+    if any(part in {'john-native.service', 'john-dashboard.service'} for line in groups.splitlines()
            for part in line.split('/')):
-        raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not john-native.service.')
+        raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not a John service.')
 
 
 def ensure_idle(root, timeout=0):
@@ -237,9 +255,29 @@ def activate_release(repo, sha, root):
     old_launcher = launcher.read_bytes() if launcher.exists() else None
     guard_launcher = root / 'launchers/release_guard.py'
     old_guard = guard_launcher.read_bytes() if guard_launcher.exists() else None
+    dashboard_unit = Path.home() / '.config/systemd/user/john-dashboard.service'
+    dashboard_active = dashboard_unit.is_file() and subprocess.run(
+        ['systemctl', '--user', 'is-active', '--quiet', 'john-dashboard']
+    ).returncode == 0
+    dashboard_link = root / 'dashboard-release'
+    dashboard_previous = dashboard_original = None
+    if dashboard_active:
+        if not dashboard_link.is_symlink():
+            raise ValueError('Active dashboard must use the managed dashboard-release link.')
+        dashboard_original = dashboard_link.readlink()
+        dashboard_previous = dashboard_link.resolve(strict=True)
+        if not dashboard_previous.is_relative_to(root):
+            raise ValueError('Previous dashboard release is outside the native installation.')
+        for name in ('dashboard/app.js', 'src/dashboard/index.js', 'native/scripts/john_dashboard.mjs',
+                     'native/scripts/dashboard_native.py', 'native/host/john-dashboard.service'):
+            if not (release / name).is_file():
+                raise ValueError('Release is missing required dashboard files.')
+        if not (dashboard_previous / 'dashboard/app.js').is_file():
+            raise ValueError('Previous dashboard release is incomplete; rollback cannot be verified.')
     plugin_backups = []
     soul_backups = []
     restart_attempted = False
+    dashboard_restart_attempted = False
     # This check is after test gates, before any live release or policy mutation.
     ensure_idle(root, timeout=60)
     try:
@@ -308,6 +346,9 @@ def activate_release(repo, sha, root):
             install_managed_link(root / 'home/profiles/owner/skills/john-self-update',
                                  self_update_skill, root, 'owner-self-update-skill', plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
+        if dashboard_active:
+            soul_backups.append((dashboard_unit, dashboard_unit.read_bytes()))
+            shutil.copyfile(release / 'native/host/john-dashboard.service', dashboard_unit)
         p_unit_src = release / 'native/host/john-personal-wa.service'
         p_unit = Path.home() / '.config/systemd/user/john-personal-wa.service'
         restart_personal_wa = False
@@ -334,9 +375,24 @@ def activate_release(repo, sha, root):
         wait_healthy(root)
         if current.resolve() != release.resolve():
             raise RuntimeError('Startup guard restored another release; activation rejected.')
+        if dashboard_active:
+            next_dashboard = root / '.dashboard-next'
+            if next_dashboard.is_symlink():
+                next_dashboard.unlink()
+            next_dashboard.symlink_to(release, target_is_directory=True)
+            next_dashboard.replace(dashboard_link)
+            dashboard_restart_attempted = True
+            checked(['systemctl', '--user', 'restart', 'john-dashboard'])
+            wait_dashboard_healthy(release)
         if restart_personal_wa:
             subprocess.run(['systemctl', '--user', 'restart', 'john-personal-wa'], check=False)
     except Exception:
+        if dashboard_restart_attempted:
+            rollback_dashboard = root / '.dashboard-rollback'
+            if rollback_dashboard.is_symlink():
+                rollback_dashboard.unlink()
+            rollback_dashboard.symlink_to(dashboard_original, target_is_directory=True)
+            rollback_dashboard.replace(dashboard_link)
         if restart_attempted:
             subprocess.run(['systemctl', '--user', 'stop', 'john-native'], check=False)
         if previous:
@@ -370,9 +426,14 @@ def activate_release(repo, sha, root):
         else:
             unit.unlink(missing_ok=True)
         checked(['systemctl', '--user', 'daemon-reload'])
-        if restart_attempted and was_active and previous:
-            checked(['systemctl', '--user', 'restart', 'john-native'])
-            wait_healthy(root)
+        try:
+            if restart_attempted and was_active and previous:
+                checked(['systemctl', '--user', 'restart', 'john-native'])
+                wait_healthy(root)
+        finally:
+            if dashboard_restart_attempted:
+                checked(['systemctl', '--user', 'restart', 'john-dashboard'])
+                wait_dashboard_healthy(dashboard_previous)
         raise
     state = {'sha': sha, 'previous': str(previous) if previous else None, 'time': int(time.time())}
     pending = root / '.active-release.json'
@@ -381,11 +442,12 @@ def activate_release(repo, sha, root):
     verified = root / '.last-healthy-release.json'
     verified.write_text(json.dumps(state))
     verified.replace(root / 'last-healthy-release.json')
-    prune_old_releases(root, active_sha=sha, previous_path=previous)
+    prune_old_releases(root, active_sha=sha, previous_path=previous, dashboard_previous_path=dashboard_previous)
     print(json.dumps({'deployed': sha, 'health': 'connected'}))
 
 
-def prune_old_releases(root, *, active_sha, previous_path=None, keep_releases=5, keep_logs=10):
+def prune_old_releases(root, *, active_sha, previous_path=None, dashboard_previous_path=None,
+                       keep_releases=5, keep_logs=10):
     """Remove old release directories and test logs while preserving active/previous."""
     root = Path(root)
     releases_dir = root / 'releases'
@@ -393,6 +455,10 @@ def prune_old_releases(root, *, active_sha, previous_path=None, keep_releases=5,
         protected = {(releases_dir / active_sha).resolve()} if active_sha else set()
         if previous_path:
             protected.add(Path(previous_path).resolve())
+        if (root / 'dashboard-release').is_symlink():
+            protected.add((root / 'dashboard-release').resolve())
+        if dashboard_previous_path:
+            protected.add(Path(dashboard_previous_path).resolve())
         releases = [p for p in releases_dir.iterdir() if p.is_dir() and not p.is_symlink()]
         releases.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
         for old in releases[max(0, keep_releases):]:

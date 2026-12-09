@@ -2,12 +2,15 @@
 
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import stat
+import tempfile
+from posixpath import normpath
 
 from . import frozen
 from .knowledge import default_knowledge_root
@@ -17,6 +20,8 @@ INDEX_FILENAME = '.memory_index.sqlite'
 LOCK_FILENAME = '.memory_index.lock'
 INDEXABLE_FOLDERS = frozenset({'people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools'})
 VALID_STATUSES = frozenset({'active', 'superseded', 'archived'})
+EDITABLE_FOLDERS = frozenset({'people', 'facts', 'world', 'learned', 'preferences', 'episodes'})
+MAX_NOTE_BYTES = 50000
 WIB = timezone(timedelta(hours=7))
 _SUFFIX = re.compile(r'^([a-z0-9_]{3,})-?(?:nya|ku|mu)$')
 _KEY = re.compile(r'^[A-Za-z_][A-Za-z0-9_-]*$')
@@ -490,3 +495,244 @@ def execute_memory(name, args, *, caller, read_config):
     if action == 'lint':
         return lint_memory(root)
     raise ValueError('Aksi john_memory tidak valid.')
+
+
+def _visible_markdown(body):
+    """Blank code while preserving offsets for backlink excerpts."""
+    visible = []
+    fence = None
+    for line in body.splitlines(keepends=True):
+        marker = re.match(r'^ {0,3}(`{3,}|~{3,})', line)
+        if marker:
+            if fence is None:
+                fence = marker[1]
+            elif (marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                  and not line[marker.end():].strip()):
+                fence = None
+            visible.append(re.sub(r'[^\r\n]', ' ', line))
+        else:
+            visible.append(re.sub(r'[^\r\n]', ' ', line) if fence else line)
+    text = ''.join(visible)
+    result, cursor = [], 0
+    for opening in re.finditer(r'(?<!`)(`+)(?!`)', text):
+        if opening.start() < cursor:
+            continue
+        closing = re.search(r'(?<!`)' + re.escape(opening[1]) + r'(?!`)', text[opening.end():])
+        if closing is None:
+            continue
+        end = opening.end() + closing.end()
+        result.extend((text[cursor:opening.start()], re.sub(r'[^\r\n]', ' ', text[opening.start():end])))
+        cursor = end
+    result.append(text[cursor:])
+    return ''.join(result)
+
+
+def _wikilinks(body):
+    visible = _visible_markdown(body)
+    for match in re.finditer(r'\[\[([^\[\]\r\n]+)\]\]', visible):
+        target, separator, alias = match[1].partition('|')
+        target = target.strip()
+        if target:
+            yield {'target': target, 'label': alias.strip() if separator else target,
+                   'position': match.start(), 'visible': visible}
+
+
+def _graph_catalog(root):
+    return _index_operation(root, refresh=True, query_fn=lambda conn: [dict(row) for row in conn.execute(
+        'SELECT path,folder,chat_key,title,status,updated_at,superseded_by FROM docs '
+        'ORDER BY updated_at DESC,mtime_ns DESC,path ASC')])
+
+
+def _link_resolver(rows):
+    paths, names = {}, {}
+    for row in rows:
+        rel = row['path']
+        paths[rel.casefold()] = rel
+        paths[rel.removesuffix('.md').casefold()] = rel
+        for name in {PurePosixPath(rel).stem.casefold(), row['title'].strip().casefold()}:
+            names.setdefault(name, set()).add(rel)
+
+    def resolve(source, raw_target):
+        target = raw_target.split('#', 1)[0].strip().replace('\\', '/')
+        if not target:
+            return source if raw_target.startswith('#') else ''
+        if target.startswith('/') or ':' in target or any(ord(c) < 32 for c in target):
+            return ''
+        # Qualified paths are root-relative; bare names prefer the current folder.
+        direct = paths.get(target.casefold()) if '/' in target else None
+        relative = normpath((PurePosixPath(source).parent / target).as_posix()).casefold()
+        if direct or relative in paths:
+            return direct or paths[relative]
+        matches = names.get(target.removesuffix('.md').casefold(), set())
+        return next(iter(matches)) if len(matches) == 1 else ''
+    return resolve
+
+
+def _read_markdown(path):
+    data = path.read_bytes()
+    try:
+        return data, data.decode('utf-8')
+    except UnicodeError as exc:
+        raise ValueError('Catatan harus berupa UTF-8 yang valid.') from exc
+
+
+def build_memory_graph(knowledge_root, *, include_superseded=False, max_nodes=400):
+    if type(max_nodes) is not int:
+        raise ValueError('Batas simpul harus bilangan bulat.')
+    max_nodes = max(1, min(400, max_nodes))
+    root = Path(knowledge_root).resolve()
+    rows = _graph_catalog(root)
+    resolve = _link_resolver(rows)
+    folders = {}
+    eligible = [row for row in rows if include_superseded or row['status'] == 'active']
+    for row in rows:
+        folders[row['folder']] = folders.get(row['folder'], 0) + 1
+    nodes, node_bytes = [], 0
+    for row in eligible[:max_nodes]:
+        node = {'id': row['path'], 'folder': row['folder'], 'chat_key': row['chat_key'],
+                'title': row['title'][:200], 'status': row['status'],
+                'updated_at': row['updated_at'][:80], 'degree': 0}
+        cost = len(json.dumps(node, ensure_ascii=False).encode('utf-8')) + 1
+        if node_bytes + cost > 500000:
+            break
+        nodes.append(node)
+        node_bytes += cost
+    by_id = {node['id']: node for node in nodes}
+    edges, seen, edge_bytes = [], set(), 0
+    clipped = False
+
+    def add_edge(source, target, kind):
+        nonlocal edge_bytes, clipped
+        key = source, target, kind
+        if source == target or source not in by_id or target not in by_id or key in seen:
+            return
+        edge = {'source': source, 'target': target, 'kind': kind}
+        cost = len(json.dumps(edge, ensure_ascii=False).encode('utf-8')) + 1
+        if len(edges) >= 4000 or node_bytes + edge_bytes + cost > 1000000:
+            clipped = True
+            return
+        seen.add(key)
+        edges.append(edge)
+        edge_bytes += cost
+        by_id[source]['degree'] += 1
+        by_id[target]['degree'] += 1
+
+    for row in eligible[:len(nodes)]:
+        try:
+            _, path, _ = _safe_rel_path(root, row['path'])
+            _, text = _read_markdown(path)
+            _, body = parse_frontmatter(text)
+            for link in _wikilinks(body):
+                add_edge(row['path'], resolve(row['path'], link['target']), 'wikilink')
+        except (OSError, ValueError, PermissionError):
+            continue
+        if row['superseded_by']:
+            # Replacement points to the old note: new supersedes old.
+            add_edge(resolve(row['path'], row['superseded_by']), row['path'], 'supersedes')
+    lint = lint_memory(root)
+    return {'nodes': nodes, 'edges': edges, 'folders': folders,
+            'lint': {key: lint[key] for key in ('broken_links_count', 'duplicate_stems_count',
+                                                'oversized_count', 'superseded_count')},
+            'total_docs': len(eligible), 'edges_truncated': clipped,
+            'nodes_truncated': len(nodes) < len(eligible)}
+
+
+def read_note_with_backlinks(knowledge_root, rel_path):
+    root, target, rel = _safe_rel_path(knowledge_root, rel_path)
+    if not target.is_file():
+        raise LookupError('Catatan memori tidak ditemukan.')
+    data, raw = _read_markdown(target)
+    meta, body = _metadata(target, raw)
+    rows = _graph_catalog(root)
+    if not any(row['path'] == rel for row in rows):
+        rows.append({'path': rel, 'title': meta['title']})
+    # Preferences are intentionally absent from FTS; their explicit links can still resolve.
+    for pref_rel, path, _ in _walk_markdown(root, {'preferences'}):
+        try:
+            _, text = _read_markdown(path)
+            pref_meta, _ = _metadata(path, text)
+        except (OSError, ValueError, PermissionError):
+            continue
+        if not any(row['path'] == pref_rel for row in rows):
+            rows.append({'path': pref_rel, 'title': pref_meta['title'],
+                         'folder': 'preferences', 'status': pref_meta['status']})
+    resolve = _link_resolver(rows)
+    outgoing, outgoing_bytes, outgoing_count = [], 0, 0
+    for link in _wikilinks(body):
+        destination = resolve(rel, link['target'])
+        item = {'label': link['label'], 'target': link['target'],
+                'target_path': destination, 'exists': bool(destination)}
+        outgoing_count += 1
+        cost = len(json.dumps(item, ensure_ascii=False).encode('utf-8')) + 1
+        if len(outgoing) < 500 and outgoing_bytes + cost <= 200000:
+            outgoing.append(item)
+            outgoing_bytes += cost
+    backlinks, backlink_bytes, backlink_count = [], 0, 0
+    for row in rows:
+        if row['path'] == rel or row.get('status') != 'active':
+            continue
+        try:
+            _, source, _ = _safe_rel_path(root, row['path'])
+            _, source_text = _read_markdown(source)
+            _, source_body = parse_frontmatter(source_text)
+            link = next((item for item in _wikilinks(source_body) if resolve(row['path'], item['target']) == rel), None)
+            if link is None:
+                continue
+            start = max(0, link['position'] - 60)
+            snippet = re.sub(r'\s+', ' ', link['visible'][start:start + 220]).strip()[:180]
+            item = {'path': row['path'], 'title': row['title'][:200],
+                    'folder': row['folder'], 'snippet': snippet}
+            backlink_count += 1
+            cost = len(json.dumps(item, ensure_ascii=False).encode('utf-8')) + 1
+            if backlink_bytes + cost <= 650000:
+                backlinks.append(item)
+                backlink_bytes += cost
+        except (OSError, ValueError, PermissionError):
+            continue
+    editable = PurePosixPath(rel).parts[0] in EDITABLE_FOLDERS and len(data) <= MAX_NOTE_BYTES
+    if frozen.is_frozen(str(target)):
+        editable = False
+    return {'path': rel, 'title': meta['title'][:200], 'folder': PurePosixPath(rel).parts[0],
+            'status': meta['status'], 'updated_at': meta.get('updated_at', '')[:80],
+            'superseded_by': meta.get('superseded_by', '')[:4096], 'content': raw[:50000],
+            'revision': hashlib.sha256(data).hexdigest(), 'truncated': len(raw) > 50000,
+            'editable': editable, 'outgoing_links': outgoing, 'backlinks': backlinks,
+            'outgoing_links_total': outgoing_count, 'outgoing_links_truncated': outgoing_count > len(outgoing),
+            'backlinks_total': backlink_count, 'backlinks_truncated': backlink_count > len(backlinks)}
+
+
+def save_note_content(knowledge_root, rel_path, content, *, expected_revision=''):
+    root, target, rel = _safe_rel_path(knowledge_root, rel_path)
+    frozen.check_write_allowed(str(target))
+    if PurePosixPath(rel).parts[0] not in EDITABLE_FOLDERS:
+        raise PermissionError('Folder catatan ini hanya dapat dibaca.')
+    if not isinstance(content, str) or len(content.encode('utf-8')) > MAX_NOTE_BYTES:
+        raise ValueError('Catatan harus berupa teks UTF-8 maksimal 50000 byte.')
+    if not isinstance(expected_revision, str):
+        raise ValueError('Revisi catatan tidak valid.')
+    if not target.is_file():
+        raise LookupError('Catatan memori tidak ditemukan.')
+    lock = target.with_name(f'.{target.name}.lock')
+    _private_file(lock)
+    with exclusive_lock(lock):
+        _, target, _ = _safe_rel_path(root, rel)
+        _private_file(target)
+        data, _ = _read_markdown(target)
+        if len(data) > MAX_NOTE_BYTES:
+            raise PermissionError('Catatan terlalu besar untuk diedit di dashboard.')
+        if expected_revision and hashlib.sha256(data).hexdigest() != expected_revision:
+            raise ValueError('REVISION_CONFLICT')
+        descriptor, name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.new', dir=target.parent)
+        temporary = Path(name)
+        try:
+            with os.fdopen(descriptor, 'wb') as handle:
+                handle.write(content.encode('utf-8'))
+            frozen.check_write_allowed(str(temporary))
+            _, checked, _ = _safe_rel_path(root, rel)
+            if checked != target:
+                raise PermissionError('Path catatan berubah saat disimpan.')
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    ensure_index_fresh(root)
+    return read_note_with_backlinks(root, rel)

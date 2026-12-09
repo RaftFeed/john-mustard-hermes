@@ -9,6 +9,8 @@ const assets = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..
 const files = { "": ["index.html","text/html"], "/": ["index.html","text/html"],
   "/app.js": ["app.js","text/javascript"], "/style.css": ["style.css","text/css"], "/mark.svg": ["mark.svg","image/svg+xml"],
   "/portrait.js": ["portrait.js","text/javascript"],
+  "/memory-graph.js": ["memory-graph.js","text/javascript"],
+  "/memory-explorer.js": ["memory-explorer.js","text/javascript"],
   ...Object.fromEntries(["three.module.js","three.core.min.js","AsciiEffect.js"].map(name=>["/vendor/"+name,["vendor/"+name,"text/javascript"]])),
   ...Object.fromEntries(["JohnNarrow.ttf","Rye.ttf","DMSans.ttf","ChineseRocks.ttf"].map(name=>["/assets/"+name,["assets/"+name,"font/ttf"]])),
   "/assets/john-marston.jpg": ["assets/john-marston.jpg","image/jpeg"],
@@ -32,7 +34,7 @@ export function createDashboard(store, options = {}) {
     try {
       const route=url.pathname.slice("/dashboard".length);
       if(req.method==="GET" && files[route]) {
-        const [name,mime]=files[route];res.writeHead(200,{"Content-Type":`${mime}; charset=utf-8`});return res.end(fs.readFileSync(path.join(assets,name)));
+        const [name,mime]=files[route],content=fs.readFileSync(path.join(assets,name));res.writeHead(200,{"Content-Type":`${mime}; charset=utf-8`});return res.end(content);
       }
       if(!route.startsWith("/api/"))return send(404,{error:"Halaman tidak ditemukan."});
       if(!["GET","POST","PUT","DELETE"].includes(req.method))return send(405,{error:"Metode tidak didukung."});
@@ -44,8 +46,8 @@ export function createDashboard(store, options = {}) {
       if(!login && !entry)return send(401,{error:"Sesi berakhir. Silakan masuk lagi."});
       if(req.method!=="GET") {
         if(!auth.sameOrigin(req) || (!login && !auth.authorizeWrite(req,entry)))return send(403,{error:"Permintaan tidak sah. Muat ulang halaman."});
-        if(!req.headers["content-type"]?.startsWith("application/json"))return send(415,{error:"Gunakan application/json."});
-        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"]};
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"]||""))return send(415,{error:"Gunakan application/json."});
+        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"],memory:["POST","PUT"]};
         if(!allowed[resource]?.includes(req.method))return send(405,{error:"Aksi tidak didukung pada resource ini."});
       }
       let body={};

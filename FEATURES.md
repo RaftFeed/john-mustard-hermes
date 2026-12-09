@@ -1,5 +1,12 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Living Agent Batch 4 - 2026-12-09
+
+- Knowledge punya tab **Graf Memori** dengan navigasi folder, pencarian FTS5, graf Canvas, pembaca Markdown, dan backlinks. Graf dibatasi 400 catatan; pencarian tetap bisa menemukan catatan di luar graf. Panel memakai tampilan monokrom dashboard, pilihan Daftar/Graf/Catatan di ponsel, serta dukungan reduced motion dan keyboard.
+- Owner dashboard dapat mengedit catatan yang sudah ada di `people`, `facts`, `world`, `learned`, `preferences`, dan `episodes`, maksimal 50.000 byte UTF-8. Revisi SHA-256 mencegah penimpaan perubahan paralel; konflik 409 mempertahankan draft. `chats`, `personal_chats`, `tools`, file beku, dan catatan terlalu besar tetap hanya baca. Preferences tetap di luar indeks pencarian; tautan eksplisit dapat membukanya.
+- Tautan wiki, alias, anchor, dan hubungan superseded membentuk graf; tautan di dalam kode diabaikan. Status tidak aktif tersembunyi secara default. Reindex dan penandaan superseded tersedia melalui API owner yang mempertahankan autentikasi, CSRF, origin, dan CSP. Markdown tidak pernah dirender sebagai HTML mentah.
+- Deployer resmi memperbarui dashboard yang sudah terpasang dan aktif dari release teruji yang sama dengan native, memverifikasi aset loopback, dan memulihkan unit serta tautan release bila gagal. Tidak memasang atau mengaktifkan layanan dashboard baru.
+
 ## Living Agent Batch 3 - 2026-12-09
 
 - Markdown `knowledge/` tetap sumber utama. Cache privat `.memory_index.sqlite` memakai SQLite FTS5/BM25, pembaruan berdasarkan mtime/ukuran, dan pemulihan cache rusak; kegagalan atau lock indeks memakai fallback berkas. Cache tidak masuk Git dan tidak menggantikan catatan.

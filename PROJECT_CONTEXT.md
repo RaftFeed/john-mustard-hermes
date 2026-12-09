@@ -48,6 +48,10 @@ results below are not a current live-state check.
 - Markdown owns Layer 3 memory. `.memory_index.sqlite` is a private disposable
   FTS5 cache, never committed or authoritative. Cache errors fall back to scoped
   file recall; busy/locked databases are never deleted as corruption.
+- Dashboard memory edits are owner-authenticated, existing-note-only, limited
+  to six editable folders and 50,000 UTF-8 bytes, with required SHA-256 revision.
+  Chat/tool logs, oversized and frozen files remain read-only. Render Markdown
+  through text nodes; retain CSRF/origin/CSP protections and conflict drafts.
 - Temporal `superseded`/`archived` notes stay out of active recall and Monday
   review delivery. Regeneration preserves owner-edited temporal metadata.
 - Owner people/facts/world/episodes/evolution/WA summaries never enter group
@@ -130,7 +134,9 @@ results below are not a current live-state check.
   is `source_revision`; business workspace Git HEAD is a different fact.
 - Dashboard: `native/scripts/john_dashboard.mjs`, `dashboard/`,
   `src/dashboard/`, `src/db.js`; loopback 4600 behind authentication. Prompt
-  view is read-only. Do not restore retired hybrid runtime modules.
+  view is read-only. Knowledge > Graf Memori offers bounded Canvas graph,
+  FTS search, backlinks, safe reader/editor, supersede and reindex. Preferences
+  remain outside FTS but explicit links can open them. No retired hybrid modules.
 - Sheets uses actual message-send WIB time and original chatlog. Finance
   retains category/nominal; private photo evidence uses per-user folders.
   No invented times/evidence links or public sharing.
@@ -151,6 +157,9 @@ results below are not a current live-state check.
    snapshot; stage task-owned paths only; commit and push configured GitHub branch.
 6. Pushes to main trigger CI and the forced-command native receiver/deployer.
    Check Actions/ledgers/health before claiming deployment. Receipt is separate.
+   Already installed+active dashboard shares the tested release, with tracked
+   unit refresh, asset verification and unit/link rollback on failure; absent
+   or inactive dashboard stays untouched. Pruning protects its fallback release.
 
 References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `native/OWNER_ROUTING.md`, `native/WORKFLOW.md`, `native/MANUAL_DEPLOY.md`,
@@ -159,6 +168,18 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-09, Batch 4 implementation:** owner memory graph/API/editor and
+  dashboard activation/rollback implemented. npm: 36 passed/1 skipped.
+  Isolated standalone sweep: 393 tests OK/26 skipped; final affected memory,
+  bridge, frozen and manifest suite: 85 tests OK/1 skipped. Linux deployment
+  regressions: 25 passed. Real isolated Chrome exercised desktop/mobile
+  search, links, inert HTML, save/409 draft retention, supersede, reindex and
+  page lifecycle with no browser errors or CSP violations. Browser controls
+  were unavailable, so a disposable local fixture supplied these checks;
+  authenticated production owner-browser acceptance is not recorded.
+  Review fixed post-save editor state, canceled graph selection and malformed
+  preference isolation/backlinks. Existing assertions/frozen files unchanged.
+  Plan: `docs/plans/2026-12-09-living-agent-batch4-dashboard-memory-graph.md`.
 - **2026-12-09, Batch 3 implementation:** FTS5 cache, ranked scoped recall,
   owner memory tools, temporal preservation and lint integration implemented;
   standalone sweep: 374 tests, OK, 19 skipped for OS/upstream requirements.
@@ -192,6 +213,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - **2026-12-08, urgent alerts (`8efa090`):** recorded npm31 pass/1 skipped,
   Personal WA24, frozen12, broader standalone224/18 skipped. Full Hermes deploy
   gate and real phone acceptance were not recorded in that checkpoint.
-- **2026-12-08, cached photos (`434552e`):** cache whitelisted images; owner
-  `read_media`; whitelist removal purges media. Historical npm31 pass/1 skipped,
-  Personal WA23, broader standalone224/18 skipped. Live photo receipt unverified.

@@ -195,3 +195,98 @@ details[open]>.tool-list,details[open]>pre{animation:disclose 220ms var(--ease-o
 .button-row{row-gap:12px}.empty h2{line-height:1.4}.empty p{line-height:1.7}
 @media(pointer:coarse){.tabs button,.version-row button,.row-actions button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.tabs button::after{transition:none}details[open]>.tool-list,details[open]>pre{animation:none}#refresh:disabled::before{animation:none;border-color:#aaa}.row-actions button:active,.tabs button:active{transform:none}}
+
+/* Memory uses the dashboard's paper, ink and hairlines; the graph stays central. */
+.memory-shell{min-width:0}
+.memory-status{font-size:12px;min-height:20px;margin:0 0 14px;overflow-wrap:anywhere}
+.memory-status.error{padding-left:10px;border-left:2px solid #fff}
+.memory-grid{display:grid;grid-template-columns:220px minmax(260px,1fr) minmax(280px,330px);border:1px solid var(--line,#303030);border-radius:10px;overflow:hidden;height:clamp(640px,calc(100dvh - 320px),850px);min-height:640px;background:#080808}
+.memory-pane{min-width:0}
+.memory-nav{padding:20px 16px;border-right:1px solid #303030;display:flex;flex-direction:column;min-height:0}
+.memory-nav h2{font-size:17px;margin:0 0 20px}
+.memory-search-label{display:flex;flex-direction:column;gap:8px;color:#a6a6a6;font-size:12px}
+.memory-search-input{width:100%;min-width:0;font-size:13px}
+.memory-folders{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+button.memory-folder{font-size:11px;line-height:1.4;padding:5px 8px;min-height:30px;max-width:100%;overflow-wrap:anywhere;border:1px solid #303030;background:transparent;color:#a6a6a6;border-radius:4px}
+button.memory-folder:hover{border-color:#777;color:#fff}
+button.memory-folder[aria-pressed=true]{background:#fff;color:#000;border-color:#fff}
+.memory-inactive{font-size:11px;line-height:1.6;align-items:flex-start;gap:8px}
+.memory-inactive input{flex:none;margin:0}
+.memory-health{font-size:11px;line-height:1.7;border-block:1px solid #303030;padding:12px 0;margin:16px 0 0}
+.memory-note-list{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;margin-top:5px;scrollbar-width:thin}
+button.memory-note-item{display:block;width:100%;background:transparent;border:0;border-bottom:1px solid #272727;border-radius:0;text-align:left;padding:14px 8px;color:#fff;overflow-wrap:anywhere}
+button.memory-note-item:hover{background:#151515}
+button.memory-note-item[aria-pressed=true]{background:#1d1d1d;box-shadow:inset 2px 0 #fff}
+.memory-note-item strong{font-size:13px;font-weight:500;line-height:1.5;display:block}
+.memory-note-item small{font-size:11px;display:block;color:#a6a6a6;margin-top:5px;font-weight:400}
+.memory-note-snippet{font-size:12px;line-height:1.6;color:#a6a6a6;font-weight:400;display:block;margin-top:8px}
+.memory-graph-pane{display:flex;flex-direction:column;background:#000}
+.memory-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px;border-bottom:1px solid #303030;min-height:69px}
+.memory-toolbar .check-label{font-size:11px;gap:7px;margin-right:auto}
+.memory-toolbar input{margin:0}
+.memory-toolbar button{font-size:11px;min-height:34px;padding:6px 9px}
+.memory-zoom{display:flex;gap:4px}
+.memory-canvas-wrap{position:relative;min-width:0;min-height:420px;flex:1;overflow:hidden}
+.memory-canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:grab}
+.memory-canvas:active{cursor:grabbing}
+.memory-canvas.is-over-node{cursor:pointer}
+.memory-canvas.is-dragging{cursor:grabbing}
+.memory-canvas:focus-visible{outline:2px solid #aaa;outline-offset:-4px}
+.memory-tooltip{position:absolute;z-index:2;top:12px;left:12px;right:12px;width:fit-content;max-width:calc(100% - 24px);pointer-events:none;overflow-wrap:anywhere;background:#141414;border:1px solid #555;border-radius:4px;padding:7px 10px;font-size:11px;line-height:1.5;color:#fff;margin:0}
+.memory-graph-empty{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;text-align:center;padding:20px;color:#a6a6a6;font-size:13px}
+.memory-legend{display:flex;gap:15px;flex-wrap:wrap;padding:14px 16px 0;font-size:11px;color:#a6a6a6}
+.memory-key{display:inline-flex;align-items:center;gap:6px}
+.memory-key-dot{width:7px;height:7px;border-radius:50%;background:#a6a6a6;display:inline-block}
+.memory-key-dot.inactive{background:transparent;border:1px solid #777}
+.memory-key-dot.selected{background:#fff;outline:1px solid #fff;outline-offset:2px}
+.memory-help{font-size:11px;line-height:1.7;padding:0 16px;margin:10px 0 16px}
+.memory-reader{background:#121212;padding:22px 20px;border-left:1px solid #303030;overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
+.memory-reader-heading{display:flex;align-items:flex-start;gap:12px;justify-content:space-between}
+.memory-reader-heading h2{font-size:21px;line-height:1.3;overflow-wrap:anywhere}
+.memory-note-status{font-size:10px;flex:none}
+.memory-note-path{font:11px/1.7 Consolas,'Cascadia Code',monospace;margin:12px 0 5px;overflow-wrap:anywhere}
+.memory-note-updated{font-size:11px;line-height:1.7;margin:0 0 17px;overflow-wrap:anywhere}
+.memory-note-actions{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid #383838}
+.memory-note-actions button{font-size:11px;padding:7px 10px;min-height:34px}
+.memory-reader-loading{font-size:13px}
+.memory-empty{padding:22px 16px;border:0;border-radius:0;background:transparent}
+.memory-empty h2{font-size:17px}
+.memory-empty p{font-size:12px;line-height:1.8}
+.memory-nav .memory-empty{padding:20px 4px}
+.memory-nav .memory-empty h2{font-size:14px}
+.memory-markdown{font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+.memory-markdown>*:first-child{margin-top:0}
+.memory-markdown h1{font:500 24px/1.4 'DM Sans',sans-serif;margin:24px 0 12px;letter-spacing:-.02em}
+.memory-markdown h2{font-size:19px;line-height:1.5;margin:24px 0 12px}
+.memory-markdown h3,.memory-markdown h4,.memory-markdown h5,.memory-markdown h6{font-size:15px;line-height:1.5;margin:20px 0 10px}
+.memory-markdown p{line-height:1.8;margin:12px 0}
+.memory-markdown ul,.memory-markdown ol{padding-left:20px}
+.memory-markdown li{margin:5px 0}
+.memory-markdown pre{padding:12px;max-height:none;font-size:11px;line-height:1.7;background:#080808;border:1px solid #303030;white-space:pre-wrap;overflow-wrap:anywhere}
+.memory-markdown code{font-family:Consolas,'Cascadia Code',monospace;font-size:.92em}
+.memory-markdown :not(pre)>code{background:#080808;padding:2px 4px;border-radius:3px}
+.memory-markdown blockquote{margin:16px 0;padding:1px 0 1px 14px;border-left:2px solid #777;color:#bcbcbc}
+.memory-markdown a,.memory-markdown button{color:#fff;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.memory-markdown button{display:inline;background:transparent;border:0;border-radius:0;padding:0;min-height:0;font:inherit;text-align:left}
+.memory-markdown .memory-wikilink.is-broken{color:#999;text-decoration:none;border:1px dashed #555;border-radius:4px;padding:1px 5px;opacity:1;cursor:help}
+.memory-markdown hr{border:0;border-top:1px solid #383838;margin:24px 0}
+.memory-backlinks{border-top:1px solid #383838;padding-top:20px;margin-top:28px}
+.memory-backlinks h3{font-size:13px;margin-bottom:12px}
+.memory-backlinks>p{font-size:12px}
+button.memory-backlink{display:block;width:100%;padding:12px 0;border:0;border-bottom:1px solid #383838;border-radius:0;background:transparent;text-align:left;overflow-wrap:anywhere}
+.memory-backlink strong,.memory-backlink small,.memory-backlink span{display:block}
+.memory-backlink strong{font-size:12px;font-weight:500;line-height:1.6}
+.memory-backlink small,.memory-backlink span{font-size:11px;color:#a6a6a6;line-height:1.7;margin-top:4px;font-weight:400}
+.memory-backlink:hover strong{text-decoration:underline;text-underline-offset:3px}
+.memory-editor{font-size:12px;min-height:430px;padding:12px;line-height:1.8}
+.memory-editor-count{font-size:11px;text-align:right;margin:7px 0}
+.memory-editor-error{font-size:12px;margin:8px 0;overflow-wrap:anywhere}
+.memory-editor-actions{margin-top:14px;gap:6px}
+.memory-editor-actions button{font-size:12px;padding:8px 10px}
+.memory-confirm .field{margin-top:20px}
+.memory-confirm h2{line-height:1.5}
+.memory-pane-switch{display:none}
+@media(max-width:1390px) and (min-width:1151px){.memory-grid{grid-template-columns:190px minmax(230px,1fr) 280px}.memory-nav{padding-inline:12px}.memory-reader{padding-inline:16px}}
+@media(max-width:1150px){.memory-grid{grid-template-columns:220px minmax(0,1fr);height:auto;min-height:0}.memory-reader{grid-column:1/-1;border-left:0;border-top:1px solid #303030;max-height:none;padding:24px}.memory-reader .memory-markdown{max-width:85ch}.memory-nav{max-height:680px}.memory-canvas-wrap{min-height:430px}.memory-note-list{max-height:430px}}
+@media(max-width:720px){.memory-grid{display:block;border-radius:7px}.memory-pane-switch{display:flex;gap:5px;margin-bottom:12px}.memory-pane-switch button{flex:1;font-size:12px;min-height:42px;background:transparent;border-color:#383838;color:#a6a6a6}.memory-pane-switch button[aria-pressed=true]{color:#000;background:#fff;border-color:#fff}.memory-grid[data-pane=list]>.memory-pane:not(.memory-nav),.memory-grid[data-pane=graph]>.memory-pane:not(.memory-graph-pane),.memory-grid[data-pane=note]>.memory-pane:not(.memory-reader){display:none}.memory-nav{border:0;padding:20px 16px;max-height:none}.memory-note-list{max-height:60vh}.memory-reader{border:0;padding:20px 16px;max-height:none;min-height:400px}.memory-canvas-wrap{min-height:430px;min-height:min(65dvh,520px)}.memory-toolbar{padding:12px;gap:8px}.memory-toolbar button{min-height:40px;padding:7px 10px}.memory-toolbar .check-label{font-size:12px}.memory-editor{min-height:50vh}.memory-status{font-size:11px}.memory-folders{gap:7px}button.memory-folder{min-height:34px;font-size:12px}.memory-note-actions button{min-height:40px;font-size:12px}.memory-reader-heading h2{font-size:23px}}
+@media(pointer:coarse){.memory-note-item,.memory-backlink{min-height:44px}.memory-markdown button{min-height:28px}}

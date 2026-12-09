@@ -30,7 +30,9 @@ const pages = {
   native:['Hermes','Sesi agent, jadwal otomatis, memori dan kondisi runtime native.'],
   runtime:['Pengaturan','Periksa runtime dan pilih engine percakapan.']
 };
-let portraitModule;
+let portraitModule, memoryModule, memoryExplorer;
+const memoryView = () => state.page === 'knowledge' && state.tab === 'memory-graph';
+function unmountMemory(){memoryExplorer?.destroy();memoryExplorer=null;}
 const state = {page:'overview',tab:'',scope:'',query:'',data:null,scopes:[],edit:null,csrf:'',load:0,busy:false,dirty:false};
 const fmt = (timestamp, timeOnly=false) => timestamp ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',...(timeOnly?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}).format(new Date(timestamp)) : 'Tanpa tanggal';
 const day = timestamp => timestamp ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',month:'short'}).format(timestamp) : '';
@@ -46,22 +48,24 @@ async function api(resource,{method='GET',body}={}){
   const result=await response.json();
   if(result.auth==='cloudflare'){ $('#login-form').hidden=true; if(!$('#google-login'))$('#login-form').insertAdjacentHTML('afterend','<a id="google-login" class="primary-link" href="/cdn-cgi/access/login">Masuk dengan Google</a>'); }
   if(response.status===401 && resource!=='login'){showLogin();throw new Error(result.error);}
-  if(!response.ok)throw new Error(result.error || 'Permintaan gagal.');
+  if(!response.ok){const error=new Error(result.error || 'Permintaan gagal.');error.status=response.status;throw error;}
   return result;
 }
-function showLogin(){$('#login').hidden=false;$('#app').hidden=true;state.csrf='';if(!$('#login-form').hidden)$('#password').focus();}
+function showLogin(){unmountMemory();$('#login').hidden=false;$('#app').hidden=true;state.csrf='';if(!$('#login-form').hidden)$('#password').focus();}
 function nav(){ $('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','logbooks','knowledge','activity','native'].map(link).join('')+`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#search-icon').innerHTML=icon('search'); }
 function link(page){return `<a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a>`;}
 async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent='Hermes aktif';$('#demo-banner').hidden=!overview.demo;renderScopes();await navigate();}catch{showLogin();}}
 function renderScopes(){const previous=state.scope;$('#scope').innerHTML='<option value="">Semua pemilik</option>'+state.scopes.map(s=>`<option value="${e(s.value)}">${e(s.label)}${s.group?' · Grup':''}</option>`).join('');$('#scope').value=previous;}
-async function navigate(){state.page=location.hash.slice(1) in pages?location.hash.slice(1):'overview';state.tab='';state.edit=null;state.dirty=false;state.query='';$('#search').value='';nav();$('#page-title').textContent=pages[state.page][0];$('#breadcrumb').textContent=pages[state.page][0];$('#page-description').textContent=pages[state.page][1];await load();}
+async function navigate(){unmountMemory();state.page=location.hash.slice(1) in pages?location.hash.slice(1):'overview';state.tab='';state.edit=null;state.dirty=false;state.query='';$('#search').value='';nav();$('#page-title').textContent=pages[state.page][0];$('#breadcrumb').textContent=pages[state.page][0];$('#page-description').textContent=pages[state.page][1];await load();}
 
 function endpoint(){return state.page==='knowledge'?(state.tab || 'notes'):state.page==='skills'&&state.tab==='proposals'?'proposals':state.page;}
 async function load({quiet=false}={}){
   const sequence=++state.load;
+  if(memoryView()&&memoryExplorer){$('#refresh').disabled=true;try{await memoryExplorer.refresh();$('#last-update').textContent='Diperbarui '+fmt(Date.now(),true);}finally{$('#refresh').disabled=false;}return;}
+  unmountMemory();
   if(!quiet){$('#content').innerHTML='<div class="loading">Memuat data terbaru…</div>';$('#content').setAttribute('aria-busy','true');}
   $('#refresh').disabled=true;$('#refresh').textContent='Memperbarui…';
-  try{const data=await api(endpoint()+'?scope='+encodeURIComponent(state.scope));if(sequence!==state.load)return;state.data=data;notice('');render();if(!quiet)animateArrival();$('#last-update').textContent='Diperbarui '+fmt(Date.now(),true);$('#content').setAttribute('aria-busy','false');}
+  try{const data=memoryView()?null:await api(endpoint()+'?scope='+encodeURIComponent(state.scope));if(sequence!==state.load)return;state.data=data;notice('');await render();if(!quiet&&!memoryView())animateArrival();$('#last-update').textContent='Diperbarui '+fmt(Date.now(),true);$('#content').setAttribute('aria-busy','false');}
   catch(error){if(sequence===state.load){notice(error.message,true);$('#content').innerHTML=empty('Data belum bisa dimuat','Periksa koneksi, lalu pilih Perbarui.');}}
   finally{if(sequence===state.load){$('#refresh').disabled=false;$('#refresh').textContent='Perbarui';$('#content').setAttribute('aria-busy','false');}}
 }
@@ -89,9 +93,10 @@ function rowButtons(row,extra=''){return `<div class="row-actions">${extra}${but
 function render(){
   $('#main').dataset.page=state.page;
   if(state.page!=='overview')portraitModule?.unmountPortrait();
-  $('.search-wrap').hidden=['overview','prompt','runtime'].includes(state.page);
-  $('.scope-filter').hidden=!['todos','agenda','knowledge','activity'].includes(state.page)||(state.page==='activity'&&state.tab!==''&&state.tab!=='runs');
-  $('#page-actions').innerHTML=['todos','agenda','knowledge','skills','contacts','mcp'].includes(state.page) && !['proposals','vault-archive'].includes(state.tab)?button('+ '+({todos:'Tugas',agenda:'Agenda',knowledge:state.tab==='vault'?'Dokumen':'Catatan',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
+  $('.search-wrap').hidden=['overview','prompt','runtime'].includes(state.page)||memoryView();
+  $('.scope-filter').hidden=!['todos','agenda','knowledge','activity'].includes(state.page)||(state.page==='activity'&&state.tab!==''&&state.tab!=='runs')||memoryView();
+  $('#page-actions').innerHTML=['todos','agenda','knowledge','skills','contacts','mcp'].includes(state.page) && !['proposals','vault-archive','memory-graph'].includes(state.tab)?button('+ '+({todos:'Tugas',agenda:'Agenda',knowledge:state.tab==='vault'?'Dokumen':'Catatan',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
+  if(memoryView())return renderMemory();
   if(state.page==='overview')return renderOverview();
   if(state.page==='prompt')return renderPrompt();
   if(state.page==='mcp')return renderMcp();
@@ -101,6 +106,15 @@ function render(){
   if(state.page==='native')return renderNative();
   if(state.page==='skills'&&state.tab==='proposals')return renderProposals();
   renderCollection();
+}
+async function renderMemory(){
+  const sequence=state.load;
+  $('#content').innerHTML=tabs([['notes','Catatan'],['vault','Dokumen vault'],['vault-archive','Arsip dokumen'],['memory-graph','Graf Memori']])+'<div id="memory-explorer"></div>';
+  memoryModule ||= import('./memory-explorer.js');
+  const {createMemoryExplorer}=await memoryModule;
+  if(sequence!==state.load||!memoryView())return;
+  memoryExplorer=createMemoryExplorer($('#memory-explorer'),{api,confirm:confirmAction,toast,onDirty:value=>{state.dirty=value;}});
+  $('#content .tabs .active')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 function renderNative(){
   const data=state.data, tab=state.tab||'sessions';
@@ -135,7 +149,7 @@ function renderCollection(){const kind=endpoint(),rows=filtered(state.data || []
   if(kind==='vault'){headers=['Dokumen','Pemilik','Kategori','Ukuran','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.filename)}</span><span class="row-sub">${e((r.summary || 'Belum ada ringkasan').slice(0,130))}</span></td><td>${scopeLabel(r.owner_id)}</td><td>${e(r.category)}</td><td class="time">${Math.ceil(r.filesize/1024)} KB</td><td><div class="row-actions"><a class="download-link" href="/dashboard/api/download/${r.id}">Unduh</a>${button('Edit','edit','quiet',actionId(r))}${button('Arsipkan','delete','quiet',actionId(r))}</div></td></tr>`);}
   if(kind==='skills'){headers=['Skill','Deskripsi','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${r.archived?'Diarsipkan':'SOP aktif'}</span></td><td class="row-sub">${e(r.description)}</td><td>${r.archived?button('Versi & pemulihan','skill-history','secondary',`data-id="${e(r.name)}"`):rowButtons({...r,id:r.name},button('Versi','skill-history','quiet',`data-id="${e(r.name)}"`))}</td></tr>`);}
   if(kind==='contacts'){headers=['Nama','Nomor','Hubungan','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${e(r.role)}</span></td><td class="time">${e(r.phone || 'Belum diisi')}</td><td>${e(r.relationship)}</td><td>${rowButtons(r)}</td></tr>`);}
-  const intro=state.page==='knowledge'?tabs([['notes','Catatan'],['vault','Dokumen vault'],['vault-archive','Arsip dokumen']]):state.page==='skills'?tabs([['skills','Skills aktif'],['proposals','Proposal']]):'';
+  const intro=state.page==='knowledge'?tabs([['notes','Catatan'],['vault','Dokumen vault'],['vault-archive','Arsip dokumen'],['memory-graph','Graf Memori']]):state.page==='skills'?tabs([['skills','Skills aktif'],['proposals','Proposal']]):'';
   $('#content').innerHTML=intro+`<div class="section-title"><span class="count-label">${rows.length} item${state.scope?' · pemilik terpilih':''}</span></div><div class="work-grid ${state.edit?'has-editor':''}"><div>${content.length?table(headers,content):empty(state.query?'Tidak ada hasil yang cocok':'Belum ada item','Gunakan tombol tambah untuk mengisi bagian ini. Setiap data akan diberi pemilik yang jelas.')}</div>${state.edit?editor(kind,state.edit):''}</div>`;
 }
 function field(name,label,value='',type='text',options={}){const {required=false,max=2000,hint='',items=[]}=options;let input;
@@ -176,6 +190,7 @@ async function save(resource,method,body){await api(resource,{method,body});stat
 function currentRow(id){return (Array.isArray(state.data)?state.data:[]).find(r=>String(r.id)===String(id) || r.name===id);}
 function focusEditor(){requestAnimationFrame(()=>{const editor=$('.editor');editor?.scrollIntoView({block:'nearest',behavior:'smooth'});editor?.querySelector('input:not([type=hidden]),select,textarea')?.focus();});}
 async function handleAction(target){const action=target.dataset.action,id=target.dataset.id;
+  if(action==='tab'&&memoryView()&&target.dataset.tab===state.tab)return;
   if(action==='native-cron') {
     const operation=target.dataset.operation;
     if(operation==='run'&&!await confirmAction('Jalankan pekerjaan sekarang?','Pekerjaan ini dapat menjalankan tools dan mengirim hasil ke penerima yang sudah dikonfigurasi.'))return;
@@ -205,7 +220,7 @@ async function handleAction(target){const action=target.dataset.action,id=target
   if(action==='mcp-toggle' || action==='mcp-delete'){if(action==='mcp-delete' && !(await confirmAction('Hapus koneksi MCP?','Turn yang sedang berjalan tidak diubah.')))return;const servers=action==='mcp-delete'?state.data.servers.filter(s=>s.name!==id):state.data.servers.map(s=>s.name===id?{...s,enabled:!s.enabled}:s);return save('mcp','PUT',{servers,expected:state.data.revision});}
 }
 document.addEventListener('input',event=>{if(event.target.closest('#editor-form,#prompt-form,#mcp-form'))state.dirty=true;});
-document.addEventListener('click',async event=>{const anchor=event.target.closest('a[href^="#"]');if(anchor&&state.dirty){event.preventDefault();if(await confirmAction('Tinggalkan perubahan?','Ada perubahan yang belum disimpan.')){state.dirty=false;location.hash=anchor.getAttribute('href');}return;}const target=event.target.closest('[data-action]');if(target)handleAction(target).catch(error=>notice(error.message,true));});
+document.addEventListener('click',async event=>{const anchor=event.target.closest('a[href^="#"]');if(anchor&&state.dirty){event.preventDefault();if(await confirmAction('Tinggalkan perubahan?','Ada perubahan yang belum disimpan.')){state.dirty=false;const href=anchor.getAttribute('href');if(location.hash===href)navigate();else{unmountMemory();location.hash=href;}}return;}const target=event.target.closest('[data-action]');if(target)handleAction(target).catch(error=>notice(error.message,true));});
 document.addEventListener('submit',async event=>{const form=event.target;if(form.id==='login-form' || form.closest('dialog'))return;event.preventDefault();if(state.busy)return;state.busy=true;const submit=form.querySelector('[type=submit]');if(submit)submit.disabled=true;const errorBox=form.querySelector('.form-error');if(errorBox)errorBox.textContent='';
   try{const values=Object.fromEntries(new FormData(form));
     if(form.id==='editor-form'){const kind=form.dataset.kind,row=state.edit;const existing=Boolean(row.id || row.name);if(values.customScope)values.scope=values.customScope;delete values.customScope;if(kind==='skills'&&existing)values.expected=row.revision;if(kind==='todos')values.deadline=iso(values.deadline);if(kind==='agenda'){values.remind_at=iso(values.remind_at);values.event_at=iso(values.event_at);}
@@ -215,9 +230,9 @@ document.addEventListener('submit',async event=>{const form=event.target;if(form
     else if(form.id==='mcp-form'){values.enabled=form.querySelector('[name=enabled]').checked;values.allowedTools=values.allowedTools.trim()?values.allowedTools.split(/[,\n]/).map(s=>s.trim()).filter(Boolean):null;const servers=state.data.servers.filter(s=>s.name!==state.edit.name);servers.push(values);await save('mcp','PUT',{servers,expected:state.data.revision});}
   }catch(error){if(errorBox)errorBox.textContent=error.message;else notice(error.message,true);}finally{state.busy=false;if(submit)submit.disabled=false;}});
 $('#login-form').addEventListener('submit',async event=>{event.preventDefault();const button=$('#login-form button');button.disabled=true;$('#login-error').textContent='';try{const result=await api('login',{method:'POST',body:{password:$('#password').value}});state.csrf=result.csrf;$('#password').value='';await boot();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}});
-$('#logout').addEventListener('click',async()=>{try{const result=await api('logout',{method:'POST',body:{}});if(result.redirect){location.assign(result.redirect);return;}showLogin();}catch(error){notice(error.message,true);}});
-$('#refresh').addEventListener('click',async()=>{if(state.dirty&&!(await confirmAction('Muat ulang data?','Perubahan yang belum disimpan akan ditinggalkan.')))return;state.dirty=false;state.edit=null;load();});$('#scope').addEventListener('change',async()=>{if(state.dirty&&!(await confirmAction('Ganti pemilik?','Perubahan yang belum disimpan akan ditinggalkan.'))){$('#scope').value=state.scope;return;}state.dirty=false;state.scope=$('#scope').value;state.edit=null;load();});
-$('#search').addEventListener('input',()=>{state.query=$('#search').value;if(!state.edit)render();});window.addEventListener('hashchange',navigate);
+$('#logout').addEventListener('click',async()=>{if(memoryExplorer?.isDirty()&&!(await confirmAction('Keluar dari dashboard?','Perubahan catatan yang belum disimpan akan ditinggalkan.')))return;try{const result=await api('logout',{method:'POST',body:{}});if(result.redirect){location.assign(result.redirect);return;}showLogin();}catch(error){notice(error.message,true);}});
+$('#refresh').addEventListener('click',async()=>{if(state.dirty&&!(await confirmAction('Muat ulang data?','Perubahan yang belum disimpan akan ditinggalkan.')))return;state.dirty=false;state.edit=null;if(memoryView()&&memoryExplorer)return memoryExplorer.refresh({discard:true});load();});$('#scope').addEventListener('change',async()=>{if(state.dirty&&!(await confirmAction('Ganti pemilik?','Perubahan yang belum disimpan akan ditinggalkan.'))){$('#scope').value=state.scope;return;}state.dirty=false;state.scope=$('#scope').value;state.edit=null;load();});
+$('#search').addEventListener('input',()=>{if(memoryView()){memoryExplorer?.setSearch($('#search').value);return;}state.query=$('#search').value;if(!state.edit)render();});window.addEventListener('hashchange',async()=>{if(memoryExplorer?.isDirty()&&!(await confirmAction('Tinggalkan perubahan?','Perubahan catatan belum disimpan.'))){history.replaceState(null,'','#knowledge');return;}navigate();});
 window.addEventListener('beforeunload',event=>{if(state.dirty){event.preventDefault();event.returnValue='';}});
 setInterval(()=>{if(!document.hidden && state.csrf && !state.edit && ['overview','activity','logbooks'].includes(state.page) && !state.busy && (state.page!=='logbooks'||!$('#content').contains(document.activeElement)))load({quiet:true});},20000);
 await boot();
