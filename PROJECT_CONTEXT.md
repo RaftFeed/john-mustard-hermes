@@ -179,6 +179,10 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   authenticated production owner-browser acceptance is not recorded.
   Review fixed post-save editor state, canceled graph selection and malformed
   preference isolation/backlinks. Existing assertions/frozen files unchanged.
+  Implementation `25cec24`: GitHub run `48307425666` passed CI and the official
+  679-test pinned-Hermes gate/deployment. Live readback matched native and
+  dashboard release pointers; assets matched, unauthenticated memory requests
+  returned 401, owner graph loaded 44 notes and WhatsApp health was connected.
   Plan: `docs/plans/2026-12-09-living-agent-batch4-dashboard-memory-graph.md`.
 - **2026-12-09, Batch 3 implementation:** FTS5 cache, ranked scoped recall,
   owner memory tools, temporal preservation and lint integration implemented;

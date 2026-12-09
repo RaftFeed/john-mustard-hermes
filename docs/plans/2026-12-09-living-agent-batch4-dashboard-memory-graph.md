@@ -187,3 +187,9 @@ $env:PYTHONPATH='native/tests'; python -m unittest test_memory_graph test_memory
   including inert XSS payloads, read-only notes, conflict drafts, supersede,
   reindex and mount cleanup. Captured no browser errors or CSP violations.
   Production owner login/acceptance has not been performed.
+- Implementation commit `25cec240473a28d074aa5f13ba025db3151feabc` was pushed
+  to main. GitHub run `48307425666` passed CI, all 679 pinned-Hermes VPS tests
+  and official deployment. Live readback confirmed both services active on the
+  tested release; all four dashboard assets matched and retained CSP, anonymous
+  memory routes returned 401, WhatsApp was connected, and the real owner helper
+  returned 44 notes. Existing notes had no graph edges; no links were invented.
