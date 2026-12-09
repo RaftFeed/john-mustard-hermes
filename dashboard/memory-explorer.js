@@ -1,6 +1,7 @@
 import { createMemoryGraph, renderSafeMarkdown } from './memory-graph.js';
 
-const FOLDERS = ['people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools'];
+const FOLDERS = ['people', 'facts', 'preferences', 'group_notes', 'vault', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools'];
+const EDITABLE_FOLDERS = ['facts', 'people', 'world', 'learned', 'preferences', 'episodes'];
 const element = (tag, className = '', text = '') => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -23,6 +24,7 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
   let destroyed = false, graphData = null, selected = '', note = null;
   let folder = '', query = '', matches = null, includeInactive = false;
   let editing = false, draft = '', dirty = false, saving = false, confirming = false;
+  let navOpen = (globalThis.innerWidth ?? 1440) >= 1440, layoutMode = 'split', fittedOnce = false;
   let graphRequest = 0, searchRequest = 0, noteRequest = 0, searchTimer, activeDialog;
   let renderedGraph, renderedFolder, renderedInactive;
   const shell = element('section', 'memory-shell');
@@ -33,6 +35,11 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
   const paneSwitch = element('div', 'memory-pane-switch');
   paneSwitch.setAttribute('role', 'group'); paneSwitch.setAttribute('aria-label', 'Pilih panel memori');
   const grid = element('div', 'memory-grid'); grid.dataset.pane = 'graph';
+  const applyLayout = () => {
+    grid.dataset.layout = layoutMode;
+    grid.dataset.nav = navOpen ? 'open' : 'closed';
+  };
+  applyLayout();
   const nav = element('section', 'memory-nav memory-pane');
   nav.setAttribute('aria-label', 'Daftar memori');
   const graphPane = element('section', 'memory-graph-pane memory-pane');
@@ -49,7 +56,9 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
   }
   choosePane('graph');
 
-  nav.append(element('h2', '', 'Catatan memori'));
+  const navHead = element('div', 'memory-nav-head');
+  navHead.append(element('h2', '', 'Catatan memori'), control('+ Catatan', openCreateDialog, 'primary memory-new-btn'));
+  nav.append(navHead);
   const searchLabel = element('label', 'memory-search-label', 'Telusuri memori');
   const searchInput = element('input', 'memory-search-input');
   searchInput.type = 'search'; searchInput.placeholder = 'Cari judul atau isi catatan…';
@@ -80,21 +89,41 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
   nav.append(health, list);
 
   const toolbar = element('div', 'memory-toolbar');
+  const navToggle = control('Daftar', () => { navOpen = !navOpen; applyLayout(); updateLayoutButtons(); });
+  navToggle.className = 'secondary memory-nav-toggle';
+  const modeGroup = element('div', 'memory-mode-group');
+  modeGroup.setAttribute('role', 'group'); modeGroup.setAttribute('aria-label', 'Tata letak graf memori');
+  const modeButtons = [];
+  for (const [mode, label] of [['split', 'Split'], ['graph', 'Fokus Graf'], ['reader', 'Fokus Baca']]) {
+    const btn = control(label, () => {
+      layoutMode = mode; applyLayout(); updateLayoutButtons();
+    }, 'secondary');
+    btn.dataset.mode = mode;
+    modeGroup.append(btn); modeButtons.push(btn);
+  }
+  const updateLayoutButtons = () => {
+    navToggle.setAttribute('aria-pressed', String(navOpen));
+    for (const btn of modeButtons) btn.setAttribute('aria-pressed', String(btn.dataset.mode === layoutMode));
+  };
+  updateLayoutButtons();
+  const quickCreate = control('+ Catatan', openCreateDialog, 'secondary memory-quick-new');
   const groupingLabel = element('label', 'check-label');
   const grouping = element('input'); grouping.type = 'checkbox';
   groupingLabel.append(grouping, document.createTextNode('Group folder'));
-  toolbar.append(groupingLabel);
   const zoomControls = element('div', 'memory-zoom');
   for (const [label, title, fn] of [
     ['+', 'Perbesar graf', () => graph.zoomBy(1.2)],
     ['−', 'Perkecil graf', () => graph.zoomBy(1 / 1.2)],
+    ['Fit', 'Sesuaikan tampilan graf', () => graph.fit()],
     ['Reset', 'Atur ulang posisi graf', () => graph.reset()],
   ]) {
     const button = control(label, fn); button.setAttribute('aria-label', title); zoomControls.append(button);
   }
+  const syncButton = control('Sinkronkan', syncSources);
+  syncButton.title = 'Sinkronkan kontak, catatan owner/grup, dan vault ke Graf Memori';
   const reindexButton = control('Reindex', reindex);
   reindexButton.title = 'Bangun ulang indeks pencarian dari catatan Markdown';
-  toolbar.append(zoomControls, reindexButton);
+  toolbar.append(navToggle, modeGroup, quickCreate, groupingLabel, zoomControls, syncButton, reindexButton);
   const canvasWrap = element('div', 'memory-canvas-wrap');
   const canvas = element('canvas', 'memory-canvas'); canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', 'Graf hubungan memori. Daftar catatan menyediakan pilihan yang sama.');
@@ -111,6 +140,7 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
   grid.append(nav, graphPane, reader); shell.append(status, unavailable, paneSwitch, grid); container.replaceChildren(shell);
   const graph = createMemoryGraph(canvas, {
     onSelect: async path => {
+      if (layoutMode === 'graph') { layoutMode = 'split'; applyLayout(); updateLayoutButtons(); }
       await openNote(path);
       if (!destroyed) graph.setSelected(selected);
     },
@@ -171,6 +201,10 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
       if (destroyed || request !== graphRequest) return;
       graphData = data; grid.hidden = false; paneSwitch.hidden = false; unavailable.hidden = true;
       updateView();
+      if (!fittedOnce) {
+        fittedOnce = true;
+        setTimeout(() => { if (!destroyed) graph.fit(); }, 260);
+      }
       const shown = data.nodes?.length || 0, total = data.total_docs ?? shown;
       report(shown < total ? `Menampilkan ${shown} dari ${total} catatan. Gunakan pencarian untuk catatan lainnya.` : `${shown} catatan dan ${data.edges?.length || 0} hubungan.`);
       if (query) scheduleSearch(0);
@@ -197,7 +231,14 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
     }
     graph.setSelected(selected); graph.setSearchMatches(new Set((matches || []).map(row => row.path || row.id)));
     graphEmpty.hidden = nodes.length !== 0;
-    for (const button of filters.children) button.setAttribute('aria-pressed', String(button.dataset.folder === folder));
+    const counts = graphData.folders || {};
+    const totalCount = Object.values(counts).reduce((sum, val) => sum + Number(val || 0), 0);
+    for (const button of filters.children) {
+      const f = button.dataset.folder;
+      const n = f ? Number(counts[f] || 0) : totalCount;
+      button.textContent = `${f || 'Semua'} (${n})`;
+      button.setAttribute('aria-pressed', String(f === folder));
+    }
     const lint = graphData.lint || {};
     const warnings = [];
     if (lint.broken_links_count) warnings.push(`${lint.broken_links_count} tautan rusak`);
@@ -246,7 +287,13 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
     const actions = element('div', 'memory-note-actions');
     if (note.editable && !editing) actions.append(control('Edit', () => { editing = true; draft = note.content || ''; renderReader(); reader.querySelector('textarea')?.focus(); }));
     if (note.editable && !editing && note.status === 'active') actions.append(control('Tandai superseded', supersede));
+    if (note.editable && !editing && note.status !== 'active') actions.append(control('Aktifkan lagi', restore));
+    if (note.editable && !editing) actions.append(control('Hapus', removeNote, 'quiet memory-delete-btn'));
     if (!editing) actions.append(control('Muat ulang', () => openNote(selected, { force: true }), 'quiet'));
+    if (note.editable && !editing && layoutMode !== 'reader') {
+      const expand = control('Lebarkan', () => { layoutMode = 'reader'; applyLayout(); updateLayoutButtons(); }, 'quiet');
+      actions.append(expand);
+    }
     reader.append(actions);
     if (note.truncated) reader.append(element('p', 'callout', 'Isi ditampilkan sebagai cuplikan. Catatan ini hanya dapat dibaca di dashboard agar isi lengkapnya tetap aman.'));
     if (editing) renderEditor();
@@ -333,6 +380,111 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
       const value = dialog.returnValue === 'confirm' ? input.value.trim() : null;
       dialog.remove(); activeDialog = null; resolve(value);
     }, { once: true }));
+  }
+  async function restore() {
+    if (!note?.editable || destroyed) return;
+    const path = note.path || selected;
+    try {
+      await api('memory/restore', { method: 'POST', body: { path } });
+      if (destroyed) return;
+      toast('Catatan diaktifkan kembali.'); await refreshGraph(); await openNote(path, { force: true });
+    } catch (error) { if (!destroyed) report(error.message || 'Status catatan belum berhasil dipulihkan.', true); }
+  }
+  async function removeNote() {
+    if (!note?.editable || destroyed || confirming) return;
+    const path = note.path || selected;
+    confirming = true;
+    let approved = false;
+    try {
+      approved = await confirm('Hapus catatan memori?', `Berkas “${note.title || path}” (${path}) akan dihapus permanen dari knowledge.`);
+    } finally { confirming = false; }
+    if (!approved || destroyed) return;
+    try {
+      await api('memory/delete', { method: 'POST', body: { path, revision: note.revision } });
+      if (destroyed) return;
+      selected = ''; note = null; editing = false; markDirty(false);
+      renderReader(); toast('Catatan dihapus.'); await refreshGraph();
+    } catch (error) { if (!destroyed) report(error.message || 'Catatan belum berhasil dihapus.', true); }
+  }
+  async function openCreateDialog() {
+    if (destroyed || activeDialog) return;
+    if (!await canLeave() || destroyed) return;
+    const dialog = element('dialog', 'memory-confirm memory-create-dialog'); activeDialog = dialog;
+    const form = element('form'); form.method = 'dialog';
+    const title = element('h2', '', 'Buat catatan memori baru'); title.id = 'memory-create-title';
+    dialog.setAttribute('aria-labelledby', title.id);
+    const folderLabel = element('label', 'field', 'Folder');
+    const folderSelect = element('select');
+    for (const item of EDITABLE_FOLDERS) {
+      const opt = element('option', '', item); opt.value = item;
+      if (item === (EDITABLE_FOLDERS.includes(folder) ? folder : 'facts')) opt.selected = true;
+      folderSelect.append(opt);
+    }
+    folderLabel.append(folderSelect);
+    const titleLabel = element('label', 'field', 'Judul catatan');
+    const titleInput = element('input'); titleInput.placeholder = 'Misal: Jadwal Lab RPL'; titleInput.maxLength = 120; titleInput.required = true;
+    titleLabel.append(titleInput);
+    const slugLabel = element('label', 'field', 'Nama berkas (.md)');
+    const slugInput = element('input'); slugInput.placeholder = 'jadwal-lab-rpl'; slugInput.maxLength = 80; slugInput.required = true;
+    slugLabel.append(slugInput);
+    let slugEdited = false;
+    slugInput.addEventListener('input', () => { slugEdited = Boolean(slugInput.value.trim()); });
+    titleInput.addEventListener('input', () => {
+      if (!slugEdited) slugInput.value = titleInput.value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 80);
+    });
+    const bodyLabel = element('label', 'field', 'Isi Markdown (opsional)');
+    const bodyInput = element('textarea', 'code-editor'); bodyInput.rows = 6;
+    bodyInput.placeholder = '# Judul\n\nIsi catatan dan [[tautan]]...';
+    bodyLabel.append(bodyInput);
+    const errBox = element('p', 'error'); errBox.setAttribute('role', 'alert');
+    const buttons = element('div', 'button-row');
+    const cancelBtn = control('Batal', () => dialog.close('cancel'), 'secondary');
+    const submitBtn = element('button', 'primary', 'Buat catatan'); submitBtn.type = 'submit';
+    buttons.append(cancelBtn, submitBtn);
+    form.append(title, folderLabel, titleLabel, slugLabel, bodyLabel, errBox, buttons);
+    dialog.append(form); shell.append(dialog); dialog.showModal(); titleInput.focus();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      errBox.textContent = '';
+      submitBtn.disabled = true;
+      try {
+        const created = await api('memory/create', {
+          method: 'POST',
+          body: {
+            folder: folderSelect.value,
+            slug: slugInput.value.trim(),
+            title: titleInput.value.trim(),
+            content: bodyInput.value,
+          },
+        });
+        dialog.close('created');
+        if (destroyed) return;
+        toast('Catatan baru dibuat.');
+        await refreshGraph();
+        await openNote(created.path, { force: true });
+        if (!destroyed) graph.setSelected(selected);
+      } catch (problem) {
+        errBox.textContent = problem.status === 409
+          ? 'Catatan dengan folder & nama tersebut sudah ada.'
+          : problem.message || 'Gagal membuat catatan.';
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+    dialog.addEventListener('close', () => { dialog.remove(); activeDialog = null; }, { once: true });
+  }
+  async function syncSources() {
+    if (syncButton.disabled || destroyed) return;
+    syncButton.disabled = true; syncButton.textContent = 'Menyinkronkan…';
+    try {
+      const res = await api('memory/sync', { method: 'POST', body: {} });
+      if (!destroyed) {
+        await refreshGraph();
+        const total = (res.synced_contacts || 0) + (res.synced_owner_notes || 0) + (res.synced_group_notes || 0) + (res.synced_vault || 0);
+        toast(total > 0 ? `Sinkronisasi selesai (${total} item diperbarui).` : 'Semua sumber memori sudah sinkron.');
+      }
+    } catch (error) { if (!destroyed) report(error.message || 'Sinkronisasi belum berhasil.', true); }
+    finally { if (!destroyed) { syncButton.disabled = false; syncButton.textContent = 'Sinkronkan'; } }
   }
   async function reindex() {
     if (reindexButton.disabled || destroyed) return;

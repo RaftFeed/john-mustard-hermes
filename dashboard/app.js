@@ -95,6 +95,7 @@ function render(){
   if(state.page!=='overview')portraitModule?.unmountPortrait();
   $('.search-wrap').hidden=['overview','prompt','runtime'].includes(state.page)||memoryView();
   $('.scope-filter').hidden=!['todos','agenda','knowledge','activity'].includes(state.page)||(state.page==='activity'&&state.tab!==''&&state.tab!=='runs')||memoryView();
+  $('.filterbar').hidden=$('.search-wrap').hidden&&$('.scope-filter').hidden;
   $('#page-actions').innerHTML=['todos','agenda','knowledge','skills','contacts','mcp'].includes(state.page) && !['proposals','vault-archive','memory-graph'].includes(state.tab)?button('+ '+({todos:'Tugas',agenda:'Agenda',knowledge:state.tab==='vault'?'Dokumen':'Catatan',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
   if(memoryView())return renderMemory();
   if(state.page==='overview')return renderOverview();

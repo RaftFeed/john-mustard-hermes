@@ -29,9 +29,29 @@ def _resolve_knowledge_root(home):
     return DEFAULT_ROOT
 
 
+def _memory_sync(home, root):
+    from agent.secret_scope import get_secret
+    from john.identity import owner_aliases
+    from john.memory_index import ensure_index_fresh, sync_business_knowledge
+    from john.store import Store
+    db_path = (get_secret('JOHN_DB_PATH', '') or '').strip()
+    if db_path and Path(db_path).is_file():
+        owner_ids = (get_secret('JOHN_OWNER_IDS', '') or '').strip()
+        aliases = owner_aliases(owner_ids) if owner_ids else ()
+        store = Store(db_path)
+        try:
+            return sync_business_knowledge(store, root, owner_aliases_set=aliases)
+        finally:
+            store.close()
+    idx = ensure_index_fresh(root, force=True)
+    return {'synced_contacts': 0, 'synced_owner_notes': 0, 'synced_group_notes': 0,
+            'synced_vault': 0, 'index': idx, 'total': idx['total']}
+
+
 def _memory_operation(payload, home):
     from john.memory_index import (build_memory_graph, search_memory, read_note_with_backlinks,
-                                   save_note_content, mark_superseded, ensure_index_fresh)
+                                   save_note_content, create_note_content, delete_note_content,
+                                   restore_note_active, mark_superseded, ensure_index_fresh)
     root = _resolve_knowledge_root(home)
     action = payload['action']
     include = payload.get('include_superseded', False)
@@ -52,12 +72,28 @@ def _memory_operation(payload, home):
         if not isinstance(revision, str) or len(revision) != 64 or any(c not in '0123456789abcdef' for c in revision.casefold()):
             raise ValueError('Revisi catatan diperlukan.')
         return save_note_content(root, payload.get('path'), payload.get('content'), expected_revision=revision)
+    if action == 'memory_create':
+        return create_note_content(root, payload.get('folder'), payload.get('slug'),
+                                   payload.get('content') or '', title=payload.get('title') or '')
+    if action == 'memory_restore':
+        note = read_note_with_backlinks(root, payload.get('path'))
+        if not note.get('editable'):
+            raise PermissionError('Catatan hanya dapat dibaca.')
+        return restore_note_active(root, payload.get('path'))
+    if action == 'memory_delete':
+        revision = payload.get('revision')
+        if not isinstance(revision, str) or len(revision) != 64 or any(c not in '0123456789abcdef' for c in revision.casefold()):
+            raise ValueError('Revisi catatan diperlukan.')
+        return delete_note_content(root, payload.get('path'), expected_revision=revision)
     if action == 'memory_supersede':
         note = read_note_with_backlinks(root, payload.get('path'))
         if not note.get('editable'):
             raise PermissionError('Catatan hanya dapat dibaca.')
         return mark_superseded(root, payload.get('path'), superseded_by=payload.get('superseded_by') or '')
+    if action == 'memory_sync':
+        return _memory_sync(home, root)
     if action == 'memory_reindex':
+        _memory_sync(home, root)
         return ensure_index_fresh(root, force=True)
     raise LookupError('Endpoint memori tidak dikenal.')
 
@@ -68,7 +104,7 @@ def response(payload, home):
     except Exception as error:
         if isinstance(payload, dict) and str(payload.get('action') or '').startswith('memory_'):
             status = (403 if isinstance(error, PermissionError) else 404 if isinstance(error, LookupError)
-                      else (409 if str(error) == 'REVISION_CONFLICT' else 400) if isinstance(error, ValueError) else 503)
+                      else (409 if str(error) in {'REVISION_CONFLICT', 'NOTE_EXISTS'} else 400) if isinstance(error, ValueError) else 503)
             return {'ok': False, 'error_status': status, 'error_message': MEMORY_ERRORS[status]}
         return {'ok': False, 'error': 'Operasi native belum berhasil. Data bisnis mungkin sudah tersimpan; periksa jadwal sebelum mengulang.'}
 

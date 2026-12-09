@@ -13,12 +13,14 @@ import tempfile
 from posixpath import normpath
 
 from . import frozen
-from .knowledge import default_knowledge_root
+from .knowledge import _safe_stem, default_knowledge_root, safe_chat_key
 from .locks import exclusive_lock
 
 INDEX_FILENAME = '.memory_index.sqlite'
 LOCK_FILENAME = '.memory_index.lock'
-INDEXABLE_FOLDERS = frozenset({'people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools'})
+INDEXABLE_FOLDERS = frozenset({
+    'people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools', 'group_notes', 'vault',
+})
 VALID_STATUSES = frozenset({'active', 'superseded', 'archived'})
 EDITABLE_FOLDERS = frozenset({'people', 'facts', 'world', 'learned', 'preferences', 'episodes'})
 MAX_NOTE_BYTES = 50000
@@ -382,7 +384,26 @@ def peek_memory(knowledge_root, rel_path, *, query='', max_chars=1200):
             'truncated': len(content) < len(body), 'total_chars': len(body), 'content': content}
 
 
-def mark_superseded(knowledge_root, rel_path, *, superseded_by=''):
+def _atomic_write_note(root, rel, content_bytes):
+    _, target, _ = _safe_rel_path(root, rel)
+    frozen.check_write_allowed(str(target))
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.new', dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, 'wb') as handle:
+            handle.write(content_bytes)
+        temporary.chmod(0o600)
+        frozen.check_write_allowed(str(temporary))
+        _, checked, _ = _safe_rel_path(root, rel)
+        if checked != target:
+            raise PermissionError('Path catatan berubah saat disimpan.')
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _update_note_status(knowledge_root, rel_path, *, status, superseded_by=''):
     root, target, rel = _safe_rel_path(knowledge_root, rel_path)
     frozen.check_write_allowed(str(target))
     if not target.is_file():
@@ -394,19 +415,27 @@ def mark_superseded(knowledge_root, rel_path, *, superseded_by=''):
     with exclusive_lock(lock):
         with target.open(encoding='utf-8', newline='') as handle:
             meta, body = _metadata(target, handle.read())
-        meta.update(status='superseded', updated_at=datetime.now(WIB).strftime('%Y-%m-%d %H:%M WIB'))
-        if superseded_by:
+        meta.update(status=status, updated_at=datetime.now(WIB).strftime('%Y-%m-%d %H:%M WIB'))
+        if status == 'active':
+            meta.pop('superseded_by', None)
+        elif superseded_by:
             meta['superseded_by'] = superseded_by
-        tmp = target.with_suffix(target.suffix + '.new')
-        _private_file(tmp)
-        frozen.check_write_allowed(str(tmp))
-        with tmp.open('w', encoding='utf-8', newline='') as handle:
-            handle.write(render_frontmatter(meta, body))
-        tmp.chmod(0o600)
-        tmp.replace(target)
+        _atomic_write_note(root, rel, render_frontmatter(meta, body).encode('utf-8'))
     ensure_index_fresh(root)
-    return {'path': rel, 'status': 'superseded', 'updated_at': meta['updated_at'],
+    return {'path': rel, 'status': status, 'updated_at': meta['updated_at'],
             'superseded_by': meta.get('superseded_by', '')}
+
+
+def mark_superseded(knowledge_root, rel_path, *, superseded_by=''):
+    return _update_note_status(knowledge_root, rel_path, status='superseded', superseded_by=superseded_by)
+
+
+def restore_note_active(knowledge_root, rel_path):
+    root, target, rel = _safe_rel_path(knowledge_root, rel_path)
+    if PurePosixPath(rel).parts[0] not in EDITABLE_FOLDERS:
+        raise PermissionError('Folder catatan ini hanya dapat dibaca.')
+    _update_note_status(root, rel, status='active')
+    return read_note_with_backlinks(root, rel)
 
 
 def lint_memory(knowledge_root):
@@ -537,10 +566,29 @@ def _wikilinks(body):
                    'position': match.start(), 'visible': visible}
 
 
-def _graph_catalog(root):
-    return _index_operation(root, refresh=True, query_fn=lambda conn: [dict(row) for row in conn.execute(
+def _graph_catalog(root, *, include_preferences=False):
+    rows = _index_operation(root, refresh=True, query_fn=lambda conn: [dict(row) for row in conn.execute(
         'SELECT path,folder,chat_key,title,status,updated_at,superseded_by FROM docs '
         'ORDER BY updated_at DESC,mtime_ns DESC,path ASC')])
+    if not include_preferences:
+        return rows
+    seen = {row['path'] for row in rows}
+    extra = []
+    for pref_rel, path, stamp in _walk_markdown(root, {'preferences'}):
+        if pref_rel in seen:
+            continue
+        try:
+            _, text = _read_markdown(path)
+            meta, _ = _metadata(path, text)
+        except (OSError, ValueError, PermissionError):
+            continue
+        extra.append({'path': pref_rel, 'folder': 'preferences', 'chat_key': '',
+                      'title': meta['title'], 'status': meta['status'],
+                      'updated_at': meta.get('updated_at', ''),
+                      'superseded_by': meta.get('superseded_by', ''),
+                      '_sort_ns': stamp.st_mtime_ns})
+    extra.sort(key=lambda item: (item.get('updated_at', ''), item.pop('_sort_ns', 0), item['path']), reverse=True)
+    return rows + extra
 
 
 def _link_resolver(rows):
@@ -581,7 +629,7 @@ def build_memory_graph(knowledge_root, *, include_superseded=False, max_nodes=40
         raise ValueError('Batas simpul harus bilangan bulat.')
     max_nodes = max(1, min(400, max_nodes))
     root = Path(knowledge_root).resolve()
-    rows = _graph_catalog(root)
+    rows = _graph_catalog(root, include_preferences=True)
     resolve = _link_resolver(rows)
     folders = {}
     eligible = [row for row in rows if include_superseded or row['status'] == 'active']
@@ -722,17 +770,158 @@ def save_note_content(knowledge_root, rel_path, content, *, expected_revision=''
             raise PermissionError('Catatan terlalu besar untuk diedit di dashboard.')
         if expected_revision and hashlib.sha256(data).hexdigest() != expected_revision:
             raise ValueError('REVISION_CONFLICT')
-        descriptor, name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.new', dir=target.parent)
-        temporary = Path(name)
-        try:
-            with os.fdopen(descriptor, 'wb') as handle:
-                handle.write(content.encode('utf-8'))
-            frozen.check_write_allowed(str(temporary))
-            _, checked, _ = _safe_rel_path(root, rel)
-            if checked != target:
-                raise PermissionError('Path catatan berubah saat disimpan.')
-            temporary.replace(target)
-        finally:
-            temporary.unlink(missing_ok=True)
+        _atomic_write_note(root, rel, content.encode('utf-8'))
     ensure_index_fresh(root)
     return read_note_with_backlinks(root, rel)
+
+
+def create_note_content(knowledge_root, folder, slug, content='', *, title=''):
+    folder_name = str(folder or '').strip()
+    if folder_name not in EDITABLE_FOLDERS:
+        raise PermissionError('Folder catatan tidak dapat dibuat dari dashboard.')
+    clean_slug = re.sub(r'[^a-z0-9_-]+', '-', str(slug or '').strip().casefold()).strip('-_')[:80]
+    if not clean_slug:
+        raise ValueError('Nama berkas catatan tidak valid.')
+    rel = f'{folder_name}/{clean_slug}.md'
+    root, target, rel = _safe_rel_path(knowledge_root, rel)
+    frozen.check_write_allowed(str(target))
+    if not isinstance(content, str):
+        raise ValueError('Isi catatan harus berupa teks.')
+    body_text = content if content.strip() else (f'# {str(title or clean_slug).strip()[:120]}\n\n' if title else f'# {clean_slug}\n\n')
+    raw_bytes = body_text.encode('utf-8')
+    if len(raw_bytes) > MAX_NOTE_BYTES:
+        raise ValueError('Catatan maksimal 50000 byte.')
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = target.with_name(f'.{target.name}.lock')
+    _private_file(lock)
+    with exclusive_lock(lock):
+        _, target, _ = _safe_rel_path(root, rel)
+        if target.exists():
+            raise ValueError('NOTE_EXISTS')
+        _atomic_write_note(root, rel, raw_bytes)
+    ensure_index_fresh(root)
+    return read_note_with_backlinks(root, rel)
+
+
+def delete_note_content(knowledge_root, rel_path, *, expected_revision=''):
+    root, target, rel = _safe_rel_path(knowledge_root, rel_path)
+    frozen.check_write_allowed(str(target))
+    if PurePosixPath(rel).parts[0] not in EDITABLE_FOLDERS:
+        raise PermissionError('Folder catatan ini hanya dapat dibaca.')
+    if not isinstance(expected_revision, str):
+        raise ValueError('Revisi catatan tidak valid.')
+    if not target.is_file():
+        raise LookupError('Catatan memori tidak ditemukan.')
+    lock = target.with_name(f'.{target.name}.lock')
+    _private_file(lock)
+    with exclusive_lock(lock):
+        _, target, _ = _safe_rel_path(root, rel)
+        _private_file(target)
+        data, _ = _read_markdown(target)
+        if expected_revision and hashlib.sha256(data).hexdigest() != expected_revision:
+            raise ValueError('REVISION_CONFLICT')
+        target.unlink()
+    ensure_index_fresh(root)
+    return {'deleted': rel}
+
+
+def _sync_extra_mirror(store, root, folder, filename, content):
+    directory = (root / folder).resolve()
+    if folder not in {'group_notes', 'vault'} or directory.parent != root:
+        raise PermissionError('Mirror keluar dari direktori knowledge.')
+    target = directory / filename
+    if target.parent != directory or target.is_symlink():
+        return ''
+    frozen.check_write_allowed(str(target))
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = f'john_reflection_mirror:{folder}/{filename}'
+    lock = target.with_name(f'.{target.name}.lock')
+    with exclusive_lock(lock):
+        existing = target.read_text(encoding='utf-8') if target.is_file() else None
+        digest = hashlib.sha256(content.encode('utf-8')).hexdigest()
+        if existing == content:
+            if store.get_setting(key, '') != digest:
+                store.set_setting(key, digest)
+            return ''
+        if existing is not None:
+            previous = hashlib.sha256(existing.encode('utf-8')).hexdigest()
+            if store.get_setting(key, '') != previous:
+                return ''
+        _atomic_write_note(root, f'{folder}/{filename}', content.encode('utf-8'))
+        store.set_setting(key, digest)
+        return 'seeded' if existing is None else 'refreshed'
+
+
+def sync_business_knowledge(store, knowledge_root, *, owner_aliases_set=None):
+    from .reflection import run_deterministic_hygiene
+    root = Path(knowledge_root).resolve()
+    hygiene = run_deterministic_hygiene(store, root, owner_aliases_set=owner_aliases_set)
+    synced_group_notes = 0
+    synced_vault = 0
+    try:
+        tables = {r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'notes' in tables:
+            seen_group = set()
+            for row in store.db.execute(
+                "SELECT chat_id, key, content, updated_at FROM notes "
+                "WHERE chat_id LIKE '%@g.us' AND TRIM(COALESCE(content, '')) != '' ORDER BY updated_at DESC, id DESC"
+            ):
+                chat_id = str(row['chat_id'] or '').strip()
+                key = str(row['key'] or '').strip()
+                content = str(row['content'] or '').strip()
+                chat_key = safe_chat_key(chat_id)
+                stem = _safe_stem(key)
+                if not chat_key or not stem:
+                    continue
+                filename = f'{chat_key}__{stem}.md'[:120]
+                if not filename.endswith('.md'):
+                    filename = filename[:117] + '.md'
+                if filename in seen_group:
+                    continue
+                seen_group.add(filename)
+                updated_ms = int(row['updated_at'] or 0)
+                stamp_line = ''
+                if updated_ms > 0:
+                    stamp = datetime.fromtimestamp(updated_ms / 1000.0, WIB).strftime('%Y-%m-%d %H:%M WIB')
+                    stamp_line = f'---\nupdated_at: "{stamp}"\n---\n'
+                body = f'{stamp_line}# {key} ({chat_id})\n\n{content}\n'
+                res = _sync_extra_mirror(store, root, 'group_notes', filename, body)
+                if res in {'seeded', 'refreshed'}:
+                    synced_group_notes += 1
+        if 'vault_files' in tables:
+            for row in store.db.execute(
+                'SELECT id, filename, category, summary, owner_id, created_at FROM vault_files '
+                'WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 300'
+            ):
+                ident = int(row['id'])
+                raw_name = str(row['filename'] or '').strip() or f'item-{ident}'
+                stem = _safe_stem(Path(raw_name).stem or raw_name)[:60] or 'item'
+                filename = f'{ident}_{stem}.md'
+                created_ms = int(row['created_at'] or 0)
+                stamp_line = ''
+                if created_ms > 0:
+                    stamp = datetime.fromtimestamp(created_ms / 1000.0, WIB).strftime('%Y-%m-%d %H:%M WIB')
+                    stamp_line = f'---\nupdated_at: "{stamp}"\n---\n'
+                summary = str(row['summary'] or '').strip() or 'Belum ada ringkasan.'
+                category = str(row['category'] or 'documents').strip()
+                owner_id = str(row['owner_id'] or '').strip()
+                body = (
+                    f'{stamp_line}# {raw_name}\n\n'
+                    f'- Kategori: {category}\n'
+                    f'- Pemilik: {owner_id}\n\n'
+                    f'{summary}\n'
+                )
+                res = _sync_extra_mirror(store, root, 'vault', filename, body)
+                if res in {'seeded', 'refreshed'}:
+                    synced_vault += 1
+    except (OSError, sqlite3.Error):
+        pass
+    idx_res = ensure_index_fresh(root, force=True)
+    return {
+        'synced_contacts': hygiene.get('seeded_contacts', 0) + hygiene.get('refreshed_contacts', 0),
+        'synced_owner_notes': hygiene.get('seeded_notes', 0) + hygiene.get('refreshed_notes', 0),
+        'synced_group_notes': synced_group_notes,
+        'synced_vault': synced_vault,
+        'index': idx_res,
+        'total': idx_res['total'],
+    }

@@ -100,3 +100,23 @@ test('Native structured errors use fixed public messages and retain crash fallba
   for (const status of ['toString', '__proto__', '409'])
     assert.throws(() => decodeNativeResponse(JSON.stringify({ ok: false, error_status: status }), 1, 'memory_save'), error => error.status === 503);
 });
+
+test('Memory CRUD/sync subroutes forward payloads and Perbarui lives in topbar', async () => {
+  const payloads = [];
+  const adapter = createNativeAdapter({ nativeRoot: '/fixture', store: {},
+    requestNative: async (_root, payload) => { payloads.push(payload); return { ok: true }; } });
+  const invoke = (method, id, body = {}) => adapter({ method, resource: 'memory', id, body, params: new URLSearchParams() });
+  await invoke('POST', 'create', { folder: 'facts', slug: 'baru', title: 'Baru', content: '# Baru' });
+  await invoke('POST', 'restore', { path: 'facts/baru.md' });
+  await invoke('POST', 'delete', { path: 'facts/baru.md', revision: 'b'.repeat(64) });
+  await invoke('POST', 'sync', {});
+  assert.deepEqual(payloads, [
+    { action: 'memory_create', folder: 'facts', slug: 'baru', title: 'Baru', content: '# Baru' },
+    { action: 'memory_restore', path: 'facts/baru.md' },
+    { action: 'memory_delete', path: 'facts/baru.md', revision: 'b'.repeat(64) },
+    { action: 'memory_sync' },
+  ]);
+  await assert.rejects(invoke('POST', 'delete', { path: 'facts/baru.md', revision: 'bad' }), error => error.status === 400);
+  const html = fs.readFileSync(new URL('../dashboard/index.html', import.meta.url), 'utf8');
+  assert.match(html, /class="top-actions">[\s\S]*id="refresh"[\s\S]*id="logout"/);
+});

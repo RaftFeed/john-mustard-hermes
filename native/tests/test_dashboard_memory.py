@@ -71,6 +71,25 @@ class DashboardMemoryTests(unittest.TestCase):
         with patch.dict(sys.modules, {'agent.secret_scope': types.SimpleNamespace(get_secret=lambda *_: '')}):
             self.assertEqual(dashboard_native._resolve_knowledge_root(self.home), self.knowledge)
 
+    def test_memory_create_restore_delete_and_sync_actions(self):
+        created = dashboard_native.main({
+            'action': 'memory_create', 'folder': 'facts', 'slug': 'catatan-baru',
+            'title': 'Catatan Baru', 'content': '# Catatan Baru\nIsi awal',
+        }, self.home)
+        self.assertEqual(created['path'], 'facts/catatan-baru.md')
+        self.assertEqual(dashboard_native.response({
+            'action': 'memory_create', 'folder': 'facts', 'slug': 'catatan-baru', 'content': '# Dup',
+        }, self.home)['error_status'], 409)
+        dashboard_native.main({'action': 'memory_supersede', 'path': created['path']}, self.home)
+        restored = dashboard_native.main({'action': 'memory_restore', 'path': created['path']}, self.home)
+        self.assertEqual(restored['status'], 'active')
+        sync_res = dashboard_native.main({'action': 'memory_sync'}, self.home)
+        self.assertEqual(sync_res['total'], 1)
+        deleted = dashboard_native.main({
+            'action': 'memory_delete', 'path': created['path'], 'revision': restored['revision'],
+        }, self.home)
+        self.assertEqual(deleted, {'deleted': 'facts/catatan-baru.md'})
+
 
 if __name__ == '__main__':
     unittest.main()

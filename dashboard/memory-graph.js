@@ -72,6 +72,10 @@ export function createMemoryGraph(canvas, options = {}) {
         const radius = Math.min(230, Math.max(70, ...group.map(n => Math.hypot(n.x - x, n.y - y) + 18)));
         ctx.beginPath(); ctx.setLineDash([3, 6]); ctx.strokeStyle = '#242424'; ctx.lineWidth = 1 / scale;
         ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = `${11 / scale}px "DM Sans", sans-serif`; ctx.fillStyle = '#8a8a8a';
+        ctx.textAlign = 'center';
+        ctx.fillText(folder, x, y - radius - 8 / scale);
+        ctx.textAlign = 'left';
       }
     }
     for (const edge of edges) {
@@ -94,7 +98,7 @@ export function createMemoryGraph(canvas, options = {}) {
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 / scale;
         for (const gap of [3, 6]) { ctx.beginPath(); ctx.arc(node.x, node.y, radius + gap / scale, 0, Math.PI * 2); ctx.stroke(); }
       }
-      if (scale > 1.4 || active || (node.degree || 0) >= 5) {
+      if ((nodes.length <= 80 && scale > 0.85) || scale > 1.4 || active || matches.has(node.id) || (node.degree || 0) >= 4) {
         ctx.font = `${11 / scale}px "DM Sans", sans-serif`; ctx.fillStyle = active ? '#fff' : '#a6a6a6';
         ctx.fillText(String(node.title || node.id).slice(0, 42), node.x + radius + 5 / scale, node.y + 3 / scale);
       }
@@ -164,6 +168,21 @@ export function createMemoryGraph(canvas, options = {}) {
   }
   on('wheel', event => { event.preventDefault(); zoomBy(event.deltaY < 0 ? 1.12 : 1 / 1.12, event); }, { passive: false });
   function reset() { scale = 1; panX = panY = 0; resize(); wake(false); }
+  function fit() {
+    if (!nodes.length) return reset();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const node of nodes) {
+      if (node.x < minX) minX = node.x;
+      if (node.x > maxX) maxX = node.x;
+      if (node.y < minY) minY = node.y;
+      if (node.y > maxY) maxY = node.y;
+    }
+    const spanX = Math.max(80, maxX - minX + 120), spanY = Math.max(80, maxY - minY + 120);
+    scale = Math.max(0.35, Math.min(2.2, Math.min(width / spanX, height / spanY) * 0.88));
+    panX = -((minX + maxX) / 2) * scale;
+    panY = -((minY + maxY) / 2) * scale;
+    wake(false);
+  }
   on('keydown', event => {
     if (['+', '=', '-', '0', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) event.preventDefault();
     if (event.key === '+' || event.key === '=') zoomBy(1.2);
@@ -193,7 +212,7 @@ export function createMemoryGraph(canvas, options = {}) {
     setSelected(id) { selected = nodes.some(n => n.id === id) ? id : ''; draw(); },
     setSearchMatches(ids) { matches = ids instanceof Set ? ids : new Set(); draw(); },
     setGroupByFolder(value) { grouped = Boolean(value); homes(); wake(); },
-    zoomBy, reset,
+    zoomBy, reset, fit,
     destroy() { destroyed = true; if (frame) cancelAnimationFrame(frame); frame = 0; observer?.disconnect(); for (const args of handlers) canvas.removeEventListener(...args); handlers.length = 0; },
   };
 }

@@ -57,6 +57,7 @@ test('reduced-motion graph stays static, handles malformed edges, and is keyboar
     assert.deepEqual(selected, ['a']);
     graph.setSearchMatches(new Set(['a']));
     graph.setGroupByFolder(true);
+    graph.fit();
     graph.reset();
     assert.equal(f.callbacks.size, 0);
     graph.destroy();

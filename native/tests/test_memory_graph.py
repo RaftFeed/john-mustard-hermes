@@ -156,6 +156,64 @@ class MemoryGraphTests(unittest.TestCase):
         self.assertEqual([item['path'] for item in note['backlinks']], ['preferences/owner_comm.md'])
         self.assertEqual(note['backlinks'][0]['folder'], 'preferences')
 
+    def test_create_restore_delete_and_preferences_in_graph(self):
+        from john.memory_index import (build_memory_graph, create_note_content, delete_note_content,
+                                       mark_superseded, restore_note_active, search_memory)
+        self.write('preferences/owner_comm.md', '# Gaya Bicara\nSingkat')
+        created = create_note_content(self.root, 'facts', 'lab-rpl', '# Lab RPL\nJadwal baru')
+        self.assertEqual(created['path'], 'facts/lab-rpl.md')
+        self.assertEqual(search_memory(self.root, 'Jadwal')[0]['path'], 'facts/lab-rpl.md')
+        with self.assertRaisesRegex(ValueError, 'NOTE_EXISTS'):
+            create_note_content(self.root, 'facts', 'lab-rpl', '# Dup')
+        with self.assertRaises(PermissionError):
+            create_note_content(self.root, 'chats', 'forbidden', '# No')
+        mark_superseded(self.root, 'facts/lab-rpl.md')
+        graph_active = build_memory_graph(self.root)
+        self.assertEqual({n['id'] for n in graph_active['nodes']}, {'preferences/owner_comm.md'})
+        restored = restore_note_active(self.root, 'facts/lab-rpl.md')
+        self.assertEqual(restored['status'], 'active')
+        self.assertEqual(search_memory(self.root, 'Jadwal')[0]['path'], 'facts/lab-rpl.md')
+        with self.assertRaisesRegex(ValueError, 'REVISION_CONFLICT'):
+            delete_note_content(self.root, 'facts/lab-rpl.md', expected_revision='0' * 64)
+        deleted = delete_note_content(self.root, 'facts/lab-rpl.md', expected_revision=restored['revision'])
+        self.assertEqual(deleted, {'deleted': 'facts/lab-rpl.md'})
+        self.assertFalse((self.root / 'facts/lab-rpl.md').exists())
+
+    def test_sync_business_knowledge_mirrors_contacts_owner_group_notes_and_vault(self):
+        import sqlite3
+        from john.memory_index import search_memory, sync_business_knowledge
+        from john.store import Store
+        db_path = Path(self.tmp.name) / 'bot.db'
+        conn = sqlite3.connect(db_path)
+        conn.executescript('''
+            CREATE TABLE todos (id INTEGER PRIMARY KEY, chat_id TEXT, task TEXT, deadline INTEGER, tag TEXT, category TEXT, assignee TEXT, description TEXT, done INTEGER DEFAULT 0, deleted_at INTEGER, created_at INTEGER);
+            CREATE TABLE notes (id INTEGER PRIMARY KEY, chat_id TEXT, key TEXT, content TEXT, updated_at INTEGER);
+            CREATE TABLE reminders (id INTEGER PRIMARY KEY, chat_id TEXT, message TEXT, remind_at INTEGER, recurrence TEXT, task_type TEXT, event_at INTEGER, status TEXT DEFAULT 'pending', deleted_at INTEGER);
+            CREATE TABLE bot_settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER);
+            CREATE TABLE logbook_books (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE logbook_entries (id INTEGER PRIMARY KEY, book_id INTEGER);
+            CREATE TABLE contacts (id INTEGER PRIMARY KEY, name TEXT UNIQUE, phone TEXT, role TEXT, notes TEXT, relationship TEXT, updated_at INTEGER);
+            CREATE TABLE vault_files (id INTEGER PRIMARY KEY, filename TEXT, category TEXT, mimetype TEXT, filesize INTEGER, filepath TEXT, summary TEXT, owner_id TEXT, created_at INTEGER, deleted_at INTEGER);
+        ''')
+        conn.execute("INSERT INTO contacts(name, phone, role, relationship, notes, updated_at) VALUES ('Mami', '628111', 'Ibu', 'Keluarga', 'Hangat', 1000)")
+        conn.execute("INSERT INTO notes(chat_id, key, content, updated_at) VALUES ('62852@s.whatsapp.net', 'paralel_kuliah', 'KOM1314 K3', 2000)")
+        conn.execute("INSERT INTO notes(chat_id, key, content, updated_at) VALUES ('120363@g.us', 'aturan_balas_tes', 'Jawab masuk', 3000)")
+        conn.execute("INSERT INTO vault_files(id, filename, category, mimetype, filesize, filepath, summary, owner_id, created_at) VALUES (7, 'icodmi.pdf', 'documents', 'application/pdf', 1024, 'vault/7.pdf', 'Rundown ICoDMI Bogor', '62852@s.whatsapp.net', 4000)")
+        conn.commit()
+        conn.close()
+        store = Store(db_path)
+        try:
+            res = sync_business_knowledge(store, self.root, owner_aliases_set={'62852@s.whatsapp.net'})
+        finally:
+            store.close()
+        self.assertEqual(res['synced_contacts'], 1)
+        self.assertEqual(res['synced_owner_notes'], 1)
+        self.assertEqual(res['synced_group_notes'], 1)
+        self.assertEqual(res['synced_vault'], 1)
+        self.assertEqual(search_memory(self.root, 'KOM1314')[0]['folder'], 'facts')
+        self.assertEqual(search_memory(self.root, 'Jawab')[0]['folder'], 'group_notes')
+        self.assertEqual(search_memory(self.root, 'ICoDMI')[0]['folder'], 'vault')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -134,9 +134,15 @@ results below are not a current live-state check.
   is `source_revision`; business workspace Git HEAD is a different fact.
 - Dashboard: `native/scripts/john_dashboard.mjs`, `dashboard/`,
   `src/dashboard/`, `src/db.js`; loopback 4600 behind authentication. Prompt
-  view is read-only. Knowledge > Graf Memori offers bounded Canvas graph,
-  FTS search, backlinks, safe reader/editor, supersede and reindex. Preferences
-  remain outside FTS but explicit links can open them. No retired hybrid modules.
+  view is read-only. Topbar hosts `Perbarui` and last-updated timestamp, hiding
+  empty filterbars on views without filters. Knowledge > Graf Memori offers
+  bounded Canvas graph (`fit()`, legible labels, folder clusters), FTS search,
+  backlinks, safe reader/editor, full owner CRUD (`create`, `save`, `supersede`,
+  `restore`, `delete`), business sync (`people/`, `facts/`, `group_notes/`,
+  `vault/`), `preferences/` visibility in graph, `Split`/`Fokus Graf`/`Fokus Baca`
+  modes, and automatic `memory_sync` after dashboard mutations to notes,
+  contacts, or vault. Preferences stay outside FTS while visible in graph and
+  backlinks. No retired hybrid modules.
 - Sheets uses actual message-send WIB time and original chatlog. Finance
   retains category/nominal; private photo evidence uses per-user folders.
   No invented times/evidence links or public sharing.
@@ -167,6 +173,19 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+
+- **2026-12-09, Memory Explorer Full Control & Business Sync:** added
+  `sync_business_knowledge` (mirroring contacts -> `people/`, owner notes ->
+  `facts/`, group notes -> `group_notes/`, active vault metadata -> `vault/`),
+  included `preferences/` in graph nodes, added owner CRUD (`create_note_content`,
+  `restore_note_active`, `delete_note_content`) + `/dashboard/api/memory/<create|restore|delete|sync>`,
+  wired auto-sync after dashboard `notes`/`contacts`/`vault` mutations, moved
+  `#refresh` (`Perbarui`) to topbar `.top-actions`, and upgraded `Graf Memori`
+  with `Split`/`Fokus Graf`/`Fokus Baca` modes, collapsible `Daftar`, `fit()`,
+  and immediate labels. Local verification: `npm test` 37 pass/1 skip; 10-module
+  Python memory/dashboard/frozen/manifest/reflection/evolution suite 111 ran
+  (110 pass, 1 OS-symlink skip). Full pinned-Hermes gate & live browser
+  verification pending push/deploy.
 
 - **2026-12-09, Batch 4 implementation:** owner memory graph/API/editor and
   dashboard activation/rollback implemented. npm: 36 passed/1 skipped.
@@ -214,6 +233,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   after the next heartbeat tick remain unverified.
   Plan: `docs/plans/2026-12-09-living-agent-batch1.md`.
   Pre-existing untracked playground spec is untouched.
-- **2026-12-08, urgent alerts (`8efa090`):** recorded npm31 pass/1 skipped,
-  Personal WA24, frozen12, broader standalone224/18 skipped. Full Hermes deploy
-  gate and real phone acceptance were not recorded in that checkpoint.

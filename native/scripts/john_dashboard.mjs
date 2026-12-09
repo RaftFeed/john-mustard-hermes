@@ -49,7 +49,11 @@ export function createNativeAdapter({ nativeRoot, store, requestNative = runNati
   return async function nativeAdapter({ method, resource, id, body = {}, params = new URLSearchParams() }) {
     if (!nativeRoot) return null;
     if (resource === 'memory') {
-      const methods = { graph: ['GET'], search: ['GET'], note: ['GET','PUT'], supersede: ['POST'], reindex: ['POST'] };
+      const methods = {
+        graph: ['GET'], search: ['GET'], note: ['GET','PUT'],
+        create: ['POST'], restore: ['POST'], delete: ['POST'],
+        supersede: ['POST'], reindex: ['POST'], sync: ['POST'],
+      };
       if (!Object.hasOwn(methods,id)) throw new DashboardError('Endpoint memori tidak ditemukan.',404);
       if (!methods[id].includes(method)) throw new DashboardError('Metode memori tidak didukung.',405);
       const value = (input, label) => {
@@ -73,8 +77,25 @@ export function createNativeAdapter({ nativeRoot, store, requestNative = runNati
         if (typeof body.content!=='string'||Buffer.byteLength(body.content,'utf8')>50000||typeof body.revision!=='string'||!/^[a-f0-9]{64}$/i.test(body.revision))
           throw new DashboardError('Isi atau revisi catatan tidak valid.',400);
         payload={action:'memory_save',path:value(body.path,'Path catatan'),content:body.content,revision:body.revision};
+      } else if (id==='create') {
+        const content=body.content ?? '';
+        if (typeof content!=='string'||Buffer.byteLength(content,'utf8')>50000)
+          throw new DashboardError('Isi catatan tidak valid.',400);
+        payload={
+          action:'memory_create',
+          folder:value(body.folder,'Folder catatan'),
+          slug:value(body.slug,'Nama berkas catatan'),
+          title:typeof body.title==='string'?body.title.slice(0,200):'',
+          content,
+        };
+      } else if (id==='restore') payload={action:'memory_restore',path:value(body.path,'Path catatan')};
+      else if (id==='delete') {
+        if (typeof body.revision!=='string'||!/^[a-f0-9]{64}$/i.test(body.revision))
+          throw new DashboardError('Revisi catatan tidak valid.',400);
+        payload={action:'memory_delete',path:value(body.path,'Path catatan'),revision:body.revision};
       } else if (id==='supersede') payload={action:'memory_supersede',path:value(body.path,'Path catatan'),
         superseded_by:body.superseded_by?value(body.superseded_by,'Catatan pengganti'):''};
+      else if (id==='sync') payload={action:'memory_sync'};
       else payload={action:'memory_reindex'};
       return {handled:true,result:await requestNative(nativeRoot,payload)};
     }
@@ -129,6 +150,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     async afterMutation({ resource, id, result }) {
       if (nativeRoot && ['todos', 'agenda'].includes(resource)) {
         await runNative(nativeRoot, { action: 'reconcile', resource, id: Number(result.id || id) });
+      }
+      if (nativeRoot && ['notes', 'contacts', 'vault'].includes(resource)) {
+        await runNative(nativeRoot, { action: 'memory_sync' }).catch(() => {});
       }
     }
   });
