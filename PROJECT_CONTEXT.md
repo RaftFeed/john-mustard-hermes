@@ -140,7 +140,10 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   independent reviewer reran all 32 new regressions and approved the fixes.
   Final npm: 31 passed/1 skipped; diff whitespace and scoped security review
   passed. No frozen files or existing assertions changed. Full pinned-Hermes
-  integration and phone receipt not checked locally; deployment needs CI evidence.
+  integration was not available locally. GitHub run `48294250005` passed CI and
+  the official VPS gate/deployer; receiver readback confirmed active `0bc0de8`
+  and health `connected`. Actual phone receipt and companion-cron activation
+  after the next heartbeat tick remain unverified.
   Plan: `docs/plans/2026-12-09-living-agent-batch1.md`. Batch 2 and email intake
   remain outside this task. Pre-existing untracked playground spec is untouched.
 - **2026-12-08, urgent alerts (`8efa090`):** recorded npm31 pass/1 skipped,

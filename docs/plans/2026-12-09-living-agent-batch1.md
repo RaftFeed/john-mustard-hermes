@@ -63,4 +63,4 @@ Files: `knowledge.py`, new retrieval regressions; preserve existing persona auth
 - [x] Review changes and callers against the review focus and repository contracts.
 - [x] Run `npm test` and relevant isolated native Python modules: 31 Node passes/1 skip; 158 Python passes. Full pinned-Hermes integration remains the VPS deployment gate.
 - [x] Compact and reconcile `PROJECT_CONTEXT.md`, retaining current constraints and at most five checkpoints.
-- [ ] Commit task-owned paths only; push configured GitHub branch and verify remote SHA. Preserve the pre-existing playground specification. Git history records the delivery result.
+- [x] Commit task-owned paths only; push configured GitHub branch and verify remote SHA. Implementation `0bc0de8` is pushed; GitHub run `48294250005` confirmed the same active VPS release and connected health. Pre-existing playground specification preserved.
