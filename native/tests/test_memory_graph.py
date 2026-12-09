@@ -214,6 +214,23 @@ class MemoryGraphTests(unittest.TestCase):
         self.assertEqual(search_memory(self.root, 'Jawab')[0]['folder'], 'group_notes')
         self.assertEqual(search_memory(self.root, 'ICoDMI')[0]['folder'], 'vault')
 
+    def test_inferred_edges_connect_mentions_same_chat_and_shared_topics(self):
+        from john.memory_index import build_memory_graph
+        self.write('people/karimah.md', '# Karimah\nAgribisnis IPB')
+        self.write('facts/jadwal_uas.md', '# Jadwal UAS\nKarimah ujian AGRI33H')
+        self.write('chats/group_a/2026-12-08.md', '# Ringkasan\nBahasan awal')
+        self.write('chats/group_a/2026-12-09.md', '# Ringkasan\nLanjutan rapat')
+        self.write('world/alpha.md', '# Alpha\nSpektrometer inframerah kalibrasi laboratorium')
+        self.write('world/beta.md', '# Beta\nKalibrasi spektrometer laboratorium berjalan')
+        strict = build_memory_graph(self.root)
+        self.assertEqual(strict['edges'], [])
+        inferred = build_memory_graph(self.root, include_inferred=True)
+        kinds = {(e['source'], e['target'], e['kind']) for e in inferred['edges']}
+        self.assertIn(('facts/jadwal_uas.md', 'people/karimah.md', 'mention'), kinds)
+        self.assertIn(('chats/group_a/2026-12-08.md', 'chats/group_a/2026-12-09.md', 'same_chat'), kinds)
+        topic_pairs = {(e['source'], e['target']) for e in inferred['edges'] if e['kind'] == 'topic'}
+        self.assertTrue(('world/alpha.md', 'world/beta.md') in topic_pairs or ('world/beta.md', 'world/alpha.md') in topic_pairs)
+
 
 if __name__ == '__main__':
     unittest.main()

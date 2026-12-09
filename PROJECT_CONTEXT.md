@@ -174,17 +174,14 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- **2026-12-09, Memory Explorer Full Control & Business Sync:** added
-  `sync_business_knowledge` (mirroring contacts -> `people/`, owner notes ->
-  `facts/`, group notes -> `group_notes/`, active vault metadata -> `vault/`),
-  included `preferences/` in graph nodes, added owner CRUD (`create_note_content`,
-  `restore_note_active`, `delete_note_content`) + `/dashboard/api/memory/<create|restore|delete|sync>`,
-  wired auto-sync after dashboard `notes`/`contacts`/`vault` mutations, moved
-  `#refresh` (`Perbarui`) to topbar `.top-actions`, and upgraded `Graf Memori`
-  with `Split`/`Fokus Graf`/`Fokus Baca` modes, collapsible `Daftar`, `fit()`,
-  and immediate labels. Local verification: `npm test` 37 pass/1 skip; 10-module
-  Python memory/dashboard/frozen/manifest/reflection/evolution suite 111 ran
-  (110 pass, 1 OS-symlink skip). Full pinned-Hermes gate & live browser
+- **2026-12-09, Memory Explorer Direct View & Inferred Graph Edges:**
+  added `sync_business_knowledge` (`people/`, `facts/`, `group_notes/`, `vault/`),
+  `preferences/` visibility in graph, owner CRUD + `/dashboard/api/memory/<create|restore|delete|sync>`,
+  auto-sync after `notes`/`contacts`/`vault` mutations, topbar `#refresh`,
+  direct `Knowledge -> Graf Memori` view (legacy sub-tabs removed from UI), and
+  inferred `mention`/`same_chat`/`topic` graph edges (`include_inferred=True`).
+  Local verification: `npm test` 37 pass/1 skip; 7-module Python suite 76 ran
+  (75 pass, 1 OS-symlink skip). Full pinned-Hermes gate & live browser
   verification pending push/deploy.
 
 - **2026-12-09, Batch 4 implementation:** owner memory graph/API/editor and

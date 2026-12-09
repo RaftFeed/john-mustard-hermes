@@ -31,7 +31,7 @@ const pages = {
   runtime:['Pengaturan','Periksa runtime dan pilih engine percakapan.']
 };
 let portraitModule, memoryModule, memoryExplorer;
-const memoryView = () => state.page === 'knowledge' && state.tab === 'memory-graph';
+const memoryView = () => state.page === 'knowledge';
 function unmountMemory(){memoryExplorer?.destroy();memoryExplorer=null;}
 const state = {page:'overview',tab:'',scope:'',query:'',data:null,scopes:[],edit:null,csrf:'',load:0,busy:false,dirty:false};
 const fmt = (timestamp, timeOnly=false) => timestamp ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',...(timeOnly?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}).format(new Date(timestamp)) : 'Tanpa tanggal';
@@ -96,7 +96,7 @@ function render(){
   $('.search-wrap').hidden=['overview','prompt','runtime'].includes(state.page)||memoryView();
   $('.scope-filter').hidden=!['todos','agenda','knowledge','activity'].includes(state.page)||(state.page==='activity'&&state.tab!==''&&state.tab!=='runs')||memoryView();
   $('.filterbar').hidden=$('.search-wrap').hidden&&$('.scope-filter').hidden;
-  $('#page-actions').innerHTML=['todos','agenda','knowledge','skills','contacts','mcp'].includes(state.page) && !['proposals','vault-archive','memory-graph'].includes(state.tab)?button('+ '+({todos:'Tugas',agenda:'Agenda',knowledge:state.tab==='vault'?'Dokumen':'Catatan',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
+  $('#page-actions').innerHTML=['todos','agenda','skills','contacts','mcp'].includes(state.page) && state.tab!=='proposals'?button('+ '+({todos:'Tugas',agenda:'Agenda',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
   if(memoryView())return renderMemory();
   if(state.page==='overview')return renderOverview();
   if(state.page==='prompt')return renderPrompt();
@@ -110,12 +110,11 @@ function render(){
 }
 async function renderMemory(){
   const sequence=state.load;
-  $('#content').innerHTML=tabs([['notes','Catatan'],['vault','Dokumen vault'],['vault-archive','Arsip dokumen'],['memory-graph','Graf Memori']])+'<div id="memory-explorer"></div>';
+  $('#content').innerHTML='<div id="memory-explorer"></div>';
   memoryModule ||= import('./memory-explorer.js');
   const {createMemoryExplorer}=await memoryModule;
   if(sequence!==state.load||!memoryView())return;
   memoryExplorer=createMemoryExplorer($('#memory-explorer'),{api,confirm:confirmAction,toast,onDirty:value=>{state.dirty=value;}});
-  $('#content .tabs .active')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 function renderNative(){
   const data=state.data, tab=state.tab||'sessions';
@@ -150,7 +149,7 @@ function renderCollection(){const kind=endpoint(),rows=filtered(state.data || []
   if(kind==='vault'){headers=['Dokumen','Pemilik','Kategori','Ukuran','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.filename)}</span><span class="row-sub">${e((r.summary || 'Belum ada ringkasan').slice(0,130))}</span></td><td>${scopeLabel(r.owner_id)}</td><td>${e(r.category)}</td><td class="time">${Math.ceil(r.filesize/1024)} KB</td><td><div class="row-actions"><a class="download-link" href="/dashboard/api/download/${r.id}">Unduh</a>${button('Edit','edit','quiet',actionId(r))}${button('Arsipkan','delete','quiet',actionId(r))}</div></td></tr>`);}
   if(kind==='skills'){headers=['Skill','Deskripsi','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${r.archived?'Diarsipkan':'SOP aktif'}</span></td><td class="row-sub">${e(r.description)}</td><td>${r.archived?button('Versi & pemulihan','skill-history','secondary',`data-id="${e(r.name)}"`):rowButtons({...r,id:r.name},button('Versi','skill-history','quiet',`data-id="${e(r.name)}"`))}</td></tr>`);}
   if(kind==='contacts'){headers=['Nama','Nomor','Hubungan','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${e(r.role)}</span></td><td class="time">${e(r.phone || 'Belum diisi')}</td><td>${e(r.relationship)}</td><td>${rowButtons(r)}</td></tr>`);}
-  const intro=state.page==='knowledge'?tabs([['notes','Catatan'],['vault','Dokumen vault'],['vault-archive','Arsip dokumen'],['memory-graph','Graf Memori']]):state.page==='skills'?tabs([['skills','Skills aktif'],['proposals','Proposal']]):'';
+  const intro=state.page==='skills'?tabs([['skills','Skills aktif'],['proposals','Proposal']]):'';
   $('#content').innerHTML=intro+`<div class="section-title"><span class="count-label">${rows.length} item${state.scope?' · pemilik terpilih':''}</span></div><div class="work-grid ${state.edit?'has-editor':''}"><div>${content.length?table(headers,content):empty(state.query?'Tidak ada hasil yang cocok':'Belum ada item','Gunakan tombol tambah untuk mengisi bagian ini. Setiap data akan diberi pemilik yang jelas.')}</div>${state.edit?editor(kind,state.edit):''}</div>`;
 }
 function field(name,label,value='',type='text',options={}){const {required=false,max=2000,hint='',items=[]}=options;let input;

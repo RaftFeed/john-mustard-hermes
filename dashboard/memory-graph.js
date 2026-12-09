@@ -80,9 +80,11 @@ export function createMemoryGraph(canvas, options = {}) {
     }
     for (const edge of edges) {
       const a = nodes[edge.a], b = nodes[edge.b], highlighted = focus && (edge.source === focus || edge.target === focus);
-      ctx.globalAlpha = focus && !highlighted ? 0.22 : 1;
-      ctx.strokeStyle = highlighted ? '#fff' : '#303030'; ctx.lineWidth = (highlighted ? 1.3 : 0.8) / scale;
-      ctx.setLineDash(edge.kind === 'supersedes' ? [5, 4] : []);
+      const explicit = edge.kind === 'wikilink' || edge.kind === 'supersedes';
+      ctx.globalAlpha = focus && !highlighted ? 0.18 : 1;
+      ctx.strokeStyle = highlighted ? (explicit ? '#fff' : '#d4d4d4') : (explicit ? '#6e6e6e' : '#323232');
+      ctx.lineWidth = (highlighted ? (explicit ? 1.5 : 1.2) : (explicit ? 1.0 : 0.75)) / scale;
+      ctx.setLineDash(edge.kind === 'supersedes' ? [5, 4] : edge.kind === 'topic' ? [2, 3] : []);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     ctx.setLineDash([]);

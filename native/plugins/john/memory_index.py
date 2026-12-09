@@ -13,7 +13,7 @@ import tempfile
 from posixpath import normpath
 
 from . import frozen
-from .knowledge import _safe_stem, default_knowledge_root, safe_chat_key
+from .knowledge import STOP_WORDS, _safe_stem, default_knowledge_root, safe_chat_key
 from .locks import exclusive_lock
 
 INDEX_FILENAME = '.memory_index.sqlite'
@@ -624,7 +624,90 @@ def _read_markdown(path):
         raise ValueError('Catatan harus berupa UTF-8 yang valid.') from exc
 
 
-def build_memory_graph(knowledge_root, *, include_superseded=False, max_nodes=400):
+_TOPIC_NOISE = STOP_WORDS | frozenset({
+    'wib', 'kategori', 'pemilik', 'documents', 'media', 'receipts', 'id_cards',
+    'belum', 'ringkasan', 'catatan', 'grup', 'chat', 'http', 'https', 'www', 'com',
+})
+
+
+def _add_inferred_edges(visible_rows, bodies, by_id, add_edge):
+    # 1. Mention edges: body mentions a unique entity/fact/group-note name (>=4 chars).
+    term_targets = {}
+    for row in visible_rows:
+        if row['folder'] not in {'people', 'facts', 'group_notes'}:
+            continue
+        stem = PurePosixPath(row['path']).stem
+        candidates = {
+            re.sub(r'[_-]+', ' ', stem).strip().casefold(),
+            re.sub(r'\s+', ' ', row['title'].split('(', 1)[0]).strip().casefold(),
+        }
+        if row['folder'] == 'group_notes' and '__' in stem:
+            candidates.add(re.sub(r'[_-]+', ' ', stem.split('__', 1)[1]).strip().casefold())
+        for term in candidates:
+            if len(term) >= 4 and not term.isdigit() and term not in _TOPIC_NOISE:
+                term_targets.setdefault(term, set()).add(row['path'])
+    unique_terms = {t: next(iter(paths)) for t, paths in term_targets.items() if len(paths) == 1}
+    if unique_terms:
+        pattern = re.compile(
+            r'\b(?:' + '|'.join(re.escape(t) for t in sorted(unique_terms, key=len, reverse=True)) + r')\b'
+        )
+        for src_path, body in bodies.items():
+            matched = []
+            for m in pattern.finditer(_visible_markdown(body).casefold()):
+                tgt = unique_terms.get(m[0])
+                if tgt and tgt != src_path and tgt not in matched:
+                    matched.append(tgt)
+                    if len(matched) >= 5:
+                        break
+            for tgt in matched:
+                add_edge(src_path, tgt, 'mention')
+
+    # 2. Same-chat continuity edges across chats, personal_chats, and group_notes.
+    by_chat = {}
+    for row in visible_rows:
+        chat_id = row['chat_key']
+        if not chat_id and row['folder'] == 'group_notes' and '__' in PurePosixPath(row['path']).stem:
+            chat_id = PurePosixPath(row['path']).stem.split('__', 1)[0]
+        if chat_id:
+            by_chat.setdefault(chat_id, []).append(row)
+    for items in by_chat.values():
+        items.sort(key=lambda r: (r['folder'], r['path']))
+        for idx in range(len(items) - 1):
+            add_edge(items[idx]['path'], items[idx + 1]['path'], 'same_chat')
+
+    # 3. Rare shared-topic edges for remaining low-degree/isolated notes.
+    node_terms = {}
+    postings = {}
+    for row in visible_rows:
+        path = row['path']
+        text = f"{row['title']} {bodies.get(path, '')[:2000]}".casefold()
+        seen_terms = []
+        for tok in re.findall(r'[a-z][a-z0-9_]{3,}', text):
+            if tok in _TOPIC_NOISE or tok in seen_terms:
+                continue
+            seen_terms.append(tok)
+            if len(seen_terms) >= 25:
+                break
+        node_terms[path] = set(seen_terms)
+        for tok in seen_terms:
+            postings.setdefault(tok, []).append(path)
+    max_df = max(8, len(visible_rows) // 4)
+    rare_postings = {t: ps for t, ps in postings.items() if 2 <= len(ps) <= max_df}
+    for row in visible_rows:
+        path = row['path']
+        if by_id[path]['degree'] >= 2:
+            continue
+        overlaps = {}
+        for tok in node_terms.get(path, ()):
+            for peer in rare_postings.get(tok, ()):
+                if peer != path:
+                    overlaps[peer] = overlaps.get(peer, 0) + 1
+        ranked = sorted(((-cnt, peer) for peer, cnt in overlaps.items() if cnt >= 2))
+        for _, peer in ranked[:2]:
+            add_edge(path, peer, 'topic')
+
+
+def build_memory_graph(knowledge_root, *, include_superseded=False, max_nodes=400, include_inferred=False):
     if type(max_nodes) is not int:
         raise ValueError('Batas simpul harus bilangan bulat.')
     max_nodes = max(1, min(400, max_nodes))
@@ -665,11 +748,14 @@ def build_memory_graph(knowledge_root, *, include_superseded=False, max_nodes=40
         by_id[source]['degree'] += 1
         by_id[target]['degree'] += 1
 
-    for row in eligible[:len(nodes)]:
+    visible_rows = eligible[:len(nodes)]
+    bodies = {}
+    for row in visible_rows:
         try:
             _, path, _ = _safe_rel_path(root, row['path'])
             _, text = _read_markdown(path)
             _, body = parse_frontmatter(text)
+            bodies[row['path']] = body
             for link in _wikilinks(body):
                 add_edge(row['path'], resolve(row['path'], link['target']), 'wikilink')
         except (OSError, ValueError, PermissionError):
@@ -677,6 +763,8 @@ def build_memory_graph(knowledge_root, *, include_superseded=False, max_nodes=40
         if row['superseded_by']:
             # Replacement points to the old note: new supersedes old.
             add_edge(resolve(row['path'], row['superseded_by']), row['path'], 'supersedes')
+    if include_inferred:
+        _add_inferred_edges(visible_rows, bodies, by_id, add_edge)
     lint = lint_memory(root)
     return {'nodes': nodes, 'edges': edges, 'folders': folders,
             'lint': {key: lint[key] for key in ('broken_links_count', 'duplicate_stems_count',

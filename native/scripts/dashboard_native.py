@@ -58,7 +58,7 @@ def _memory_operation(payload, home):
     if type(include) is not bool:
         raise ValueError('Filter status tidak valid.')
     if action == 'memory_graph':
-        return build_memory_graph(root, include_superseded=include)
+        return build_memory_graph(root, include_superseded=include, include_inferred=True)
     if action == 'memory_search':
         query = payload.get('query')
         if not isinstance(query, str) or not query.strip() or len(query) > 4096:

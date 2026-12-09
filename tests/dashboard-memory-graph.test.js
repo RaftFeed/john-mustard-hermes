@@ -119,4 +119,7 @@ test('Memory CRUD/sync subroutes forward payloads and Perbarui lives in topbar',
   await assert.rejects(invoke('POST', 'delete', { path: 'facts/baru.md', revision: 'bad' }), error => error.status === 400);
   const html = fs.readFileSync(new URL('../dashboard/index.html', import.meta.url), 'utf8');
   assert.match(html, /class="top-actions">[\s\S]*id="refresh"[\s\S]*id="logout"/);
+  const appJs = fs.readFileSync(new URL('../dashboard/app.js', import.meta.url), 'utf8');
+  assert.match(appJs, /const memoryView = \(\) => state\.page === 'knowledge';/);
+  assert.doesNotMatch(appJs, /'memory-graph','Graf Memori'/);
 });
