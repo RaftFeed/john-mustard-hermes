@@ -13,14 +13,14 @@ results below are not a current live-state check.
 - Frozen files require explicit owner authorization: `PERSONALITY.md`,
   `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, `quick_lists.py`.
   `frozen.py` and workflow verification enforce this boundary.
-- Todo alerts: `_[H-1 DEADLINE]_` / `_[??DEADLINE??]_`, `*<title>*`,
-  `?? *TERLEWAT*` when due, `Senin, DD-MM-YYYY ? HH.MM WIB`, tree branches.
+- Todo alerts: `_[H-1 DEADLINE]_` / `_[⚠️DEADLINE⚠️]_`, `*<title>*`,
+  `🔴 *TERLEWAT*` when due, `Senin, DD-MM-YYYY • HH.MM WIB`, tree branches.
   Never restore legacy deadline headers, `#tugas` or `#done` footers.
-- Agenda: `? H-1 Jam kegiatan!` for H-1/exact one-hour early;
-  `? _Waktunya jadwal kegiatan!_` for day-of/custom early.
+- Agenda: `⏰ H-1 Jam kegiatan!` for H-1/exact one-hour early;
+  `⏰ _Waktunya jadwal kegiatan!_` for day-of/custom early.
 - Quick lists: `_1._`, `Hari ini`/`Besok`/`H-N` (never `Lusa`),
-  ??/??/??/?, `[TERLEWAT]`; no tags or assignees.
-  External group source is the final branch `??? _#<group>_`.
+  🔴/🟡/🟢/⚪, `[TERLEWAT]`; no tags or assignees.
+  External group source is the final branch `└── _#<group>_`.
   Formatting requests must preserve stored content and URLs.
 - Chat default and native video use `ag/gemini-4-hydrogen-medium`.
   Auxiliary vision/approval use `cx/gpt-6-luna`; Gemini video failure falls
@@ -47,6 +47,9 @@ results below are not a current live-state check.
   Shared Markdown/state writes use locks and atomic replacement.
 - Owner people/facts/world/episodes/evolution/WA summaries never enter group
   or non-owner context. Group notes and daily summaries stay chat-scoped.
+- Enabled owner stateful learning runs nightly from indexed user evidence;
+  pre-dispatch only captures contextual URLs. Non-owner preferences stay scoped.
+  Automatic suggestions stage for owner review; never alter/promote frozen core.
 - Personal WA #1 is read-only. Non-whitelist message bodies are discarded in
   RAM; only directory metadata may persist before whitelisting. Credentials
   and private runtime data stay out of Git.
@@ -83,7 +86,14 @@ results below are not a current live-state check.
   latest two. Cross-chat archives require owner episode privileges.
 - Nightly reflection defaults to 23:50 WIB, silent. Daily summaries retain
   14 days, weekly reviews eight weeks, raw WA messages/media seven days,
-  and `chat_daily_log` two days.
+  and `chat_daily_log` two days. Naive state timestamps mean UTC, budgets retain
+  newest turns. Generated SQLite mirrors refresh only when saved hashes still
+  match; manual or unknown existing files stay intact.
+- Open commitments are never evicted by closed history. Stale (>7-day) work
+  remains actionable; automatic capture requires an explicit work deliverable.
+  Weekly review stages skill/core suggestions, scoped done inventory (no invented
+  completion dates) and WA calibration. Rejection/undo evidence decays weekly;
+  lifetime counters remain intact. Early-Monday reflection belongs to Sunday.
 - Ordinary heartbeat source default: `0 8,11,14,17,20 * * *`, quiet 21:00-08:00
   WIB. Prior live config selected `*/30 8-20 * * *`; current schedule needs
   readback. Sent signals have fingerprint cooldown; suppressed signals have
@@ -96,6 +106,9 @@ results below are not a current live-state check.
 - WA alerts cover 14 hours. Deterministic delivery sends one complete alert
   per tick, marks only that ID sent and claims by alert ID. New IDs can send
   within the same 30-minute slot; uncertain IDs never replay while eligible.
+- Monday ordinary heartbeat delivers the previous Sunday's ISO-week review
+  deterministically using a separate weekly claim. An uncertain weekly send
+  never replays or blocks unrelated fresh notices. Urgent ticks exclude reviews.
 - Daily briefing defaults to 07:00 WIB, two bubbles (todos then events).
   Authorized whitelisted DMs have scoped schedules; empty scopes stay silent.
   Both profiles use `cron.wrap_response=false`.
@@ -135,6 +148,15 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-09, Batch 2 implementation:** reflection/mirror fixes, nightly owner
+  learning, weekly suggestions/delivery and commitment/feedback lifecycle are
+  implemented. Final isolated native suite: 197 passed; independent reviewer
+  reran all 39 new regressions and approved. npm: 31 passed/1 skipped; whitespace
+  and scoped security checks passed. Existing assertions and frozen files are
+  unchanged. Full pinned-Hermes integration requires the deployment gate;
+  live nightly/Monday receipt remains unverified. Unknown stale legacy mirrors
+  cannot be safely attributed, so remain protected. Email intake is outside this batch.
+  Plan: `docs/plans/2026-12-09-living-agent-batch2.md`.
 - **2026-12-09, Batch 1 implementation:** heartbeat/urgent cron/retrieval changes
   described above are implemented. Final isolated native suite: 158 passed;
   independent reviewer reran all 32 new regressions and approved the fixes.
@@ -144,8 +166,8 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   the official VPS gate/deployer; receiver readback confirmed active `0bc0de8`
   and health `connected`. Actual phone receipt and companion-cron activation
   after the next heartbeat tick remain unverified.
-  Plan: `docs/plans/2026-12-09-living-agent-batch1.md`. Batch 2 and email intake
-  remain outside this task. Pre-existing untracked playground spec is untouched.
+  Plan: `docs/plans/2026-12-09-living-agent-batch1.md`.
+  Pre-existing untracked playground spec is untouched.
 - **2026-12-08, urgent alerts (`8efa090`):** recorded npm31 pass/1 skipped,
   Personal WA24, frozen12, broader standalone224/18 skipped. Full Hermes deploy
   gate and real phone acceptance were not recorded in that checkpoint.
@@ -155,6 +177,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - **2026-12-07, compact videos (`28176d2`, `08eef9a`):** 3,800,000-byte inline
   ceiling avoids gateway base64 drops; longest-side scaling/adaptive bitrate;
   missing-video replies trigger fallback. Earlier 6 MiB ceiling is superseded.
-- **2026-12-07, larger videos (`1dcceee`):** accept64 MiB, compact before provider
-  submission, normalize Path, storyboard/audio fallback. Historical evidence
-  does not establish current deployment state.

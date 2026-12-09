@@ -89,7 +89,7 @@ SCHEMAS = [
            {'time': {'type': 'string', 'description': 'Delivery time HH:MM WIB, e.g. 07:00.'}}),
     schema('john_heartbeat', 'Owner-DM-only proactive heartbeat monitor (silent by default when quiet). '
            'Watches overdue/urgent todos (<=24h), upcoming events (3-6h prep), dirty/failed Sheets logbook syncs, '
-           'stalled john_workflow jobs, WA #1 health/pending/audit signals, commitments, and Layer 3 memory hygiene. '
+           'stalled john_workflow jobs, WA #1 health/pending/audit signals, commitments, Monday weekly reviews, and Layer 3 memory hygiene. '
            'configure: enable/update 5-field WIB cron schedule (e.g. "*/30 8-20 * * *", quiet 21:00-08:00 WIB). '
            'status: show saved schedule, cron enabled state, cooldown count, and last run result. '
            'pause: pause heartbeat without clearing settings. '
@@ -101,7 +101,8 @@ SCHEMAS = [
             'sync_personal_wa': {'type': 'boolean', 'description': 'For check_now: run WA #1 triage first so latest whitelisted messages are reflected in signals.'}}),
     schema('john_reflection', 'Owner-DM-only silent nightly memory consolidation (Layer 3). '
            'Distills today owner-DM chats into knowledge/episodes/YYYY-MM-DD.md (14-day retention), '
-           'deduplicates/compacts oversized learned/preferences bullets, and seeds missing SQLite contacts/notes without overwriting manual edits. '
+           'extracts evidenced owner corrections/preferences/work commitments when learning is enabled, '
+           'deduplicates/compacts oversized learned/preferences bullets, and refreshes managed SQLite mirrors without overwriting manual edits. '
            'configure: set daily WIB HH:MM time (default 23:50); silent background job with no night WA message. '
            'status: show schedule, recent episode dates, and last consolidation outcome. '
            'pause: pause nightly reflection. '
@@ -111,11 +112,11 @@ SCHEMAS = [
     schema('john_evolve', 'Owner-DM-only JARVIS evolution tools: frozen-core change proposals (for owner to review and edit core directly), '
            'autonomous skill drafts, open commitment tracker, and weekly review synthesis. '
            'status: summarize pending proposals, skill drafts, and open commitments. '
-           'propose_core_change: write a proposal for a frozen file (PERSONALITY.md, SECRETARY_RULES.md, SOUL.md, quick_lists.py) without modifying it. '
+           'propose_core_change: write a proposal for a frozen file (PERSONALITY.md, SECRETARY_RULES.md, SOUL.md, agenda.py, jobs.py, quick_lists.py) without modifying it. '
            'list_proposals / mark_proposal: review or mark applied_by_owner/dismissed. '
            'list_drafts / promote_draft / dismiss_draft: promote reviewed drafts into owner skills. '
            'commitments / close_commitment: view or close open commitments. '
-           'weekly_review: synthesize 7-day episodes, overdue todos, and open commitments.',
+           'weekly_review: synthesize 7-day episodes, overdue/done todo state, open commitments and WA feedback; stage skill/core suggestions for owner review.',
            ['status', 'list_proposals', 'propose_core_change', 'mark_proposal',
             'list_drafts', 'promote_draft', 'dismiss_draft',
             'commitments', 'close_commitment', 'weekly_review'],

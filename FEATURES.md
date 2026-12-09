@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Living Agent Batch 2 - 2026-12-09
+
+- Refleksi membaca timestamp ISO tanpa zona sebagai UTC dan mempertahankan giliran terbaru saat anggaran transkrip penuh. Mirror SQLite memakai hash konten terakhir untuk memperbarui kontak/fakta yang masih dikelola otomatis; berkas manual atau lama tanpa provenance tetap dilindungi.
+- Saat learning aktif, koreksi/preferensi/komitmen DM owner diproses malam dari transkrip lengkap dengan indeks bukti user. Hook sebelum balasan hanya menyimpan URL beserta konteks topik yang dibatasi dan disanitasi. Preferensi non-owner tetap terisolasi dalam DM masing-masing.
+- Komitmen terbuka tidak dibuang oleh batas riwayat selesai. Komitmen lebih dari tujuh hari ditandai stale, tetap dapat ditutup, dan tidak menggusur komitmen baru yang jatuh tempo. Deteksi otomatis memerlukan janji kerja yang jelas.
+- Review mingguan menyusun draft skill/proposal inti untuk ditinjau owner, data todo selesai dalam scope, dan kalibrasi undo/reject WA. Tidak ada tanggal selesai mingguan yang dikarang. Penalti feedback berkurang setiap minggu tanpa menghapus penghitung historis.
+- Heartbeat biasa hari Senin mengirim review minggu sebelumnya secara deterministik dengan claim tersendiri; hasil kirim tidak pasti tidak diulang dan tidak menghalangi notifikasi lain. Refleksi Senin dini hari tetap masuk minggu ISO hari Minggu. File beku tidak berubah.
+
 ## Living Agent Batch 1 - 2026-12-09
 
 - Heartbeat menyimpan cooldown evaluasi dua jam untuk fingerprint yang dijawab `HEARTBEAT_OK`, terpisah dari cooldown notifikasi terkirim. Claim lama dibersihkan setelah dua hari.

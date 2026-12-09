@@ -471,7 +471,8 @@ def pre_gateway_dispatch(event, **kwargs):
                        allow_preferences=True,
                        allow_commitments=owner_sender,
                        allow_corrections=owner_sender,
-                       allow_world=owner_sender)
+                       allow_world=owner_sender,
+                       defer_stateful=owner_sender)
     except (OSError, ValueError, TypeError, PermissionError) as exc:
         logger.warning('learning apply_hook skipped (%s)', type(exc).__name__)
     photo_result = capture_photo(event, read_config=get_secret)

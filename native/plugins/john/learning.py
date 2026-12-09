@@ -43,7 +43,14 @@ def _stamp(now=None):
 
 def _strip_url_query_fragment(url):
     parts = urlsplit(str(url or ''))
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, '', ''))
+    return urlunsplit((parts.scheme, parts.netloc.rsplit('@', 1)[-1], parts.path, '', ''))
+
+
+def _safe_excerpt(text, limit=160):
+    text = URL_RE.sub(lambda match: _strip_url_query_fragment(match.group()), str(text or ''))
+    text = re.sub(r'(?i)\b(?:password|passwd|secret|token|api[_ -]?key|authorization|credential)'
+                  r'\s*[:=]\s*\S+|\bbearer\s+\S+', '[redacted]', text)
+    return ' '.join(text.replace('\u2014', '-').replace('\u2013', '-').split())[:limit]
 
 
 def _write_note(folder, filename, heading, note, *, knowledge_root=None, now=None):
@@ -99,7 +106,7 @@ def record_world(topic, note, *, knowledge_root=None, now=None):
 
 def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=None,
                sender=None, allow_preferences=True, allow_commitments=False,
-               allow_corrections=True, allow_world=True):
+               allow_corrections=True, allow_world=True, defer_stateful=False):
     """Deterministically learn from one turn. Returns paths written."""
     if not enabled:
         return []
@@ -111,13 +118,13 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
     sender = sender or getattr(source, 'user_id', '') or getattr(source, 'user_name', '') or 'umum'
     written = []
     try:
-        if allow_corrections and any(marker in lowered for marker in CORRECTION_MARKERS):
+        if not defer_stateful and allow_corrections and any(marker in lowered for marker in CORRECTION_MARKERS):
             written.append(record_correction(sender, text, knowledge_root=knowledge_root, now=now))
-        if allow_preferences and any(marker in lowered for marker in PREFERENCE_MARKERS):
+        if not defer_stateful and allow_preferences and any(marker in lowered for marker in PREFERENCE_MARKERS):
             written.append(record_preference(sender, text, knowledge_root=knowledge_root, now=now))
-        if allow_commitments:
-            from .evolution import COMMITMENT_MARKERS, record_commitment
-            if any(marker in lowered for marker in COMMITMENT_MARKERS):
+        if not defer_stateful and allow_commitments:
+            from .evolution import is_commitment_candidate, record_commitment
+            if is_commitment_candidate(text):
                 root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
                 commit_now = int(now.timestamp() * 1000) if hasattr(now, 'timestamp') else now
                 written.append(record_commitment(root, text, now=commit_now))
@@ -125,7 +132,64 @@ def apply_hook(event, reply_text='', *, knowledge_root=None, enabled=False, now=
             for url in URL_RE.findall(text):
                 clean_url = _strip_url_query_fragment(url)
                 host = clean_url.split('//', 1)[-1].split('/', 1)[0] or 'tautan'
-                written.append(record_world(host, clean_url, knowledge_root=knowledge_root, now=now))
+                context = _safe_excerpt(URL_RE.sub('', text))
+                note = f'{clean_url} | {context}' if context else clean_url
+                written.append(record_world(host, note, knowledge_root=knowledge_root, now=now))
     except (OSError, ValueError):
         return written
+    return written
+
+
+def _substantive_request(text, markers):
+    lowered = text.casefold()
+    # Questions about a preference do not authorize a new durable preference.
+    if '?' in lowered or re.search(r'\b(?:apa(?:kah)?|kenapa|mengapa|gimana|bagaimana|siapa|'
+                                    r'kapan|dimana|di mana|berapa)\b', lowered):
+        return False
+    if not any(marker in lowered for marker in markers):
+        return False
+    if markers == PREFERENCE_MARKERS and any(marker in lowered for marker in
+                                             ('pakai gw/lu', 'singkat aja', 'jangan bertele')):
+        return True
+    for marker in sorted(markers, key=len, reverse=True):
+        lowered = lowered.replace(marker, ' ')
+    fillers = {'ya', 'dong', 'aja', 'deh', 'itu', 'ini', 'gitu', 'begitu', 'sih', 'loh', 'lah'}
+    return any(word not in fillers for word in re.findall(r'\w+', lowered))
+
+
+def apply_nightly_learning(turns, extracted, *, sender='rafid', knowledge_root=None, now=None):
+    """Apply bounded, user-evidenced learning from a verified owner-DM transcript."""
+    if not isinstance(extracted, dict) or not isinstance(turns, list):
+        return []
+    written = []
+    for field, markers, writer in (
+            ('new_corrections', CORRECTION_MARKERS, record_correction),
+            ('new_preferences', PREFERENCE_MARKERS, record_preference),
+            ('new_commitments', None, None)):
+        items = extracted.get(field)
+        if not isinstance(items, list):
+            continue
+        for item in items[:10]:
+            if not isinstance(item, dict):
+                continue
+            index, note = item.get('source_turn'), item.get('note')
+            if type(index) is not int or not 0 <= index < len(turns) or not isinstance(note, str):
+                continue
+            source = turns[index]
+            if not isinstance(source, dict) or source.get('role') != 'user':
+                continue
+            text = str(source.get('text') or '').strip()
+            if not text:
+                continue
+            if field == 'new_commitments':
+                from .evolution import is_commitment_candidate, record_commitment
+                if not is_commitment_candidate(text):
+                    continue
+                root = Path(knowledge_root) if knowledge_root else DEFAULT_ROOT
+                stamp = int(now.timestamp() * 1000) if hasattr(now, 'timestamp') else now
+                written.append(record_commitment(root, text, now=stamp))
+            elif _substantive_request(text, markers):
+                clean = _safe_excerpt(note, 400)
+                if clean:
+                    written.append(writer(sender, clean, knowledge_root=knowledge_root, now=now))
     return written

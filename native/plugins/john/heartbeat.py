@@ -56,6 +56,7 @@ COOLDOWN_SECONDS = {
     'deploy_failed': 12 * 3600,
     'commitment_due': 24 * 3600,
     'evolution_ready': 24 * 3600,
+    'weekly_review': 7 * 86400,
     'personal_wa_health': 6 * 3600,
     'personal_wa_pending': 6 * 3600,
     'personal_wa_audit': 6 * 3600,
@@ -492,6 +493,7 @@ def _scan_commitments(knowledge_root, now_sec):
         'id': item['id'],
         'text': _redact(item.get('text'), 140),
         'created_wib': item.get('created_wib', ''),
+        'stale': bool(item.get('stale')),
     } for item in due]
 
 
@@ -514,6 +516,24 @@ def _scan_evolution_ready(knowledge_root, now_dt):
     }]
 
 
+def _scan_weekly_review(knowledge_root, now_dt):
+    if not knowledge_root or now_dt.weekday() != 0:
+        return []
+    year, week, _ = (now_dt - timedelta(days=1)).isocalendar()
+    label = f'{year}-W{week:02d}'
+    path = Path(knowledge_root) / 'episodes' / f'weekly-{label}.md'
+    try:
+        with path.open(encoding='utf-8') as handle:
+            content = handle.read(1800)
+    except OSError:
+        return []
+    summary = '\n'.join(line for line in content.splitlines() if not line.startswith('#')).strip()
+    if not summary:
+        return []
+    return [{'kind': 'weekly_review', 'fingerprint': f'weekly_review:{label}',
+             'week': label, 'summary': summary[:800]}]
+
+
 def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, knowledge_root=None,
                     home=None, install_root=None, http_get=None, disk_usage_fn=None, api_key='',
                     personal_wa_dir=None, personal_wa_url=None, personal_wa_token=None):
@@ -531,6 +551,7 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     signals.extend(_scan_deploy_health(install_root))
     signals.extend(_scan_commitments(knowledge_root, now_sec))
     signals.extend(_scan_evolution_ready(knowledge_root, now_dt))
+    signals.extend(_scan_weekly_review(knowledge_root, now_dt))
     try:
         from .personal_wa import scan_personal_wa_health
         signals.extend(scan_personal_wa_health(
@@ -902,10 +923,26 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             fresh = [s for s in fresh if s.get('kind') != 'personal_wa_alert'
                      and s.get('fingerprint') not in suppressed]
             alert, alert_key, alert_blocked = _select_alert(store, signals)
+            weekly = next((s for s in fresh if s.get('kind') == 'weekly_review'), None)
+            weekly_blocked = False
+            if weekly:
+                try:
+                    weekly_claim = json.loads(store.get_setting(f"john_heartbeat_claim:weekly:{weekly['week']}", '{}') or '{}')
+                    if not isinstance(weekly_claim, dict):
+                        weekly_claim = {'claiming': True}
+                except ValueError:
+                    weekly_claim = {'claiming': True}
+                weekly_blocked = bool(weekly_claim.get('claiming'))
+                if weekly_blocked or weekly_claim.get('sent'):
+                    fresh = [s for s in fresh if s.get('kind') != 'weekly_review']
+                    weekly = None
             if alert:
                 # One bounded bubble carries one complete alert, and acknowledges only that ID.
                 fresh = [alert]
-            elif alert_blocked and not fresh:
+                weekly = None
+            elif weekly:
+                fresh = [weekly]
+            elif (alert_blocked or weekly_blocked) and not fresh:
                 return _record({'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN'})
 
             if not fresh:
@@ -914,7 +951,8 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     quiet_payload['personal_wa_triage_error'] = triage_err
                 return _record(quiet_payload)
 
-            slot_key = alert_key or f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}"
+            slot_key = (alert_key or (f"john_heartbeat_claim:weekly:{weekly['week']}" if weekly else None)
+                        or f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}")
             try:
                 claim = json.loads(store.get_setting(slot_key, '{}') or '{}')
             except ValueError:
@@ -929,10 +967,17 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
             model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL, home=home)
             try:
-                verdict = {'decision': 'notify', 'message': _render_alert(alert)} if alert else triage_signals(
-                    fresh, prompt_text=prompt_text, llm_call=llm_call,
-                    api_url=api_url, api_key=api_key, model=model, now_dt=now_dt,
-                )
+                if alert:
+                    verdict = {'decision': 'notify', 'message': _render_alert(alert)}
+                elif weekly:
+                    from .quick_lists import plain
+                    message = f"Lord Rafid, review minggu {weekly['week']}:\n{plain(weekly['summary'])}"
+                    verdict = {'decision': 'notify', 'message': _sanitize_bubble(message)}
+                else:
+                    verdict = triage_signals(
+                        fresh, prompt_text=prompt_text, llm_call=llm_call,
+                        api_url=api_url, api_key=api_key, model=model, now_dt=now_dt,
+                    )
             except Exception as exc:
                 return _record({
                     'status': 'failed',

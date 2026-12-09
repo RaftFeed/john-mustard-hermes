@@ -24,6 +24,7 @@ MAX_AUTO_PER_CHAT_3H = 5
 MAX_ALERTS_PER_CHAT_3H = 5
 MAX_AUTO_GLOBAL_DAILY = 15
 UNDO_CALIBRATION_THRESHOLD = 3
+FEEDBACK_DECAY_MS = 7 * 86400 * 1000
 FAST_PATH_DEBOUNCE_SECONDS = 120
 DEDUP_TTL_SECONDS = 7 * 86400
 
@@ -360,16 +361,35 @@ def _mark_dedup_seen(db, fp, current_sec):
     )
 
 
-def _chat_confidence_floor(db, chat_id):
+def _feedback_score(db, row, now_ts):
+    """Keep recent evidence separate from lifetime audit counters; halve weekly."""
+    score = float((row['undo_count'] or 0) + (row['reject_count'] or 0))
+    anchor = int(row['updated_at'])
+    state = db.execute('SELECT value FROM personal_wa_state WHERE key=?',
+                       (f'feedback:{row["chat_id"]}',)).fetchone()
+    if state:
+        try:
+            data = json.loads(state['value'])
+            score = max(0, float(data['negative_score']))
+            anchor = int(data['decayed_at_ms'])
+        except (ValueError, TypeError, KeyError):
+            pass
+    periods = max(0, (now_ts - anchor) // FEEDBACK_DECAY_MS)
+    return min(2 * UNDO_CALIBRATION_THRESHOLD, score) * (0.5 ** periods), anchor + periods * FEEDBACK_DECAY_MS
+
+
+def _score_floor(score):
+    return min(MAX_CONFIDENCE_CAP, round(BASE_AUTO_CONFIDENCE + 0.05 * int(score // UNDO_CALIBRATION_THRESHOLD), 2))
+
+
+def _chat_confidence_floor(db, chat_id, *, now_ts=None):
     row = db.execute(
-        'SELECT min_confidence_override FROM personal_wa_feedback WHERE chat_id=?',
+        'SELECT * FROM personal_wa_feedback WHERE chat_id=?',
         (chat_id,),
     ).fetchone()
-    if row and row[0] is not None:
-        try:
-            return max(BASE_AUTO_CONFIDENCE, min(MAX_CONFIDENCE_CAP, float(row[0])))
-        except (TypeError, ValueError):
-            pass
+    if row:
+        score, _ = _feedback_score(db, row, now_ms() if now_ts is None else int(now_ts))
+        return _score_floor(score)
     return BASE_AUTO_CONFIDENCE
 
 
@@ -377,6 +397,9 @@ def _bump_feedback(db, chat_id, *, auto=0, undo=0, confirm=0, reject=0, now_ts=N
     ts_val = now_ms() if now_ts is None else int(now_ts)
     with db:
         ensure_personal_wa_bot_tables(db)
+        previous = db.execute('SELECT * FROM personal_wa_feedback WHERE chat_id=?', (chat_id,)).fetchone()
+        score, anchor = _feedback_score(db, previous, ts_val) if previous else (0, ts_val)
+        score = min(2 * UNDO_CALIBRATION_THRESHOLD, score + undo + reject)
         db.execute(
             '''INSERT INTO personal_wa_feedback
                (chat_id, auto_count, undo_count, confirm_count, reject_count, min_confidence_override, updated_at)
@@ -389,19 +412,14 @@ def _bump_feedback(db, chat_id, *, auto=0, undo=0, confirm=0, reject=0, now_ts=N
                  updated_at = excluded.updated_at''',
             (chat_id, auto, undo, confirm, reject, ts_val),
         )
-        if undo > 0:
-            row = db.execute(
-                'SELECT undo_count, min_confidence_override FROM personal_wa_feedback WHERE chat_id=?',
-                (chat_id,),
-            ).fetchone()
-            if row and int(row[0] or 0) >= UNDO_CALIBRATION_THRESHOLD:
-                curr = float(row[1]) if row[1] is not None else BASE_AUTO_CONFIDENCE
-                bumped = min(MAX_CONFIDENCE_CAP, round(curr + 0.05, 2))
-                if row[1] is None or bumped > curr:
-                    db.execute(
-                        'UPDATE personal_wa_feedback SET min_confidence_override=? WHERE chat_id=?',
-                        (bumped, chat_id),
-                    )
+        floor = _score_floor(score)
+        db.execute('UPDATE personal_wa_feedback SET min_confidence_override=? WHERE chat_id=?',
+                   (floor if floor > BASE_AUTO_CONFIDENCE else None, chat_id))
+        db.execute(
+            'INSERT INTO personal_wa_state(key,value,updated_at) VALUES (?,?,?) '
+            'ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
+            (f'feedback:{chat_id}', json.dumps({'negative_score': score, 'decayed_at_ms': anchor}), ts_val),
+        )
 
 
 def _rate_limit_exceeded(db, chat_id, now_ts):
@@ -580,7 +598,7 @@ def apply_candidates(store, caller, candidates, *, chat_meta, messages_by_id,
     with store.db:
         ensure_personal_wa_bot_tables(store.db)
 
-    floor = _chat_confidence_floor(store.db, chat_id)
+    floor = _chat_confidence_floor(store.db, chat_id, now_ts=ts_val)
     clause, aliases = store._scope(caller, include_shared=False)
 
     applied_actions = []
