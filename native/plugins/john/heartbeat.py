@@ -28,6 +28,9 @@ WIB = timezone(timedelta(hours=7))
 JOB_NAME = 'john.heartbeat'
 SCRIPT_NAME = 'john-heartbeat.py'
 DEFAULT_SCHEDULE = '0 8,11,14,17,20 * * *'
+URGENT_JOB_NAME = 'john.heartbeat.urgent'
+URGENT_SCRIPT_NAME = 'john-heartbeat-urgent.py'
+URGENT_SCHEDULE = '*/5 7-20 * * *'
 
 QUIET_END_HOUR = 8     # Active starting 08:00 WIB
 QUIET_START_HOUR = 21  # Quiet starting 21:00 WIB
@@ -39,6 +42,8 @@ MAX_BUBBLE_CHARS = 700
 WORKFLOW_STALE_SECONDS = 1800
 HYGIENE_BULLET_THRESHOLD = 30
 COOLDOWN_RETENTION_SECONDS = 7 * 86400
+SUPPRESSION_SECONDS = 2 * 3600
+CLAIM_RETENTION_MS = 2 * 86400 * 1000
 
 COOLDOWN_SECONDS = {
     'todo_overdue': 12 * 3600,
@@ -60,8 +65,10 @@ COOLDOWN_SECONDS = {
 _KEY_CHAT = 'john_heartbeat_chat'
 _KEY_SCHEDULE = 'john_heartbeat_schedule'
 _KEY_JOB = 'john_heartbeat_job_id'
+_KEY_URGENT_JOB = 'john_heartbeat_urgent_job_id'
 _KEY_PAUSED = 'john_heartbeat_paused'
 _KEY_COOLDOWNS = 'john_heartbeat_cooldowns'
+_KEY_SUPPRESSED = 'john_heartbeat_suppressed'
 _KEY_RESULT = 'john_heartbeat_result'
 
 _ERR_CRON_FAIL = 'CRON_CALL_FAILED'
@@ -679,7 +686,7 @@ def _resolve_secret(key, default='', *, home=None):
 
 def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
                                     knowledge_root=None, llm_call=None,
-                                    dispatch_native=None, caller_chat_id=None):
+                                    dispatch_native=None, caller_chat_id=None, fast_path_only=False):
     try:
         from contextlib import closing
         from .identity import Caller
@@ -731,14 +738,67 @@ def _maybe_run_personal_wa_triage(store, orig_aliases, *, now_ts, home=None,
                 api_url=api_url,
                 api_key=api_key,
                 model=model,
+                fast_path_only=fast_path_only,
                 now=now_ts,
             )
     except Exception as exc:
         return {'error': type(exc).__name__}
 
 
+def _prune_heartbeat_claims(store, now_ts):
+    # Alert claims outlive delivery uncertainty until their unread alert expires.
+    rows = store.db.execute(
+        "SELECT key,value,updated_at FROM bot_settings WHERE key GLOB 'john_heartbeat_claim:*'"
+    ).fetchall()
+    stale = []
+    for row in rows:
+        try:
+            claim = json.loads(row['value'])
+            stamp = claim.get('at_ms', row['updated_at'])
+            if now_ts - float(stamp) > CLAIM_RETENTION_MS:
+                stale.append((row['key'],))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    if stale:
+        with store.db:
+            store.db.executemany('DELETE FROM bot_settings WHERE key=?', stale)
+
+
+def _select_alert(store, signals):
+    """Choose one complete alert; durable individual claims prevent replay across slots."""
+    blocked = False
+    for signal in signals:
+        if signal.get('kind') != 'personal_wa_alert':
+            continue
+        for item in signal.get('items') or ():
+            key = f"john_heartbeat_claim:alert:{int(item['id'])}"
+            try:
+                claim = json.loads(store.get_setting(key, '{}') or '{}')
+            except ValueError:
+                claim = {'claiming': True}
+            if claim.get('claiming'):
+                blocked = True
+                continue
+            if claim.get('sent'):
+                continue
+            selected = {**signal, 'alert_ids': [int(item['id'])], 'items': [item], 'count': 1}
+            return selected, key, blocked
+    return None, None, blocked
+
+
+def _render_alert(signal):
+    from .quick_lists import plain
+    item = signal['items'][0]
+    return _sanitize_bubble(
+        f"Lord Rafid, info dari {plain(item.get('chat') or 'grup')}"
+        f" ({plain(item.get('sender') or 'pengirim')}):\n"
+        f"*{plain(item.get('title') or 'Info penting')}*\n{plain(item.get('detail'))}"
+    )
+
+
 def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=False,
-                  home=None, knowledge_root=None, workflow_db=None, llm_call=None, send_fn=None):
+                  home=None, knowledge_root=None, workflow_db=None, llm_call=None, send_fn=None,
+                  urgent_only=False):
     """Execute one heartbeat tick with lock, quiet-hours guard, cooldowns, and claim-before-send."""
     database = _resolve_db_path(database)
     now_ts = now_ms() if now is None else int(now)
@@ -763,6 +823,8 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             if store.get_setting(_KEY_PAUSED, '0') == '1':
                 return _record({'status': 'paused'})
 
+            _prune_heartbeat_claims(store, now_ts)
+
             if home is None:
                 try:
                     from hermes_constants import get_hermes_home
@@ -775,7 +837,10 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             orig_aliases = set(original_owner_aliases_tuple or ())
             saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
 
-            if not force and is_quiet_hours(now_dt):
+            quiet = (now_dt.hour < 7 or now_dt.hour >= QUIET_START_HOUR) if urgent_only else is_quiet_hours(now_dt)
+            if not force and quiet:
+                if urgent_only:
+                    return _record({'status': 'quiet_hours'})
                 triage_err = None
                 if saved_chat and (not curr_aliases or saved_chat in curr_aliases) and (not orig_aliases or saved_chat in orig_aliases):
                     t_res = _maybe_run_personal_wa_triage(
@@ -789,7 +854,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     out_quiet['personal_wa_triage_error'] = triage_err
                 return _record(out_quiet)
 
-            if not saved_chat or (curr_aliases and saved_chat not in curr_aliases) or (orig_aliases and saved_chat not in orig_aliases):
+            if not saved_chat or saved_chat.endswith('@g.us') or (curr_aliases and saved_chat not in curr_aliases) or (orig_aliases and saved_chat not in orig_aliases):
                 return _record({'status': 'failed', 'error': 'OWNER_NOT_AUTHORIZED'})
 
             if workflow_db is None and home is not None:
@@ -806,14 +871,19 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             triage_res = _maybe_run_personal_wa_triage(
                 store, curr_aliases or orig_aliases, now_ts=now_ts,
                 home=home, knowledge_root=knowledge_root, llm_call=llm_call,
+                fast_path_only=urgent_only,
             )
             triage_err = triage_res.get('error') if isinstance(triage_res, dict) else None
 
-            signals = collect_signals(
-                store, curr_aliases or orig_aliases, now=now_ts,
-                workflow_db=workflow_db, knowledge_root=knowledge_root,
-                home=home, install_root=install_root, api_key=api_key,
-            )
+            if urgent_only:
+                from .personal_wa_triage import scan_personal_wa_alerts
+                signals = scan_personal_wa_alerts(store, now_ts=now_ts)
+            else:
+                signals = collect_signals(
+                    store, curr_aliases or orig_aliases, now=now_ts,
+                    workflow_db=workflow_db, knowledge_root=knowledge_root,
+                    home=home, install_root=install_root, api_key=api_key,
+                )
             try:
                 cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
             except ValueError:
@@ -822,13 +892,29 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             if len(pruned) != len(cooldowns):
                 store.set_setting(_KEY_COOLDOWNS, json.dumps(pruned))
 
+            try:
+                suppressed = json.loads(store.get_setting(_KEY_SUPPRESSED, '{}') or '{}')
+            except ValueError:
+                suppressed = {}
+            suppressed = {fp: ts for fp, ts in suppressed.items()
+                          if isinstance(ts, (int, float)) and now_sec - ts < SUPPRESSION_SECONDS}
+            store.set_setting(_KEY_SUPPRESSED, json.dumps(suppressed))
+            fresh = [s for s in fresh if s.get('kind') != 'personal_wa_alert'
+                     and s.get('fingerprint') not in suppressed]
+            alert, alert_key, alert_blocked = _select_alert(store, signals)
+            if alert:
+                # One bounded bubble carries one complete alert, and acknowledges only that ID.
+                fresh = [alert]
+            elif alert_blocked and not fresh:
+                return _record({'status': 'blocked', 'error': 'SEND_OUTCOME_UNKNOWN'})
+
             if not fresh:
                 quiet_payload = {'status': 'quiet', 'total_signals': len(signals), 'fresh_signals': 0}
                 if triage_err:
                     quiet_payload['personal_wa_triage_error'] = triage_err
                 return _record(quiet_payload)
 
-            slot_key = f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}"
+            slot_key = alert_key or f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}"
             try:
                 claim = json.loads(store.get_setting(slot_key, '{}') or '{}')
             except ValueError:
@@ -843,7 +929,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
             model = _resolve_secret('JOHN_HEARTBEAT_MODEL', DEFAULT_LLM_MODEL, home=home)
             try:
-                verdict = triage_signals(
+                verdict = {'decision': 'notify', 'message': _render_alert(alert)} if alert else triage_signals(
                     fresh, prompt_text=prompt_text, llm_call=llm_call,
                     api_url=api_url, api_key=api_key, model=model, now_dt=now_dt,
                 )
@@ -856,9 +942,14 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 })
 
             if verdict.get('decision') != 'notify' or not verdict.get('message'):
+                for item in fresh:
+                    if item.get('fingerprint'):
+                        suppressed[item['fingerprint']] = now_sec
+                store.set_setting(_KEY_SUPPRESSED, json.dumps(suppressed))
                 return _record({'status': 'suppressed', 'fresh_signals': len(fresh)})
 
             claim['claiming'] = True
+            claim['at_ms'] = now_ts
             store.set_setting(slot_key, json.dumps(claim))
 
             def _default_send(target, message):
@@ -908,12 +999,24 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
         store.close()
 
 
-def _heartbeat_main(database, original_owner_aliases_tuple):
+def _heartbeat_main(database, original_owner_aliases_tuple, *, urgent_only=False):
     """CLI entrypoint launched by native cron in a fresh process."""
     try:
         from john.shared_delivery import install
         install()
-        result = run_heartbeat(database, original_owner_aliases_tuple)
+        result = run_heartbeat(database, original_owner_aliases_tuple, urgent_only=urgent_only)
+        if not urgent_only:
+            try:
+                _ensure_urgent_job(database, original_owner_aliases_tuple)
+            except Exception:
+                result['urgent_error'] = _ERR_CRON_FAIL
+                with closing(Store(_resolve_db_path(database))) as store:
+                    with exclusive_lock(Path(_resolve_db_path(database)).with_suffix('.heartbeat.lock')):
+                        try:
+                            last = json.loads(store.get_setting(_KEY_RESULT, '{}') or '{}')
+                        except ValueError:
+                            last = {}
+                        store.set_setting(_KEY_RESULT, json.dumps({**last, 'urgent_error': _ERR_CRON_FAIL}))
     except Exception:
         raise RuntimeError('HEARTBEAT_RUN_FAILED') from None
     if not isinstance(result, dict) or result.get('status') not in {
@@ -924,32 +1027,33 @@ def _heartbeat_main(database, original_owner_aliases_tuple):
     return result
 
 
-def _install_heartbeat_script(home, database, aliases):
+def _install_heartbeat_script(home, database, aliases, *, urgent_only=False):
     plugins_dir = Path(home) / 'plugins'
     scripts_dir = Path(home) / 'scripts'
     scripts_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = scripts_dir / SCRIPT_NAME
+    script_name = URGENT_SCRIPT_NAME if urgent_only else SCRIPT_NAME
+    path = scripts_dir / script_name
     payload = (
         'import sys\n'
         f'sys.path.insert(0, {str(plugins_dir)!r})\n'
         'from john.heartbeat import _heartbeat_main\n'
-        f'_heartbeat_main({str(database)!r}, {tuple(sorted(aliases))!r})\n'
+        f'_heartbeat_main({str(database)!r}, {tuple(sorted(aliases))!r}, urgent_only={urgent_only!r})\n'
     )
     tmp = path.with_suffix('.new')
     tmp.write_text(payload, encoding='utf-8')
     tmp.chmod(0o600)
     tmp.replace(path)
-    return SCRIPT_NAME
+    return script_name
 
 
-def _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native):
+def _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native, *, job_name=JOB_NAME):
     if dispatch_native is None:
         return ''
     existing_id = old_job_id or ''
     try:
         raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
         jobs = (json.loads(raw) if isinstance(raw, str) else raw).get('jobs', [])
-        matches = [j for j in jobs if j.get('name') == JOB_NAME]
+        matches = [j for j in jobs if j.get('name') == job_name]
         if matches:
             existing_id = matches[0].get('id') or matches[0].get('job_id') or existing_id
             for dup in matches[1:]:
@@ -967,14 +1071,15 @@ def _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native):
             })
             res = json.loads(raw) if isinstance(raw, str) else raw
             if isinstance(res, dict) and res.get('success'):
-                dispatch_native('cronjob_manage', {'action': 'resume', 'job_id': existing_id})
-                return existing_id
+                resumed = dispatch_native('cronjob_manage', {'action': 'resume', 'job_id': existing_id})
+                resumed = json.loads(resumed) if isinstance(resumed, str) else resumed
+                return existing_id if isinstance(resumed, dict) and resumed.get('success') else ''
         except Exception:
             pass
 
     try:
         raw = dispatch_native('cronjob_manage', {
-            'action': 'create', 'name': JOB_NAME, 'schedule': schedule,
+            'action': 'create', 'name': job_name, 'schedule': schedule,
             'script': script_name, 'no_agent': True, 'deliver': 'local',
         })
         res = json.loads(raw) if isinstance(raw, str) else raw
@@ -984,6 +1089,39 @@ def _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native):
     except Exception:
         pass
     return ''
+
+
+def _ensure_urgent_job(database, aliases, *, dispatch_native=None):
+    """Upgrade an existing authorized heartbeat without resuming a manually disabled job."""
+    from hermes_constants import get_hermes_home
+    home = Path(get_hermes_home())
+    if dispatch_native is None:
+        from .tools import dispatch_business_cron
+        dispatch_native = dispatch_business_cron
+    database = _resolve_db_path(database)
+    with closing(Store(database)) as store, exclusive_lock(Path(database).with_suffix('.heartbeat.lock')):
+        saved_chat = store.get_setting(_KEY_CHAT, '')
+        configured = _resolve_secret('JOHN_OWNER_IDS', '', home=home) or store.get_setting('owner_ids_cache', '')
+        current = owner_aliases(configured) if configured else set(aliases or ())
+        if (store.get_setting(_KEY_PAUSED, '0') == '1' or not saved_chat
+                or saved_chat.endswith('@g.us') or saved_chat not in current or saved_chat not in aliases):
+            return ''
+        raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
+        result = json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(result, dict) or not isinstance(result.get('jobs'), list):
+            raise RuntimeError(_ERR_CRON_FAIL)
+        matches = [j for j in result['jobs'] if j.get('name') == URGENT_JOB_NAME]
+        if matches:
+            job_id = matches[0].get('id') or matches[0].get('job_id') or ''
+            if job_id:
+                store.set_setting(_KEY_URGENT_JOB, job_id)
+            return job_id
+        script = _install_heartbeat_script(home, database, aliases, urgent_only=True)
+        job_id = _upsert_heartbeat_job(URGENT_SCHEDULE, '', script, dispatch_native, job_name=URGENT_JOB_NAME)
+        if not job_id:
+            raise RuntimeError(_ERR_CRON_FAIL)
+        store.set_setting(_KEY_URGENT_JOB, job_id)
+        return job_id
 
 
 def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
@@ -1012,6 +1150,8 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
             except ValueError:
                 cooldowns = {}
             job_enabled = None
+            urgent_job_id = store.get_setting(_KEY_URGENT_JOB, '')
+            urgent_enabled = None
             if dispatch_native is not None:
                 try:
                     raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
@@ -1020,6 +1160,10 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
                     if match:
                         job_id = match.get('id') or match.get('job_id') or job_id
                         job_enabled = bool(match.get('enabled', True))
+                    urgent_match = next((j for j in jobs if j.get('name') == URGENT_JOB_NAME), None)
+                    if urgent_match:
+                        urgent_job_id = urgent_match.get('id') or urgent_match.get('job_id') or urgent_job_id
+                        urgent_enabled = bool(urgent_match.get('enabled', True))
                 except Exception:
                     pass
             return {
@@ -1028,6 +1172,9 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
                 'paused': paused,
                 'job_id': job_id or None,
                 'job_enabled': job_enabled,
+                'urgent_schedule': URGENT_SCHEDULE,
+                'urgent_job_id': urgent_job_id or None,
+                'urgent_job_enabled': urgent_enabled,
                 'active_cooldowns': len(cooldowns),
                 'last_run': last_result or None,
             }
@@ -1081,23 +1228,32 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
                 script_name = _install_heartbeat_script(home, database, caller.aliases)
                 old_job_id = store.get_setting(_KEY_JOB, '')
                 job_id = _upsert_heartbeat_job(schedule, old_job_id, script_name, dispatch_native)
+                urgent_script = _install_heartbeat_script(home, database, caller.aliases, urgent_only=True)
+                urgent_id = _upsert_heartbeat_job(URGENT_SCHEDULE, store.get_setting(_KEY_URGENT_JOB, ''),
+                    urgent_script, dispatch_native, job_name=URGENT_JOB_NAME)
                 store.set_setting(_KEY_SCHEDULE, schedule)
                 store.set_setting(_KEY_CHAT, caller.chat_id)
                 store.set_setting(_KEY_PAUSED, '0')
                 if job_id:
                     store.set_setting(_KEY_JOB, job_id)
+                if urgent_id:
+                    store.set_setting(_KEY_URGENT_JOB, urgent_id)
                 return {
                     'saved': True,
                     'active': bool(job_id),
                     'schedule': schedule,
                     'quiet_hours_wib': f'{QUIET_START_HOUR:02d}:00-{QUIET_END_HOUR:02d}:00',
                     'job_id': job_id or None,
+                    'urgent_active': bool(urgent_id),
+                    'urgent_job_id': urgent_id or None,
+                    **({'urgent_error': _ERR_CRON_FAIL} if not urgent_id else {}),
                 }
 
         if action == 'pause':
             store.set_setting(_KEY_PAUSED, '1')
             job_id = store.get_setting(_KEY_JOB, '')
             paused_cron = False
+            urgent_paused = False
             if dispatch_native is not None:
                 try:
                     raw = dispatch_native('cronjob_manage', {'action': 'list', 'include_disabled': True})
@@ -1110,9 +1266,18 @@ def execute_heartbeat(name, args, *, caller, read_config, dispatch_native=None):
                         })
                         parsed = json.loads(res) if isinstance(res, str) else res
                         paused_cron = bool(isinstance(parsed, dict) and parsed.get('success'))
+                    urgent_match = next((j for j in jobs if j.get('name') == URGENT_JOB_NAME), None)
+                    urgent_id = ((urgent_match.get('id') or urgent_match.get('job_id')) if urgent_match
+                                 else store.get_setting(_KEY_URGENT_JOB, ''))
+                    if urgent_id:
+                        res = dispatch_native('cronjob_manage', {
+                            'action': 'pause', 'job_id': urgent_id, 'reason': 'Owner paused john_heartbeat',
+                        })
+                        parsed = json.loads(res) if isinstance(res, str) else res
+                        urgent_paused = bool(isinstance(parsed, dict) and parsed.get('success'))
                 except Exception:
                     pass
-            return {'paused': True, 'cron_paused': paused_cron}
+            return {'paused': True, 'cron_paused': paused_cron, 'urgent_cron_paused': urgent_paused}
 
         raise ValueError(f'Aksi john_heartbeat tidak dikenal: {action}')
     finally:

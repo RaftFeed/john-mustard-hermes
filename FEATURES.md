@@ -1,5 +1,12 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Living Agent Batch 1 - 2026-12-09
+
+- Heartbeat menyimpan cooldown evaluasi dua jam untuk fingerprint yang dijawab `HEARTBEAT_OK`, terpisah dari cooldown notifikasi terkirim. Claim lama dibersihkan setelah dua hari.
+- Alert WA #1 mencakup 14 jam terakhir. Pengiriman deterministik membawa satu alert lengkap per tick, menandai hanya ID yang ditampilkan, dan memakai claim per alert agar info baru tetap bisa terkirim di slot 30 menit yang sama. Hasil kirim tidak pasti tetap memerlukan rekonsiliasi.
+- `john_heartbeat configure` juga mengelola cron `john.heartbeat.urgent`, setiap lima menit (`*/5 7-20 * * *`, WIB), `no_agent=True`, `deliver=local`. Heartbeat lama memasang pendamping ini pada tick berikutnya yang terotorisasi. Pause menghentikan keduanya; jadwal heartbeat biasa tetap. Tick urgent hanya menjalankan fast-path triage dan alert, dengan debounce 120 detik; model hanya dipakai bila ada kandidat urgent/media OCR, tanpa triase model heartbeat umum.
+- Knowledge DM owner selalu memuat koreksi pengirim (total 600 karakter), mencari orang sesuai topik, memahami akhiran `-nya/-ku/-mu`, dan mengambil hingga sepuluh kata topik. Pencarian ringkasan menjangkau hingga 14 berkas harian tersimpan per chat; tanpa kecocokan tetap memakai dua terbaru. Arsip lintas chat hanya untuk owner, grup/DM lain tetap terisolasi. Anggaran konteks lengkap termasuk label tetap 12.000 karakter.
+
 ## Pemicu Panggilan Nama Grup, Reset Konteks 00:00 WIB & Ringkasan Pengetahuan Harian Per Chat - 2026-12-03
 
 - **Pemicu panggilan `"john"`, pengamatan pasif grup & perbaikan tag anggota (`native/plugins/john/persona.py`, `inbound.py`, `group_context.py`, `mentions.py`, `wa_hooks.py`, `native/scripts/mention_patterns.py`, `bridge_resilience.py`):**

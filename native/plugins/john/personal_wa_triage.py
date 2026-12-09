@@ -856,6 +856,7 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
             pdf_extract=pdf_extract,
             api_url=api_url,
             api_key=api_key,
+            max_items=2 if fast_path_only else 10,
         )
     except Exception:
         pass
@@ -891,13 +892,18 @@ def run_triage_cycle(pwa_store, store, caller, *, knowledge_root=None, home=None
     chat_errors = []
     total_skipped = 0
 
+    urgent_clause = ''
+    if fast_path_only:
+        pwa_store.db.create_function('john_is_urgent', 1, is_urgent_message, deterministic=True)
+        urgent_clause = 'AND (john_is_urgent(body) OR john_is_urgent(quoted_body))'
+
     for wl in wl_rows:
         chat_id = wl['chat_id']
         msg_rows = pwa_store.db.execute(
-            '''SELECT id, chat_id, message_id, sender_name, sender_jid, from_me, ts,
+            f'''SELECT id, chat_id, message_id, sender_name, sender_jid, from_me, ts,
                       body, quoted_body, media_kind, media_hint
                FROM messages
-               WHERE chat_id = ? AND processed_at IS NULL
+               WHERE chat_id = ? AND processed_at IS NULL {urgent_clause}
                ORDER BY ts ASC, id ASC
                LIMIT 30''',
             (chat_id,),
@@ -1366,7 +1372,7 @@ def scan_personal_wa_audit(store, *, now_ts=None, window_hours=6):
     }]
 
 
-def scan_personal_wa_alerts(store, *, now_ts=None, window_hours=6):
+def scan_personal_wa_alerts(store, *, now_ts=None, window_hours=14):
     if not _has_tables(store.db, ('personal_wa_alerts',)):
         return []
     ts_val = now_ms() if now_ts is None else int(now_ts)
@@ -1394,7 +1400,7 @@ def scan_personal_wa_alerts(store, *, now_ts=None, window_hours=6):
                 'chat': _clean_text(r['source_chat_name'], 50),
                 'sender': _clean_text(r['sender_name'], 50),
                 'title': _clean_text(r['title'], 90),
-                'detail': _clean_text(r['detail'] or r['source_snippet'], 320),
+                'detail': _clean_text(r['detail'] or r['source_snippet'], 360),
             }
             for r in rows
         ],

@@ -4,7 +4,7 @@ from functools import wraps
 
 def _is_john_managed_cron(name):
     raw = str(name or '')
-    return raw in {'john.daily_briefing', 'john.heartbeat', 'john.nightly_reflection'} or raw.startswith('john.daily_briefing.')
+    return raw in {'john.daily_briefing', 'john.heartbeat', 'john.heartbeat.urgent', 'john.nightly_reflection'} or raw.startswith('john.daily_briefing.')
 
 
 def install():
@@ -18,7 +18,7 @@ def install():
         name = job.get('name')
         if not job.get('no_agent') or not _is_john_managed_cron(name):
             return original(job, error)
-        if name == 'john.heartbeat':
+        if name in {'john.heartbeat', 'john.heartbeat.urgent'}:
             if 'SEND_OUTCOME_UNKNOWN' in (error or ''):
                 return 'Pengiriman heartbeat belum terkonfirmasi, jadi tidak dikirim ulang.'
             return 'Heartbeat gagal dijalankan. Cek detailnya lewat status heartbeat.'
