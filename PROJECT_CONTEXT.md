@@ -194,7 +194,9 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   Final isolated 23-module Python gate: 253 ran, 252 passed/1 platform skip;
   npm: 37 passed/1 runtime-only skip. Frozen files, package.json and existing
   assertions unchanged; legacy tool fixture now uses an isolated knowledge root.
-  Pinned-Hermes integration/deployment and actual WA receipt remain unverified.
+  Implementation `67f17d6`: GitHub run `48790058376` passed CI and the official
+  pinned-Hermes gate/deployer; receiver confirmed active SHA and health
+  `connected`. Actual WA receipt remains unverified.
   Plan: `docs/plans/2026-12-11-living-agent-batch5-polish.md`.
 
 - **2026-12-09, Memory Explorer Direct View & Inferred Graph Edges:**

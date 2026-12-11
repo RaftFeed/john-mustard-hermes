@@ -15,8 +15,10 @@
 Regression coverage is split across `test_living_agent_batch5.py` (tool sync and
 safe deletion), `_heartbeat.py`, `_reflection.py`, and `_evolution.py`: 38 new tests.
 Final isolated 23-module gate ran 253 tests (252 passed, 1 platform skip);
-`npm test` passed 37 tests with 1 runtime-only skip. Pinned-Hermes integration,
-deployment and actual WhatsApp receipt remain unverified at this checkpoint.
+`npm test` passed 37 tests with 1 runtime-only skip. Implementation `67f17d6`
+passed GitHub CI and the official pinned-Hermes gate/deployer in run
+`48790058376`; receiver confirmed the requested SHA active with health `connected`.
+Actual WhatsApp receipt remains unverified.
 
 Review refinements: commitment closure requires explicit actual completion AND
 matching deliverable evidence from the full cited user turn, rejecting negation,
