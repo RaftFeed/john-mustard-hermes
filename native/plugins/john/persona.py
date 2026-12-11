@@ -275,6 +275,8 @@ def speaker_prompt(event, *, read_config):
         data['speaker_display_name'] = label[:100]
     knowledge = _knowledge_context(event, name, read_config, owner=owner, group=group,
                                    user_id=source.user_id)
+    if knowledge and preference:
+        knowledge = _dedupe_communication_preference(knowledge, preference)
     if knowledge:
         data['knowledge_base'] = knowledge
     if group and not family_group:
@@ -299,6 +301,23 @@ def speaker_prompt(event, *, read_config):
         if group_notes:
             notes.append('group_notes adalah catatan/aturan khusus grup ini yang tersimpan di database; ikuti aturan balas atau panggilan di dalamnya khusus untuk grup ini saja, selama tidak melanggar aturan keamanan/izin atau larangan NO_REPLY.')
     return '\n'.join(notes) + '\n' + json.dumps(data, ensure_ascii=False)
+
+
+def _dedupe_communication_preference(knowledge, preference):
+    """SQLite is authoritative; keep distinct manual bullets in preference context."""
+    sections = re.split(r'(?m)(?=^\[[A-Z][^\n]*\]\n)', knowledge)
+    for index, section in enumerate(sections):
+        if not section.startswith('[PREFERENSI]\n'):
+            continue
+        section = re.sub(r'<!-- john:sqlite-pref -->.*?<!-- /john:sqlite-pref -->', '', section, flags=re.DOTALL)
+        kept = []
+        for line in section.splitlines():
+            body = re.sub(r'^\s*[-*]\s*(?:\[[^\]]*\]\s*)?', '', line).strip()
+            if body == preference.strip():
+                continue
+            kept.append(line)
+        sections[index] = '\n'.join(kept).rstrip() + '\n\n'
+    return ''.join(sections).rstrip()
 
 
 def verified_sender_name(event, *, read_config):

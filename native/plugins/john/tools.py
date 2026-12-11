@@ -89,6 +89,9 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                 ):
                     raise PermissionError('Akses ditolak: nomor pengirim belum terdaftar di whitelist kontak.')
             result = dispatch(store, caller, name, args, read_config, read_session, dispatch_native)
+            if ((name == 'john_notes' and args['action'] in {'save', 'delete'})
+                    or (name in {'john_contacts', 'john_vault'} and args['action'] == 'save')):
+                _maybe_sync_knowledge_mirror(store, read_config)
             if name in {'john_tasks', 'john_agenda'} and args['action'] == 'list':
                 from .quick_lists import list_display
                 display = list_display(result, name, args.get('category'), store=store)
@@ -117,6 +120,21 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
     except OSError:
         return json.dumps({'ok': False, 'error_type': 'FileError',
                            'error': 'Berkas belum dapat diakses. Jangan mengklaim bukti atau ekspor sudah tersimpan.'})
+
+
+def _maybe_sync_knowledge_mirror(store, read_config):
+    # A committed business mutation must succeed even when its derived mirror fails.
+    try:
+        from .identity import owner_aliases
+        from .knowledge import default_knowledge_root
+        from .memory_index import sync_business_knowledge
+        configured = (read_config('JOHN_KNOWLEDGE_ROOT', '') or '').strip()
+        root = Path(configured) if configured else default_knowledge_root(__file__)
+        if root.is_dir():
+            aliases = owner_aliases(read_config('JOHN_OWNER_IDS', '') or '')
+            sync_business_knowledge(store, root, owner_aliases_set=aliases)
+    except Exception:
+        pass
 
 
 def configured_vault(store, read_config):

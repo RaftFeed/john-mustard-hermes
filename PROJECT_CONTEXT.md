@@ -106,6 +106,8 @@ results below are not a current live-state check.
   match; manual or unknown existing files stay intact.
 - Open commitments are never evicted by closed history. Stale (>7-day) work
   remains actionable; automatic capture requires an explicit work deliverable.
+  Nightly closure requires matching, explicit completed-work evidence from a
+  cited owner user turn; summaries, assistant turns and future plans cannot close.
   Weekly review stages skill/core suggestions, scoped done inventory (no invented
   completion dates) and WA calibration. Rejection/undo evidence decays weekly;
   lifetime counters remain intact. Early-Monday reflection belongs to Sunday.
@@ -113,6 +115,9 @@ results below are not a current live-state check.
   WIB. Prior live config selected `*/30 8-20 * * *`; current schedule needs
   readback. Sent signals have fingerprint cooldown; suppressed signals have
   a separate two-hour evaluation cooldown. Generic triage timeout is 45 seconds.
+  Ordinary nudges defer for 10 minutes after owner-profile WhatsApp activity;
+  urgent alerts and Monday reviews bypass this. Repeated task/commitment/hygiene
+  fingerprints use capped exponential backoff; operational cooldowns stay fixed.
 - Urgent companion: `john.heartbeat.urgent`, `*/5 7-20 * * *` WIB, no-agent/
   local delivery. Configure/pause manages both jobs; existing authorized ticks
   install a missing companion. A manually disabled companion stays disabled
@@ -143,6 +148,13 @@ results below are not a current live-state check.
   modes, and automatic `memory_sync` after dashboard mutations to notes,
   contacts, or vault. Preferences stay outside FTS while visible in graph and
   backlinks. No retired hybrid modules.
+- WhatsApp notes/save-delete, contacts/save and vault/save sync existing knowledge
+  nonfatally. Only hash-matching generated note mirrors may be removed on delete;
+  manual edits stay protected. Owner SQLite communication preference owns a
+  managed block in `preferences/rafid_comm.md`; persona removes duplicate context.
+- Owner distillation includes current personal WA highlights/open commitments/
+  scoped done-todo count. Weekly review stages up to five safe candidate pairs
+  from 20 active facts for owner confirmation, never auto-superseding facts.
 - Sheets uses actual message-send WIB time and original chatlog. Finance
   retains category/nominal; private photo evidence uses per-user folders.
   No invented times/evidence links or public sharing.
@@ -173,6 +185,17 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+
+- **2026-12-11, Batch 5 implementation:** active-chat defer/adaptive backoff,
+  nonfatal WA write sync with hash-safe note deletion, cross-source reflection,
+  grounded commitment closure, managed preferences and owner-reviewed weekly
+  fact candidates implemented. Independent review fixed incomplete/future closure
+  claims, equal-timestamp preference selection and stale deleted mirrors.
+  Final isolated 23-module Python gate: 253 ran, 252 passed/1 platform skip;
+  npm: 37 passed/1 runtime-only skip. Frozen files, package.json and existing
+  assertions unchanged; legacy tool fixture now uses an isolated knowledge root.
+  Pinned-Hermes integration/deployment and actual WA receipt remain unverified.
+  Plan: `docs/plans/2026-12-11-living-agent-batch5-polish.md`.
 
 - **2026-12-09, Memory Explorer Direct View & Inferred Graph Edges:**
   added `sync_business_knowledge` (`people/`, `facts/`, `group_notes/`, `vault/`),
@@ -219,14 +242,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   live nightly/Monday receipt remains unverified. Unknown stale legacy mirrors
   cannot be safely attributed, so remain protected. Email intake is outside this batch.
   Plan: `docs/plans/2026-12-09-living-agent-batch2.md`.
-- **2026-12-09, Batch 1 implementation:** heartbeat/urgent cron/retrieval changes
-  described above are implemented. Final isolated native suite: 158 passed;
-  independent reviewer reran all 32 new regressions and approved the fixes.
-  Final npm: 31 passed/1 skipped; diff whitespace and scoped security review
-  passed. No frozen files or existing assertions changed. Full pinned-Hermes
-  integration was not available locally. GitHub run `48294250005` passed CI and
-  the official VPS gate/deployer; receiver readback confirmed active `0bc0de8`
-  and health `connected`. Actual phone receipt and companion-cron activation
-  after the next heartbeat tick remain unverified.
-  Plan: `docs/plans/2026-12-09-living-agent-batch1.md`.
-  Pre-existing untracked playground spec is untouched.

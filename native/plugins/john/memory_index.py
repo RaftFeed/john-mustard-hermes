@@ -940,6 +940,75 @@ def _sync_extra_mirror(store, root, folder, filename, content):
         return 'seeded' if existing is None else 'refreshed'
 
 
+def _group_note_filename(chat_id, key):
+    chat_key, stem = safe_chat_key(chat_id), _safe_stem(key)
+    if not chat_key or not stem:
+        return ''
+    filename = f'{chat_key}__{stem}.md'[:120]
+    return filename if filename.endswith('.md') else filename[:117] + '.md'
+
+
+def _current_note_mirrors(store, aliases, folder):
+    if folder == 'facts':
+        placeholders = ','.join('?' for _ in aliases)
+        rows = store.db.execute(
+            f'SELECT key FROM notes WHERE chat_id IN ({placeholders}) '
+            "AND key != 'preferensi_komunikasi_john' AND TRIM(COALESCE(content, '')) != ''", aliases,
+        )
+        return {f'{_safe_stem(row[0])}.md' for row in rows if _safe_stem(row[0])}
+    rows = store.db.execute(
+        "SELECT chat_id, key FROM notes WHERE chat_id LIKE '%@g.us' "
+        "AND TRIM(COALESCE(content, '')) != ''")
+    return {_group_note_filename(str(row[0] or '').strip(), str(row[1] or '').strip()) for row in rows}
+
+
+def _prune_deleted_note_mirrors(store, root, owner_aliases_set):
+    """Delete only unchanged managed note mirrors whose business source is gone."""
+    aliases = tuple(sorted({str(a) for a in owner_aliases_set or () if a}))
+    removed = 0
+    prefix = 'john_reflection_mirror:'
+    try:
+        managed = store.db.execute(
+            'SELECT key, value FROM bot_settings WHERE key LIKE ? OR key LIKE ?',
+            (prefix + 'facts/%', prefix + 'group_notes/%'),
+        ).fetchall()
+        for row in managed:
+            key, digest = str(row[0]), str(row[1])
+            if not key.startswith(prefix) or not re.fullmatch(r'[a-f0-9]{64}', digest):
+                continue
+            rel = key[len(prefix):]
+            parts = PurePosixPath(rel).parts
+            if len(parts) != 2 or parts[0] not in {'facts', 'group_notes'} or (parts[0] == 'facts' and not aliases):
+                continue
+            try:
+                _, path, _ = _safe_rel_path(root, rel)
+                if not path.is_file():
+                    continue
+                lock = path.with_name(f'.{path.name}.lock')
+                _private_file(lock)
+                with exclusive_lock(lock):
+                    # Re-read SQLite after the file lock so an intervening save wins.
+                    current = _current_note_mirrors(store, aliases, parts[0])
+                    if parts[1] in current:
+                        continue
+                    _, path, _ = _safe_rel_path(root, rel)
+                    _private_file(path)
+                    if not path.is_file() or path.stat().st_size > MAX_NOTE_BYTES:
+                        continue
+                    if hashlib.sha256(path.read_text(encoding='utf-8').encode('utf-8')).hexdigest() != digest:
+                        continue
+                    frozen.check_write_allowed(str(path))
+                    path.unlink()
+                    with store.db:
+                        store.db.execute('DELETE FROM bot_settings WHERE key=? AND value=?', (key, digest))
+                    removed += 1
+            except (OSError, UnicodeError, ValueError):
+                continue
+    except sqlite3.Error:
+        pass  # Missing/older schemas cannot establish that a source was deleted.
+    return removed
+
+
 def sync_business_knowledge(store, knowledge_root, *, owner_aliases_set=None):
     from .reflection import run_deterministic_hygiene
     root = Path(knowledge_root).resolve()
@@ -957,13 +1026,9 @@ def sync_business_knowledge(store, knowledge_root, *, owner_aliases_set=None):
                 chat_id = str(row['chat_id'] or '').strip()
                 key = str(row['key'] or '').strip()
                 content = str(row['content'] or '').strip()
-                chat_key = safe_chat_key(chat_id)
-                stem = _safe_stem(key)
-                if not chat_key or not stem:
+                filename = _group_note_filename(chat_id, key)
+                if not filename:
                     continue
-                filename = f'{chat_key}__{stem}.md'[:120]
-                if not filename.endswith('.md'):
-                    filename = filename[:117] + '.md'
                 if filename in seen_group:
                     continue
                 seen_group.add(filename)
@@ -1004,12 +1069,14 @@ def sync_business_knowledge(store, knowledge_root, *, owner_aliases_set=None):
                     synced_vault += 1
     except (OSError, sqlite3.Error):
         pass
+    pruned_notes = _prune_deleted_note_mirrors(store, root, owner_aliases_set)
     idx_res = ensure_index_fresh(root, force=True)
     return {
         'synced_contacts': hygiene.get('seeded_contacts', 0) + hygiene.get('refreshed_contacts', 0),
         'synced_owner_notes': hygiene.get('seeded_notes', 0) + hygiene.get('refreshed_notes', 0),
         'synced_group_notes': synced_group_notes,
         'synced_vault': synced_vault,
+        'pruned_notes': pruned_notes,
         'index': idx_res,
         'total': idx_res['total'],
     }

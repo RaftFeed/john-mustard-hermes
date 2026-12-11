@@ -1,5 +1,13 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Living Agent Batch 5 - 2026-12-11
+
+- Heartbeat biasa menunda nudge saat chat WhatsApp owner aktif dalam 10 menit terakhir, tanpa mengonsumsi claim atau cooldown kirim. Alert WA mendesak dan review Senin tetap dikirim. Sinyal tugas/komitmen/kebersihan memori berulang memakai backoff bertahap; alert operasional tetap memakai cooldown tetap.
+- Mutasi `john_notes` (save/delete), `john_contacts` (save), dan `john_vault` (save) langsung menyinkronkan mirror knowledge jika direktori tersedia. Kegagalan mirror tidak menggagalkan mutasi bisnis. Penghapusan hanya membersihkan mirror catatan yang masih cocok dengan hash terkelola; edit manual tetap dilindungi.
+- Refleksi membaca ringkasan WA personal hari itu sebelum merangkum owner, dengan konteks komitmen terbuka dan jumlah todo selesai dalam scope owner. Penutupan komitmen otomatis membutuhkan bukti selesai pada turn user yang valid serta kecocokan isi komitmen; assistant, pertanyaan, negasi, dan rencana mendatang tidak menjadi bukti.
+- Preferensi komunikasi SQLite disinkronkan ke blok terkelola `preferences/rafid_comm.md` tanpa menimpa bullet manual. Konteks persona tetap memakai preferensi SQLite sebagai sumber utama dan menghapus duplikasi mirror.
+- Review mingguan menilai maksimal 20 fakta aktif dan menampilkan maksimal 5 kandidat superseded dengan alasan untuk konfirmasi owner. Path harus aman, ada, dan tetap aktif; tidak ada fakta yang otomatis ditandai superseded.
+
 ## Living Agent Batch 4 - 2026-12-09
 
 - Knowledge punya tab **Graf Memori** dengan navigasi folder, pencarian FTS5, graf Canvas, pembaca Markdown, dan backlinks. Graf dibatasi 400 catatan; pencarian tetap bisa menemukan catatan di luar graf. Panel memakai tampilan monokrom dashboard, pilihan Daftar/Graf/Catatan di ponsel, serta dukungan reduced motion dan keyboard.

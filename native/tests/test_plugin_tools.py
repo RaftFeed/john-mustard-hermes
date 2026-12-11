@@ -25,7 +25,8 @@ class PluginToolTests(unittest.TestCase):
         self.path = Path(self.home.name) / 'bot.db'
         with closing(sqlite3.connect(legacy.LegacyStoreTests.fixture)) as source, closing(sqlite3.connect(self.path)) as target:
             source.backup(target)
-        self.config = {'JOHN_DB_PATH': str(self.path), 'JOHN_OWNER_IDS': '15551230001,90001@lid'}
+        self.config = {'JOHN_DB_PATH': str(self.path), 'JOHN_OWNER_IDS': '15551230001,90001@lid',
+                       'JOHN_KNOWLEDGE_ROOT': str(Path(self.home.name) / 'knowledge')}
         self.session = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': '90001@lid',
                         'HERMES_SESSION_USER_ID': '90001@lid', 'HERMES_SESSION_CHAT_TYPE': 'dm'}
 

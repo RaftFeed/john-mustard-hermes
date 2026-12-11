@@ -63,6 +63,13 @@ COOLDOWN_SECONDS = {
     'personal_wa_alert': 6 * 3600,
 }
 
+_FATIGUE_CAP_SECONDS = {
+    'todo_overdue': 72 * 3600,
+    'commitment_due': 72 * 3600,
+    'memory_hygiene': 48 * 3600,
+    'todo_urgent': 48 * 3600,
+}
+
 _KEY_CHAT = 'john_heartbeat_chat'
 _KEY_SCHEDULE = 'john_heartbeat_schedule'
 _KEY_JOB = 'john_heartbeat_job_id'
@@ -316,9 +323,12 @@ def _scan_memory_hygiene(store, aliases, knowledge_root, now_dt):
     if unsynced_contacts == 0 and unsynced_notes == 0 and not bloated_files:
         return []
 
+    digest = hashlib.sha256(json.dumps(
+        [unsynced_contacts, unsynced_notes, bloated_files], sort_keys=True,
+    ).encode('utf-8')).hexdigest()[:12]
     return [{
         'kind': 'memory_hygiene',
-        'fingerprint': f"memory:hygiene:{now_dt.strftime('%Y-%m-%d')}",
+        'fingerprint': f'memory:hygiene:{digest}',
         'unsynced_contacts': unsynced_contacts,
         'unsynced_notes': unsynced_notes,
         'bloated_files': bloated_files[:5],
@@ -574,20 +584,54 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     return signals
 
 
+def _owner_active_recently(home, now_sec, window_seconds=600):
+    """Inspect the owner profile's recent WhatsApp activity without creating a DB."""
+    if not home:
+        return False
+    path = Path(home) / 'state.db'
+    if not path.is_file():
+        return False
+    try:
+        from .reflection import _to_epoch_seconds
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as conn:
+            conn.execute('PRAGMA busy_timeout=5000')
+            rows = conn.execute(
+                "SELECT m.timestamp FROM messages m JOIN sessions s ON s.id=m.session_id "
+                "WHERE s.source='whatsapp' ORDER BY m.id DESC LIMIT 5"
+            )
+            timestamps = [ts for row in rows if (ts := _to_epoch_seconds(row[0])) is not None]
+        return bool(timestamps and 0 <= now_sec - max(timestamps) <= window_seconds)
+    except (sqlite3.Error, OSError, ValueError):
+        return False
+
+
+def _cooldown_timestamp(entry):
+    return entry.get('ts') if isinstance(entry, dict) else entry
+
+
+def _cooldown_count(entry):
+    count = entry.get('count', 1) if isinstance(entry, dict) else 1
+    return max(1, count) if type(count) is int else 1
+
+
 def filter_fresh_signals(signals, cooldowns, *, now_sec=None):
     """Keep only signals outside their per-fingerprint cooldown; prune stale cooldowns."""
     current = time.time() if now_sec is None else float(now_sec)
-    pruned = {
-        fp: float(ts) for fp, ts in (cooldowns or {}).items()
-        if isinstance(ts, (int, float)) and (current - float(ts)) < COOLDOWN_RETENTION_SECONDS
-    }
+    pruned = {}
+    for fp, entry in (cooldowns or {}).items():
+        ts = _cooldown_timestamp(entry)
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool) and current - ts < COOLDOWN_RETENTION_SECONDS:
+            pruned[fp] = entry
     fresh = []
     for item in signals:
         fp = item.get('fingerprint', '')
         kind = item.get('kind', '')
         ttl = COOLDOWN_SECONDS.get(kind, 12 * 3600)
         last_sent = pruned.get(fp)
-        if last_sent is None or (current - last_sent) >= ttl:
+        if last_sent is not None and kind in _FATIGUE_CAP_SECONDS:
+            multiplier = 2 ** min(2, max(0, _cooldown_count(last_sent) - 1))
+            ttl = min(_FATIGUE_CAP_SECONDS[kind], ttl * multiplier)
+        if last_sent is None or (current - _cooldown_timestamp(last_sent)) >= ttl:
             fresh.append(item)
     return fresh, pruned
 
@@ -947,6 +991,9 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     quiet_payload['personal_wa_triage_error'] = triage_err
                 return _record(quiet_payload)
 
+            if not alert and not weekly and _owner_active_recently(home, now_sec):
+                return _record({'status': 'deferred_active_chat', 'fresh_signals': len(fresh)})
+
             slot_key = (alert_key or (f"john_heartbeat_claim:weekly:{weekly['week']}" if weekly else None)
                         or f"john_heartbeat_claim:{now_dt.strftime('%Y-%m-%d-%H')}-{now_dt.minute // 30}")
             try:
@@ -1017,7 +1064,11 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             for item in fresh:
                 fp = item.get('fingerprint')
                 if fp:
-                    pruned[fp] = now_sec
+                    if alert or weekly:
+                        pruned[fp] = now_sec
+                    else:
+                        count = _cooldown_count(pruned[fp]) + 1 if fp in pruned else 1
+                        pruned[fp] = {'ts': now_sec, 'count': count}
             store.set_setting(_KEY_COOLDOWNS, json.dumps(pruned))
             sent_alert_ids = [
                 aid
@@ -1061,7 +1112,7 @@ def _heartbeat_main(database, original_owner_aliases_tuple, *, urgent_only=False
     except Exception:
         raise RuntimeError('HEARTBEAT_RUN_FAILED') from None
     if not isinstance(result, dict) or result.get('status') not in {
-        'sent', 'already_sent', 'quiet', 'quiet_hours', 'suppressed', 'paused',
+        'sent', 'already_sent', 'quiet', 'quiet_hours', 'suppressed', 'paused', 'deferred_active_chat',
     }:
         code = result.get('error', 'HEARTBEAT_RUN_FAILED') if isinstance(result, dict) else 'HEARTBEAT_RUN_FAILED'
         raise RuntimeError(code) from None
