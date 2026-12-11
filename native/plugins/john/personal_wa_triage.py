@@ -54,6 +54,15 @@ _INJECTION_RE = re.compile(
     r')'
 )
 
+_EXCLUDED_COURSE_RE = re.compile(
+    r'(?:\bKI\b'
+    r'|(?i:\bkeamanan\s+informasi\b)'
+    r'|(?i:(?:#|\b)kemin\b)'
+    r'|(?i:\b(?:course|ss\s+course|tugas)\s+unic\b)'
+    r'|(?i:#ki\b))'
+)
+_MULTI_ITEM_DIGEST_RE = re.compile(r'\*\[2\]\*')
+
 _STOPWORDS = frozenset({
     'yang', 'dan', 'atau', 'dari', 'untuk', 'dengan', 'pada', 'akan', 'bisa',
     'hari', 'ini', 'itu', 'besok', 'nanti', 'jam', 'wib', 'tolong', 'mohon',
@@ -91,6 +100,7 @@ _EXTRACTOR_SYSTEM_PROMPT = (
     '- Jangan menggandakan pesan yang sama menjadi notify_owner bila sudah dibuat create_todo/create_reminder.\n'
     '- Beri confidence >= 0.85 pada tugas/acara hanya jika tanggal/waktu atau deliverable eksplisit dan tidak ambigu.\n'
     '- Jika ragu atau waktu kabur (misal "kapan-kapan", "minggu depan" tanpa tanggal), beri confidence 0.60-0.78.\n'
+    '- Abaikan (jangan ekstrak / keluarkan ignore) tugas, acara, atau info mata kuliah Keamanan Informasi (KI / #kemin / Course Unic) karena owner tidak mengambil mata kuliah tersebut.\n'
     '- Jika hanya obrolan santai, meme, atau basa-basi tanpa tugas/jadwal/komitmen/info penting, keluarkan {"candidates": []}.\n'
     '- Dilarang mengarang ID, tanggal, atau memakai em dash (—) / en dash (–).\n'
 )
@@ -118,6 +128,21 @@ def _clean_text(value, limit=240):
 
 def is_urgent_message(text):
     return bool(URGENT_KEYWORD_RE.search(str(text or '')))
+
+
+def _is_excluded_course_candidate(raw_candidate, src_msg):
+    """Skip Keamanan Informasi (KI / #kemin / Course Unic) items not taken by owner."""
+    parts = [
+        raw_candidate.get('title', ''),
+        raw_candidate.get('description', ''),
+        raw_candidate.get('source_snippet', ''),
+        raw_candidate.get('reason', ''),
+    ]
+    body = str((src_msg or {}).get('body') or '')
+    quoted = str((src_msg or {}).get('quoted_body') or '')
+    if not _MULTI_ITEM_DIGEST_RE.search(body):
+        parts.extend((body, quoted))
+    return any(_EXCLUDED_COURSE_RE.search(str(part or '')) for part in parts)
 
 
 def ensure_personal_wa_bot_tables(db):
@@ -638,6 +663,9 @@ def apply_candidates(store, caller, candidates, *, chat_meta, messages_by_id,
             skipped += 1
             continue
         if _INJECTION_RE.search(title) or _INJECTION_RE.search(description):
+            skipped += 1
+            continue
+        if _is_excluded_course_candidate(raw, src_msg):
             skipped += 1
             continue
 
