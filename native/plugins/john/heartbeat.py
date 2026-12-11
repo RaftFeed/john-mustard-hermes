@@ -991,7 +991,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     quiet_payload['personal_wa_triage_error'] = triage_err
                 return _record(quiet_payload)
 
-            if not alert and not weekly and _owner_active_recently(home, now_sec):
+            if not force and not alert and not weekly and _owner_active_recently(home, now_sec):
                 return _record({'status': 'deferred_active_chat', 'fresh_signals': len(fresh)})
 
             slot_key = (alert_key or (f"john_heartbeat_claim:weekly:{weekly['week']}" if weekly else None)

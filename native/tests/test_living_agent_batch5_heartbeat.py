@@ -169,6 +169,12 @@ class Batch5HeartbeatTests(unittest.TestCase):
                 patch('john.heartbeat.run_heartbeat', return_value={'status': 'deferred_active_chat'}):
             self.assertEqual(_heartbeat_main(self.db, self.owner_aliases)['status'], 'deferred_active_chat')
 
+    def test_force_bypasses_recent_activity_deferral(self):
+        self.configure()
+        self.activity(self.now_sec - 60)
+        result = self.tick(force=True, send_fn=lambda *_: True, llm_call=lambda *_: 'Cek laporan, Lord Rafid.')
+        self.assertEqual(result['status'], 'sent')
+
 
 if __name__ == '__main__':
     unittest.main()

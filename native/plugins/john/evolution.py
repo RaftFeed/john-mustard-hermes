@@ -562,11 +562,12 @@ def _validated_supersede_candidates(root, candidates, snapshot):
                     raise ValueError('Fakta tidak aktif.')
                 paths.append(rel)
             pair = tuple(paths)
+            pair_key = tuple(sorted(pair))
             reason = candidate.get('reason')
-            if not isinstance(reason, str) or not reason.strip() or pair[0] == pair[1] or pair in seen:
+            if not isinstance(reason, str) or not reason.strip() or pair[0] == pair[1] or pair_key in seen:
                 continue
             accepted.append({'old_path': pair[0], 'new_path': pair[1], 'reason': _clean_text(reason, 240)})
-            seen.add(pair)
+            seen.add(pair_key)
             if len(accepted) >= 5:
                 break
         except (OSError, UnicodeError, ValueError):

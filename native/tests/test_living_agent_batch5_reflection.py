@@ -204,6 +204,15 @@ class Batch5ReflectionTests(unittest.TestCase):
         self.assertNotIn('- [2026-12-10] Jawab singkat', result)
         self.assertIn('[FAKTA]\nJawab singkat', result)
 
+    def test_persona_dedup_drops_empty_preference_header(self):
+        knowledge = ('[PREFERENSI]\n<!-- john:sqlite-pref -->\n'
+                     '- SQLite: Jawab singkat\n<!-- /john:sqlite-pref -->\n'
+                     '- [2026-12-10] Jawab singkat\n\n'
+                     '[FAKTA]\n- Fakta aktif\n')
+        result = persona._dedupe_communication_preference(knowledge, 'Jawab singkat')
+        self.assertNotIn('[PREFERENSI]', result)
+        self.assertEqual(result, '[FAKTA]\n- Fakta aktif')
+
 
 if __name__ == '__main__':
     unittest.main()

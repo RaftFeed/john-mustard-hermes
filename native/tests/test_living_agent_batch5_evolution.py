@@ -41,6 +41,14 @@ class WeeklyFactReviewTests(unittest.TestCase):
         self.assertEqual({item['path'] for item in captured[0]['active_facts_snapshot']},
                          {'facts/old.md', 'facts/new.md'})
 
+    def test_deduplicates_reversed_supersede_pair(self):
+        self.fact('old.md')
+        self.fact('new.md', body='# Contact\n- Email is new@example.test')
+        pair = {'old_path': 'facts/old.md', 'new_path': 'facts/new.md', 'reason': 'Alamat email berubah.'}
+        reversed_pair = {'old_path': 'facts/new.md', 'new_path': 'facts/old.md', 'reason': 'Duplikat terbalik.'}
+        result = self.review([pair, reversed_pair])
+        self.assertEqual(result['supersede_candidates'], [pair])
+
     def test_snapshot_is_recent_bounded_and_skips_temporal_and_oversized_notes(self):
         from john.evolution import _active_facts_snapshot
         for day in range(1, 26):

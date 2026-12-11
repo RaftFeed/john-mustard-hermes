@@ -316,8 +316,8 @@ def _dedupe_communication_preference(knowledge, preference):
             if body == preference.strip():
                 continue
             kept.append(line)
-        sections[index] = '\n'.join(kept).rstrip() + '\n\n'
-    return ''.join(sections).rstrip()
+        sections[index] = '\n'.join(kept).rstrip() + '\n\n' if any(line.strip() for line in kept[1:]) else ''
+    return ''.join(sections).strip()
 
 
 def verified_sender_name(event, *, read_config):
