@@ -1996,6 +1996,140 @@ class PersonalWaPluginTests(unittest.TestCase):
         finally:
             bot_check.close()
 
+    def test_excluded_ki_course_skipped_in_academic_info_without_blocking_other_courses(self):
+        from datetime import datetime, timedelta, timezone
+        from john.identity import Caller
+        from john.personal_wa import PersonalWaStore
+        from john.personal_wa_triage import _EXTRACTOR_SYSTEM_PROMPT, run_triage_cycle
+        from john.store import Store
+
+        self.assertIn('Keamanan Informasi', _EXTRACTOR_SYSTEM_PROMPT)
+        wib = timezone(timedelta(hours=7))
+        now_dt = datetime(2026, 12, 11, 14, 25, tzinfo=wib)
+        now_sec = now_dt.timestamp()
+
+        pwa = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        bot = Store(self.bot_db)
+        caller = Caller('90001@lid', ('628111', '90001@lid'), owner=True)
+        try:
+            pwa.whitelist_add(
+                chat_id='120363423532390906@g.us',
+                chat_name='Academic Info Ilkomerz 61',
+                role_label='kampus',
+            )
+            with pwa.db:
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES (?, ?, ?, ?, 0, ?, ?, ?, '', '', NULL)''',
+                    (
+                        '120363423532390906@g.us',
+                        'm-ki-unic',
+                        'Aditya',
+                        '62811@s.whatsapp.net',
+                        now_sec - 120,
+                        'Tugas KI all paralel yaitu pengumpulan hasil SS Course Unic ke google form, deadline Sabtu jam 23:59',
+                        '',
+                    ),
+                )
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES (?, ?, ?, ?, 0, ?, ?, ?, '', '', NULL)''',
+                    (
+                        '120363423532390906@g.us',
+                        'm-ki-quote',
+                        'CallMe_Marbot',
+                        '62812@s.whatsapp.net',
+                        now_sec - 90,
+                        '*[Update] Video Rekaman Demo [K2]* _sekarang untuk [ALL]_',
+                        'Keamanan informasi K2 Membuat video rekaman demo lengkap (wajib), deadline Senin 14 Desember 2026',
+                    ),
+                )
+                pwa.db.execute(
+                    '''INSERT INTO messages
+                       (chat_id, message_id, sender_name, sender_jid, from_me, ts, body, quoted_body, media_kind, media_hint, processed_at)
+                       VALUES (?, ?, ?, ?, 0, ?, ?, ?, '', '', NULL)''',
+                    (
+                        '120363423532390906@g.us',
+                        'm-digest',
+                        'CallMe_Marbot',
+                        '62812@s.whatsapp.net',
+                        now_sec - 60,
+                        (
+                            '🌄*[Pengingat Tugas]*\n'
+                            '🟠 *[1]* *Proyek Akhir AI*\n'
+                            '*├─* Besok (12 Des 2026 23:59)\n'
+                            '*└─* `#ai [ALL]`\n'
+                            '🟢 *[2]* *Video Rekaman Demo*\n'
+                            '*├─* H-3 (Sen, 14 Des 2026 23:59)\n'
+                            '*└─* `#kemin [ALL]`'
+                        ),
+                        '',
+                    ),
+                )
+
+            tri = run_triage_cycle(
+                pwa,
+                bot,
+                caller,
+                now=int(now_dt.timestamp() * 1000),
+                llm_call=lambda _s, _u: json.dumps({
+                    'candidates': [
+                        {
+                            'action': 'create_todo',
+                            'confidence': 0.92,
+                            'source_message_id': 'm-ki-unic',
+                            'source_snippet': 'pengumpulan hasil SS Course Unic ke google form',
+                            'title': 'Kumpulkan hasil SS Course Unic',
+                            'description': 'Tugas KI all paralel; pengumpulan melalui Google Form.',
+                            'deadline': '2026-12-12T23:59:00+07:00',
+                            'category': 'campus',
+                        },
+                        {
+                            'action': 'create_todo',
+                            'confidence': 0.90,
+                            'source_message_id': 'm-ki-quote',
+                            'source_snippet': 'Video Rekaman Demo sekarang untuk ALL',
+                            'title': 'Video Rekaman Demo',
+                            'description': 'Deadline Senin 14 Desember 2026',
+                            'deadline': '2026-12-14T23:59:00+07:00',
+                            'category': 'campus',
+                        },
+                        {
+                            'action': 'create_todo',
+                            'confidence': 0.94,
+                            'source_message_id': 'm-digest',
+                            'source_snippet': 'Video Rekaman Demo #kemin [ALL]',
+                            'title': 'Video Rekaman Demo',
+                            'description': '#kemin [ALL]',
+                            'deadline': '2026-12-14T23:59:00+07:00',
+                            'category': 'campus',
+                        },
+                        {
+                            'action': 'create_todo',
+                            'confidence': 0.95,
+                            'source_message_id': 'm-digest',
+                            'source_snippet': 'Proyek Akhir AI #ai [ALL]',
+                            'title': 'Proyek Akhir AI',
+                            'description': '#ai [ALL]',
+                            'deadline': '2026-12-12T23:59:00+07:00',
+                            'category': 'campus',
+                        },
+                    ],
+                }),
+            )
+            self.assertEqual(tri['auto_applied'], 1)
+            self.assertEqual(tri['pending_added'], 0)
+            self.assertEqual(tri['alerts_added'], 0)
+            self.assertEqual(tri['skipped'], 3)
+            self.assertEqual([a['title'] for a in tri['actions']], ['Proyek Akhir AI'])
+            active_tasks = [t['task'] for t in bot.tasks(caller, include_done=False)]
+            self.assertEqual(active_tasks, ['Proyek Akhir AI'])
+        finally:
+            pwa.close()
+            bot.close()
+
 
 if __name__ == '__main__':
     unittest.main()
