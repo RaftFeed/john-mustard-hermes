@@ -307,3 +307,29 @@ button.memory-backlink{display:block;width:100%;padding:12px 0;border:0;border-b
 @media(max-width:1150px){.memory-grid,.memory-grid[data-nav=closed]{grid-template-columns:220px minmax(0,1fr);height:auto;min-height:0}.memory-grid[data-nav=closed]{grid-template-columns:minmax(0,1fr)}.memory-reader{grid-column:1/-1;border-left:0;border-top:1px solid #303030;max-height:none;padding:24px}.memory-reader .memory-markdown{max-width:85ch}.memory-nav{max-height:680px}.memory-canvas-wrap{min-height:460px}.memory-note-list{max-height:430px}}
 @media(max-width:720px){.memory-grid,.memory-grid[data-nav=closed],.memory-grid[data-layout=graph],.memory-grid[data-layout=reader]{display:block;border-radius:7px}.memory-grid[data-nav=closed]>.memory-nav,.memory-grid[data-layout=graph]>.memory-reader,.memory-grid[data-layout=reader]>.memory-graph-pane{display:block}.memory-nav-toggle,.memory-mode-group,.memory-quick-new{display:none}.memory-pane-switch{display:flex;gap:5px;margin-bottom:12px}.memory-pane-switch button{flex:1;font-size:12px;min-height:42px;background:transparent;border-color:#383838;color:#a6a6a6}.memory-pane-switch button[aria-pressed=true]{color:#000;background:#fff;border-color:#fff}.memory-grid[data-pane=list]>.memory-pane:not(.memory-nav),.memory-grid[data-pane=graph]>.memory-pane:not(.memory-graph-pane),.memory-grid[data-pane=note]>.memory-pane:not(.memory-reader){display:none}.memory-nav{border:0;padding:20px 16px;max-height:none}.memory-note-list{max-height:60vh}.memory-reader{border:0;padding:20px 16px;max-height:none;min-height:400px}.memory-canvas-wrap{min-height:430px;min-height:min(65dvh,520px)}.memory-toolbar{padding:12px;gap:8px}.memory-toolbar button{min-height:40px;padding:7px 10px}.memory-toolbar .check-label{font-size:12px}.memory-editor{min-height:50vh}.memory-status{font-size:11px}.memory-folders{gap:7px}button.memory-folder{min-height:34px;font-size:12px}.memory-note-actions button{min-height:40px;font-size:12px}.memory-reader-heading h2{font-size:23px}}
 @media(pointer:coarse){.memory-note-item,.memory-backlink{min-height:44px}.memory-markdown button{min-height:28px}}
+
+/* Hermes v1.0 usability: Simple mode, Split View, Command Palette */
+.top-actions button[aria-pressed=true]{background:#fff;color:#000}
+.simple-mode .tech-detail{display:none!important}
+.workspace-panes{flex:1;display:flex;min-width:0}
+.workspace-panes.has-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,42%);align-items:start}
+.split-pane{border-left:1px solid #303030;background:#080808;min-height:calc(100dvh - 130px);max-height:calc(100dvh - 66px);position:sticky;top:66px;overflow:auto;padding:22px 24px}
+.split-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #303030;margin-bottom:16px}
+.split-actions{display:flex;gap:6px}
+.split-actions button{min-height:32px;padding:4px 10px;font-size:12px}
+.split-row,.split-note-btn{display:block;width:100%;text-align:left;padding:12px 0;border:0;border-bottom:1px solid #242424;background:transparent;color:#fff;border-radius:0}
+.split-note-btn{padding:12px 10px;border-radius:5px;min-height:44px}
+.split-note-btn:hover{background:#151515}
+.split-row strong,.split-note-btn strong{display:block;font-size:13px;font-weight:500;margin-bottom:3px;overflow-wrap:anywhere}
+.split-row small,.split-note-btn small{display:block;font-size:12px;color:#a6a6a6}
+@media(max-width:1099px){.split-only,.split-pane{display:none!important}.workspace-panes.has-split{display:block}}
+@media(max-width:720px){#cmd-open{padding:6px 8px;font-size:11px}#simple-toggle{padding:6px 8px;font-size:11px}}
+.cmd-palette{padding:0;max-width:560px;width:calc(100% - 28px);border:1px solid #454545;background:#0d0d0d}
+.cmd-head{padding:14px 16px;border-bottom:1px solid #303030}
+.cmd-head input{width:100%;border:0;background:transparent;padding:4px 0;min-height:32px;outline:none;box-shadow:none}
+.cmd-results{max-height:360px;overflow:auto;padding:8px}
+.cmd-item{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;background:transparent;color:#fff;padding:10px 12px;border-radius:5px;min-height:40px;font-weight:450}
+.cmd-item:hover,.cmd-item.active{background:#fff;color:#000}
+.cmd-item small{font-size:12px;color:#a6a6a6;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-item:hover small,.cmd-item.active small{color:#333}
+.cmd-empty{padding:16px 12px;margin:0;font-size:13px}

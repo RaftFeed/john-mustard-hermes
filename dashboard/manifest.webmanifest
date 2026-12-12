@@ -1,0 +1,18 @@
+{
+  "name": "John Mustard",
+  "short_name": "John",
+  "description": "Ruang kendali pribadi John Mustard.",
+  "start_url": "/dashboard/",
+  "scope": "/dashboard/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/dashboard/assets/john-mustard-source.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

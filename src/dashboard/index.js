@@ -11,6 +11,8 @@ const files = { "": ["index.html","text/html"], "/": ["index.html","text/html"],
   "/portrait.js": ["portrait.js","text/javascript"],
   "/memory-graph.js": ["memory-graph.js","text/javascript"],
   "/memory-explorer.js": ["memory-explorer.js","text/javascript"],
+  "/manifest.webmanifest": ["manifest.webmanifest","application/manifest+json"],
+  "/sw.js": ["sw.js","text/javascript"],
   ...Object.fromEntries(["three.module.js","three.core.min.js","AsciiEffect.js"].map(name=>["/vendor/"+name,["vendor/"+name,"text/javascript"]])),
   ...Object.fromEntries(["JohnNarrow.ttf","Rye.ttf","DMSans.ttf","ChineseRocks.ttf"].map(name=>["/assets/"+name,["assets/"+name,"font/ttf"]])),
   "/assets/john-marston.jpg": ["assets/john-marston.jpg","image/jpeg"],
@@ -47,7 +49,7 @@ export function createDashboard(store, options = {}) {
       if(req.method!=="GET") {
         if(!auth.sameOrigin(req) || (!login && !auth.authorizeWrite(req,entry)))return send(403,{error:"Permintaan tidak sah. Muat ulang halaman."});
         if(!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"]||""))return send(415,{error:"Gunakan application/json."});
-        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"],memory:["POST","PUT"]};
+        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"],memory:["POST","PUT"],backup:["POST"]};
         if(!allowed[resource]?.includes(req.method))return send(405,{error:"Aksi tidak didukung pada resource ini."});
       }
       let body={};
@@ -65,6 +67,11 @@ export function createDashboard(store, options = {}) {
       }
       if(options.nativeAdapter) {
         const native=await options.nativeAdapter({method:req.method,resource,id,body,params:url.searchParams});
+        if(native?.handled && native.download){
+          res.setHeader("Content-Security-Policy","sandbox; default-src 'none'");
+          res.writeHead(200,{"Content-Type":native.download.contentType || "application/octet-stream","Content-Disposition":`attachment; filename*=UTF-8''${encodeURIComponent(native.download.name)}`});
+          const stream=fs.createReadStream(native.download.file);stream.on("error",()=>res.destroy());stream.pipe(res);return;
+        }
         if(native?.handled)return send(200,native.result);
       }
       const result=await service.handle(req.method,resource,id,body,url.searchParams);

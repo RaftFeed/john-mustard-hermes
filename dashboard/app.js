@@ -33,7 +33,8 @@ const pages = {
 let portraitModule, memoryModule, memoryExplorer;
 const memoryView = () => state.page === 'knowledge';
 function unmountMemory(){memoryExplorer?.destroy();memoryExplorer=null;}
-const state = {page:'overview',tab:'',scope:'',query:'',data:null,scopes:[],edit:null,csrf:'',load:0,busy:false,dirty:false};
+const state = {page:'overview',tab:'',scope:'',query:'',data:null,scopes:[],edit:null,csrf:'',load:0,busy:false,dirty:false,simple:localStorage.getItem('john.dashboard.simpleMode')==='1',splitPage:'',splitLoad:0};
+const CONFIG_PAGES = new Set(['prompt','skills','mcp','contacts','runtime']);
 const fmt = (timestamp, timeOnly=false) => timestamp ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',...(timeOnly?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}).format(new Date(timestamp)) : 'Tanpa tanggal';
 const day = timestamp => timestamp ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',month:'short'}).format(timestamp) : '';
 const localInput = timestamp => timestamp ? new Date(Number(timestamp)+7*3600_000).toISOString().slice(0,16) : '';
@@ -52,9 +53,15 @@ async function api(resource,{method='GET',body}={}){
   return result;
 }
 function showLogin(){unmountMemory();$('#login').hidden=false;$('#app').hidden=true;state.csrf='';if(!$('#login-form').hidden)$('#password').focus();}
-function nav(){ $('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','logbooks','knowledge','activity','native'].map(link).join('')+`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#search-icon').innerHTML=icon('search'); }
+function applySimpleMode(){
+  document.body.classList.toggle('simple-mode',state.simple);
+  $('#simple-toggle')?.setAttribute('aria-pressed',String(state.simple));
+  nav();
+  if(state.simple && CONFIG_PAGES.has(state.page) && !state.dirty)location.hash='#overview';
+}
+function nav(){ const configHtml=state.simple?'':`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','logbooks','knowledge','activity','native'].map(link).join('')+configHtml;$('#search-icon').innerHTML=icon('search'); }
 function link(page){return `<a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a>`;}
-async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent='Hermes aktif';$('#demo-banner').hidden=!overview.demo;renderScopes();await navigate();}catch{showLogin();}}
+async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent='Hermes aktif';$('#demo-banner').hidden=!overview.demo;applySimpleMode();renderScopes();await navigate();}catch{showLogin();}}
 function renderScopes(){const previous=state.scope;$('#scope').innerHTML='<option value="">Semua pemilik</option>'+state.scopes.map(s=>`<option value="${e(s.value)}">${e(s.label)}${s.group?' · Grup':''}</option>`).join('');$('#scope').value=previous;}
 async function navigate(){unmountMemory();state.page=location.hash.slice(1) in pages?location.hash.slice(1):'overview';state.tab='';state.edit=null;state.dirty=false;state.query='';$('#search').value='';nav();$('#page-title').textContent=pages[state.page][0];$('#breadcrumb').textContent=pages[state.page][0];$('#page-description').textContent=pages[state.page][1];await load();}
 
@@ -138,7 +145,7 @@ function renderOverview(){queueMicrotask(mountPortrait);const d=state.data;$('#e
   const runs=d.active.length?d.active.map(r=>`<div class="activity-row"><span class="status-dot"></span><div><p>${e(r.prompt)}</p>${scopeLabel(r.chat_id)}</div>${pill('Berjalan','amber')}</div>`).join(''):'';
   const recent=d.recent.length?d.recent.map(r=>`<div class="activity-row"><span class="status-dot"></span><div><p>${e(r.prompt || 'Turn tanpa teks')}</p><small>${e(r.engine)} · ${Math.round(r.duration_ms/100)/10}s · ${scopeLabel(r.chat_id)}</small></div><span class="time">${fmt(r.started_at,true)}</span></div>`).join(''):empty('Aktivitas akan muncul di sini','Percakapan yang diproses John akan tercatat beserta tools dan hasilnya.');
   const intro=`<div class="overview-intro"><div class="overview-copy"><h1 class="overview-title">John<br>Mustard.</h1><p>Agenda, pengetahuan, dan aktivitas asistenmu.</p><div class="overview-links"><a class="primary-link" href="#todos">Buka to-do</a><a href="#activity">Lihat aktivitas</a></div></div><div><button type="button" class="portrait" id="portrait" aria-label="Sapa John Mustard" title="Gerakkan pointer atau tekan untuk menyapa"><img class="portrait-fallback" src="/dashboard/assets/john-marston.jpg" width="735" height="920" alt=""></button><div class="john-dialogue"><span class="dialogue-name">John Mustard</span><p class="portrait-hint" aria-hidden="true">Klik John untuk menyapa.</p><span class="dialogue-live sr-only" role="status" aria-live="polite"></span><span class="dialogue-key" aria-hidden="true">↵</span></div></div></div>`;
-  $('#content').innerHTML=intro+summary+`<div class="overview-grid"><section class="overview-column"><div class="section-title"><h2>Berikutnya di agenda</h2><a href="#agenda">Lihat agenda</a></div>${next}<div class="section-title section-spaced"><h2>Jejak aktivitas</h2><a href="#activity">Lihat aktivitas</a></div>${runs}${recent}</section><section class="overview-column"><div class="section-title"><h2>Kondisi sistem</h2><a href="#runtime">Pengaturan</a></div><div class="service-list">${d.services.map(s=>`<div class="service-row"><div><h3>${e(s.name)}</h3><small>${e(s.detail)}</small></div>${pill({running:'Berjalan',configured:'Dikonfigurasi',unconfigured:'Belum diatur',managed:'Dikelola John'}[s.status],s.status==='running'?'green':s.status==='unconfigured'?'amber':'gray')}</div>`).join('')}</div><div class="section-title"><h2>Pengetahuan & kemampuan</h2></div><div class="runtime-row"><span>Catatan tersimpan</span><b>${d.knowledge}</b></div><div class="runtime-row"><span>Dokumen di vault</span><b>${d.vault}</b></div><div class="runtime-row"><span>Skills aktif</span><b>${d.skills}</b></div><div class="runtime-row"><span>Memori proses</span><b>${Math.round(d.memory/1024/1024)} MB</b></div><div class="callout section-spaced">Prompt, skills, dan data dikelola dari sumber yang sama dengan WhatsApp. Pemilik setiap item tetap dipertahankan.</div></section></div>`;
+  $('#content').innerHTML=intro+summary+`<div class="overview-grid"><section class="overview-column"><div class="section-title"><h2>Berikutnya di agenda</h2><a href="#agenda">Lihat agenda</a></div>${next}<div class="section-title section-spaced"><h2>Jejak aktivitas</h2><a href="#activity">Lihat aktivitas</a></div>${runs}${recent}</section><section class="overview-column"><div class="tech-detail"><div class="section-title"><h2>Kondisi sistem</h2><a href="#runtime">Pengaturan</a></div><div class="service-list">${d.services.map(s=>`<div class="service-row"><div><h3>${e(s.name)}</h3><small>${e(s.detail)}</small></div>${pill({running:'Berjalan',configured:'Dikonfigurasi',unconfigured:'Belum diatur',managed:'Dikelola John'}[s.status],s.status==='running'?'green':s.status==='unconfigured'?'amber':'gray')}</div>`).join('')}</div></div><div class="section-title"><h2>Pengetahuan & kemampuan</h2></div><div class="runtime-row"><span>Catatan tersimpan</span><b>${d.knowledge}</b></div><div class="runtime-row"><span>Dokumen di vault</span><b>${d.vault}</b></div><div class="runtime-row"><span>Skills aktif</span><b>${d.skills}</b></div><div class="runtime-row tech-detail"><span>Memori proses</span><b>${Math.round(d.memory/1024/1024)} MB</b></div><div class="callout section-spaced tech-detail">Prompt, skills, dan data dikelola dari sumber yang sama dengan WhatsApp. Pemilik setiap item tetap dipertahankan.</div></section></div>`;
 }
 async function mountPortrait(){try{portraitModule ??= await import('./portrait.js');const target=$('#portrait');if(target&&state.page==='overview')portraitModule.mountPortrait(target);}catch{/* Dashboard stays usable without WebGL. */}}
 function renderCollection(){const kind=endpoint(),rows=filtered(state.data || []);let headers=[],content=[];
@@ -184,7 +191,13 @@ function mcpEditor(row){return `<aside class="editor"><div class="editor-head"><
 function renderProposals(){const d=state.data;$('#content').innerHTML=tabs([['skills','Skills aktif'],['proposals','Proposal']])+`<div class="callout">Periksa isi SOP sebelum menyetujui. Proposal yang disetujui menjadi skill aktif John.</div>`+(d.pending.length?d.pending.map(p=>`<section class="connection"><h2>${e(p.name)}</h2><p>${e(p.description)}</p><details><summary>Baca SOP proposal</summary><pre>${e(p.content)}</pre></details><div class="button-row">${button('Setujui','proposal-approve','primary',`data-id="${e(p.name)}"`)}${button('Tolak','proposal-reject','secondary',`data-id="${e(p.name)}"`)}</div></section>`).join(''):empty('Tidak ada proposal menunggu','Skill hasil pembelajaran John akan muncul di sini sebelum disetujui.'))+`<p class="row-sub">${d.approved.length} disetujui · ${d.rejected.length} ditolak</p>`;}
 function parse(value){try{return JSON.parse(value || '[]');}catch{return [];}}
 function renderActivity(){const d=state.data;const rows=filtered(d.runs);$('#content').innerHTML=tabs([['runs','Percakapan'],['audit','Perubahan dashboard'],['legacy','Log sebelumnya']])+(state.tab==='audit'?table(['Waktu','Aksi','Target','Pemilik'],filtered(d.audit).map(r=>`<tr><td class="time">${fmt(r.timestamp)}</td><td>${e(r.action)}</td><td>${e(r.target)}</td><td>${scopeLabel(r.scope)}</td></tr>`)):state.tab==='legacy'?table(['Waktu','Permintaan','Tools','Hasil'],filtered(d.legacy).map(r=>`<tr><td class="time">${fmt(r.timestamp)}</td><td><span class="row-title">${e(r.prompt)}</span><span class="row-sub">${e(r.error_msg)}</span></td><td>${e(parse(r.tools_used).join(', ') || '—')}</td><td>${status(r.status)}</td></tr>`)):(d.active.length?`<div class="callout">${d.active.length} turn sedang berjalan. Daftar diperbarui otomatis saat tidak ada editor terbuka.</div>`:'')+(rows.length?table(['Waktu','Permintaan','Pemilik','Tools / engine','Durasi','Hasil'],rows.map(r=>`<tr><td class="time">${fmt(r.started_at)}</td><td><span class="row-title">${e(r.prompt)}</span>${r.error?`<span class="error">${e(r.error)}</span>`:''}</td><td>${scopeLabel(r.chat_id)}</td><td><span class="row-sub">${e(parse(r.tools).join(', ') || 'Tanpa tool')}<br>${e(r.engine)}</span>${parse(r.tool_details).length?`<details><summary>Detail tools</summary>${parse(r.tool_details).map(t=>`<div class="tool-row"><code>${e(t.name)}</code><small>${t.success?'Berhasil':'Gagal'}${t.code?' · '+e(t.code):''} · ${t.durationMs} ms</small></div>`).join('')}</details>`:''}</td><td class="time">${(r.duration_ms/1000).toFixed(1)}s</td><td>${status(r.status)}</td></tr>`)):empty('Belum ada percakapan tercatat','Turn baru akan mencatat waktu, engine, tools, dan hasil tanpa menampilkan reasoning internal.')));}
-function renderRuntime(){const d=state.data;$('#content').innerHTML=`<div class="prompt-layout"><section class="editor"><h2>Engine percakapan</h2><p class="row-sub">Hermes menjalankan percakapan teks dan media dengan tools John.</p><div class="runtime-row"><span>Runtime</span><strong>Hermes agent</strong></div><div class="runtime-row"><span>Bridge Hermes</span>${pill(d.hermesConfigured?'Dikonfigurasi':'Belum diatur',d.hermesConfigured?'green':'amber')}</div><div class="runtime-row"><span>Node.js</span><strong>${e(d.node)}</strong></div><div class="runtime-row"><span>SQLite journal</span><strong>${e(d.journal).toUpperCase()}</strong></div><div class="runtime-row"><span>Uptime</span><strong>${Math.floor(d.uptime/3600)}j ${Math.floor(d.uptime%3600/60)}m</strong></div><div class="runtime-row"><span>Memori proses</span><strong>${Math.round(d.memory/1024/1024)} MB</strong></div><div class="runtime-row"><span>Self-update / deploy</span>${pill(d.selfUpdate?'Diaktifkan':'Dinonaktifkan',d.selfUpdate?'amber':'gray')}</div></section><aside><div class="callout">Dashboard memakai database dan scheduler John yang sama. Menyimpan agenda tidak mengirim pesan langsung.</div><div class="callout warning">Status konfigurasi belum berarti koneksi sehat. Pengujian provider nyata, akun WhatsApp, dan container tetap dilakukan terpisah dari dashboard ini.</div></aside></div>`;}
+async function renderRuntime(){
+  const d=state.data;
+  const backupRes=await api('backup').catch(()=>null);
+  const backups=backupRes?.backups || [];
+  const backupHtml=backupRes?`<section class="editor section-spaced"><div class="section-title"><h2>Backup &amp; Transfer</h2>${button('Buat snapshot','backup-create','primary')}</div><p class="row-sub">Paket snapshot terverifikasi (bot.db, vault, knowledge, state.db tanpa secrets) siap unduh sebagai .tar.gz.</p>${backups.length?backups.map(b=>`<div class="version-row"><span>${e(b.id)} ${pill(b.verified?'Terverifikasi':'Perlu cek',b.verified?'green':'amber')}</span><small>${e(b.created_at || '')} · ${e(b.files)} berkas · ${Math.max(1,Math.round((b.total_bytes || 0)/1024))} KB</small><div>${b.has_archive?`<a class="download-link" href="/dashboard/api/backup/${encodeURIComponent(b.id)}">Unduh .tar.gz</a>`:''}</div></div>`).join(''):'<p class="row-sub">Belum ada snapshot backup tersimpan.</p>'}</section>`:'';
+  $('#content').innerHTML=`<div class="prompt-layout"><section class="editor"><h2>Engine percakapan</h2><p class="row-sub">Hermes menjalankan percakapan teks dan media dengan tools John.</p><div class="runtime-row"><span>Runtime</span><strong>Hermes agent</strong></div><div class="runtime-row"><span>Bridge Hermes</span>${pill(d.hermesConfigured?'Dikonfigurasi':'Belum diatur',d.hermesConfigured?'green':'amber')}</div><div class="runtime-row"><span>Node.js</span><strong>${e(d.node)}</strong></div><div class="runtime-row"><span>SQLite journal</span><strong>${e(d.journal).toUpperCase()}</strong></div><div class="runtime-row"><span>Uptime</span><strong>${Math.floor(d.uptime/3600)}j ${Math.floor(d.uptime%3600/60)}m</strong></div><div class="runtime-row"><span>Memori proses</span><strong>${Math.round(d.memory/1024/1024)} MB</strong></div><div class="runtime-row"><span>Self-update / deploy</span>${pill(d.selfUpdate?'Diaktifkan':'Dinonaktifkan',d.selfUpdate?'amber':'gray')}</div></section><aside><div class="callout">Dashboard memakai database dan scheduler John yang sama. Menyimpan agenda tidak mengirim pesan langsung.</div><div class="callout warning">Status konfigurasi belum berarti koneksi sehat. Pengujian provider nyata, akun WhatsApp, dan container tetap dilakukan terpisah dari dashboard ini.</div></aside></div>${backupHtml}`;
+}
 async function confirmAction(title,description){const dialog=$('#confirm-dialog');$('#confirm-title').textContent=title;$('#confirm-description').textContent=description;dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true}));}
 async function save(resource,method,body){await api(resource,{method,body});state.edit=null;state.dirty=false;state.scopes=await api('scopes');renderScopes();await load();toast('Perubahan tersimpan.');}
 function currentRow(id){return (Array.isArray(state.data)?state.data:[]).find(r=>String(r.id)===String(id) || r.name===id);}
@@ -217,6 +230,7 @@ async function handleAction(target){const action=target.dataset.action,id=target
   if(action==='proposal-approve' || action==='proposal-reject'){if(await confirmAction(action==='proposal-approve'?'Aktifkan skill ini?':'Tolak proposal?', 'Perubahan akan dicatat pada riwayat pengelolaan.'))return save('proposals/'+encodeURIComponent(id),'PUT',{action:action==='proposal-approve'?'approve':'reject',reason:'Ditolak oleh owner melalui dashboard'});return;}
   if(action==='mcp-edit'){state.edit={...state.data.servers.find(s=>s.name===id)};render();return focusEditor();}
   if(action==='mcp-probe'){target.disabled=true;try{const result=await api('mcp',{method:'PUT',body:{action:'probe',name:id}});await load();toast(result.status==='connected'?'Koneksi terhubung saat dites.':'Tes koneksi gagal.');}finally{target.disabled=false;}return;}
+  if(action==='backup-create'){target.disabled=true;target.textContent='Membuat snapshot…';try{const res=await api('backup',{method:'POST',body:{}});toast(`Snapshot ${res.id} dibuat (${res.files} berkas).`);await load();}finally{target.disabled=false;target.textContent='Buat snapshot';}return;}
   if(action==='mcp-toggle' || action==='mcp-delete'){if(action==='mcp-delete' && !(await confirmAction('Hapus koneksi MCP?','Turn yang sedang berjalan tidak diubah.')))return;const servers=action==='mcp-delete'?state.data.servers.filter(s=>s.name!==id):state.data.servers.map(s=>s.name===id?{...s,enabled:!s.enabled}:s);return save('mcp','PUT',{servers,expected:state.data.revision});}
 }
 document.addEventListener('input',event=>{if(event.target.closest('#editor-form,#prompt-form,#mcp-form'))state.dirty=true;});
@@ -256,3 +270,182 @@ document.addEventListener('visibilitychange',()=>{
   document.body.classList.toggle('frontier-paused',document.hidden);
   if(document.hidden){cancelAnimationFrame(frontierFrame);frontierFrame=0;}
 });
+
+// Simple mode toggle
+$('#simple-toggle')?.addEventListener('click',()=>{
+  state.simple=!state.simple;
+  localStorage.setItem('john.dashboard.simpleMode',state.simple?'1':'0');
+  applySimpleMode();
+  toast(state.simple?'Simple mode aktif.':'Mode penuh aktif.');
+});
+
+// Split View (desktop >= 1100px, read-only companion pane)
+function closeSplit(){
+  state.splitPage='';
+  $('#workspace-panes')?.classList.remove('has-split');
+  const pane=$('#split-pane');
+  if(pane){pane.hidden=true;pane.innerHTML='';}
+  $('#split-toggle')?.setAttribute('aria-pressed','false');
+}
+
+function renderSplitSummary(page,data){
+  if(page==='todos')return (data||[]).slice(0,25).map(r=>`<div class="split-row"><strong>${e(r.task)}</strong><small>${r.done?'Selesai':'Aktif'} · ${fmt(r.deadline)}</small></div>`).join('')||'<p class="muted">Belum ada tugas.</p>';
+  if(page==='agenda')return (data||[]).slice(0,25).map(r=>`<div class="split-row"><strong>${e(r.message)}</strong><small>${fmt(r.event_at||r.remind_at)}</small></div>`).join('')||'<p class="muted">Belum ada agenda.</p>';
+  if(page==='knowledge'){
+    const nodes=data?.nodes||[];
+    return (nodes.slice(0,30).map(n=>`<button type="button" class="split-note-btn" data-split-note="${e(n.path)}"><strong>${e(n.title||n.path)}</strong><small>${e(n.folder||'')}</small></button>`).join(''))||'<p class="muted">Belum ada catatan.</p>';
+  }
+  if(page==='logbooks')return (data?.books||[]).slice(0,20).map(b=>`<div class="split-row"><strong>${e(b.name)}</strong><small>${e(b.entries)} entri · ${e(b.complete)} lengkap</small></div>`).join('')||'<p class="muted">Belum ada logbook.</p>';
+  if(page==='activity')return (data?.runs||[]).slice(0,20).map(r=>`<div class="split-row"><strong>${e(r.prompt||'Turn')}</strong><small>${e(r.engine)} · ${fmt(r.started_at,true)}</small></div>`).join('')||'<p class="muted">Belum ada aktivitas.</p>';
+  if(page==='overview')return `<div class="split-row"><strong>${e(data?.pending??0)} tugas aktif</strong><small>${e(data?.reminders??0)} pengingat menunggu</small></div><div class="split-row"><strong>${e(data?.knowledge??0)} catatan</strong><small>${e(data?.vault??0)} dokumen vault</small></div>`;
+  if(Array.isArray(data))return data.slice(0,25).map(item=>`<div class="split-row"><strong>${e(item.name||item.key||item.filename||item.title||item.id)}</strong></div>`).join('')||'<p class="muted">Kosong.</p>';
+  return '<p class="muted">Gunakan Buka penuh untuk melihat detail lengkap.</p>';
+}
+
+async function openSplit(page){
+  if(window.innerWidth<1100){toast('Split view tersedia di layar lebar (>= 1100px).');return;}
+  if(!(page in pages))return;
+  const seq=++state.splitLoad;
+  state.splitPage=page;
+  const pane=$('#split-pane');
+  $('#workspace-panes')?.classList.add('has-split');
+  pane.hidden=false;
+  $('#split-toggle')?.setAttribute('aria-pressed','true');
+  pane.innerHTML=`<div class="split-head"><strong>${e(pages[page][0])}</strong><div class="split-actions"><button type="button" class="quiet" data-split-action="promote">Buka penuh</button><button type="button" class="quiet" data-split-action="close">Tutup</button></div></div><div class="split-body"><div class="loading">Memuat panel…</div></div>`;
+  try{
+    const data=page==='knowledge'?await api('memory/graph?include_superseded=0'):await api(page+'?scope='+encodeURIComponent(state.scope));
+    if(seq!==state.splitLoad||state.splitPage!==page)return;
+    pane.querySelector('.split-body').innerHTML=renderSplitSummary(page,data);
+  }catch(err){
+    if(seq!==state.splitLoad)return;
+    pane.querySelector('.split-body').innerHTML=`<p class="error">${e(err.message)}</p>`;
+  }
+}
+
+$('#navigation')?.addEventListener('contextmenu',event=>{
+  const anchor=event.target.closest('a.nav-link[href^="#"]');
+  if(!anchor||window.innerWidth<1100)return;
+  event.preventDefault();
+  openSplit(anchor.getAttribute('href').slice(1));
+});
+
+$('#split-toggle')?.addEventListener('click',()=>{
+  if(state.splitPage)closeSplit();
+  else openSplit(state.page==='knowledge'?'todos':'knowledge');
+});
+
+$('#split-pane')?.addEventListener('click',async event=>{
+  const act=event.target.closest('[data-split-action]');
+  if(act){
+    if(act.dataset.splitAction==='close')closeSplit();
+    if(act.dataset.splitAction==='promote'){const target=state.splitPage;closeSplit();if(target)location.hash='#'+target;}
+    return;
+  }
+  const noteBtn=event.target.closest('[data-split-note]');
+  if(noteBtn){
+    const notePath=noteBtn.dataset.splitNote;
+    const body=$('#split-pane .split-body');
+    if(!body)return;
+    body.innerHTML='<div class="loading">Membuka catatan…</div>';
+    try{
+      const note=await api('memory/note?path='+encodeURIComponent(notePath));
+      body.innerHTML=`<button type="button" class="secondary" data-split-back="1">← Kembali</button><h3 class="section-spaced">${e(note.title||notePath)}</h3><pre>${e(note.content||'')}</pre>`;
+    }catch(err){body.innerHTML=`<p class="error">${e(err.message)}</p>`;}
+    return;
+  }
+  if(event.target.closest('[data-split-back]'))openSplit('knowledge');
+});
+
+// Command Palette (Ctrl+K / Cmd+K)
+let cmdItems=[],cmdActive=0,cmdTimer=0;
+function buildStaticCommands(query){
+  const q=query.trim().toLowerCase();
+  const visiblePages=Object.keys(pages).filter(k=>!state.simple||!CONFIG_PAGES.has(k));
+  const pageItems=visiblePages.map(k=>({kind:'page',id:k,label:`Buka ${pages[k][0]}`,hint:pages[k][1]}));
+  const quickItems=[
+    {kind:'action',id:'new-todo',label:'+ Tugas baru',hint:'Tambah to-do baru'},
+    {kind:'action',id:'new-agenda',label:'+ Agenda baru',hint:'Tambah jadwal atau pengingat'},
+    {kind:'action',id:'refresh',label:'Perbarui data',hint:'Muat ulang halaman aktif'},
+    {kind:'action',id:'toggle-simple',label:state.simple?'Matikan Simple Mode':'Aktifkan Simple Mode',hint:'Tampilkan/sembunyikan menu konfigurasi'},
+    {kind:'action',id:'toggle-split',label:state.splitPage?'Tutup Split View':'Buka Split View',hint:'Panel pendamping di desktop'},
+    {kind:'action',id:'backup-now',label:'Buat Backup Snapshot',hint:'Snapshot terverifikasi + .tar.gz'}
+  ];
+  return [...quickItems,...pageItems].filter(item=>!q||item.label.toLowerCase().includes(q)||item.hint.toLowerCase().includes(q));
+}
+
+function renderCommandList(items){
+  cmdItems=items;
+  cmdActive=Math.min(cmdActive,Math.max(0,items.length-1));
+  const box=$('#cmd-results');
+  if(!box)return;
+  box.innerHTML=items.length?items.map((item,idx)=>`<button type="button" class="cmd-item ${idx===cmdActive?'active':''}" role="option" aria-selected="${idx===cmdActive}" data-cmd-idx="${idx}"><span>${e(item.label)}</span><small>${e(item.hint||'')}</small></button>`).join(''):'<p class="muted cmd-empty">Tidak ada perintah atau catatan yang cocok.</p>';
+}
+
+async function runCommandItem(item){
+  if(!item)return;
+  $('#cmd-palette')?.close();
+  if(item.kind==='page'){location.hash='#'+item.id;return;}
+  if(item.kind==='note'){location.hash='#knowledge';return;}
+  if(item.id==='refresh'){load();return;}
+  if(item.id==='toggle-simple'){$('#simple-toggle')?.click();return;}
+  if(item.id==='toggle-split'){$('#split-toggle')?.click();return;}
+  if(item.id==='new-todo'){location.hash='#todos';setTimeout(()=>{state.edit={};render();focusEditor();},120);return;}
+  if(item.id==='new-agenda'){location.hash='#agenda';setTimeout(()=>{state.edit={};render();focusEditor();},120);return;}
+  if(item.id==='backup-now'){const res=await api('backup',{method:'POST',body:{}}).catch(err=>{toast(err.message);return null;});if(res)toast(`Snapshot ${res.id} dibuat.`);}
+}
+
+function openCommandPalette(){
+  const dialog=$('#cmd-palette');
+  if(!dialog||!state.csrf)return;
+  const input=$('#cmd-input');
+  input.value='';
+  cmdActive=0;
+  renderCommandList(buildStaticCommands(''));
+  dialog.showModal();
+  input.focus();
+}
+
+$('#cmd-open')?.addEventListener('click',openCommandPalette);
+document.addEventListener('keydown',event=>{
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+    if(!state.csrf)return;
+    event.preventDefault();
+    const dialog=$('#cmd-palette');
+    if(dialog?.open)dialog.close();else openCommandPalette();
+  }
+});
+
+$('#cmd-input')?.addEventListener('input',event=>{
+  const q=event.target.value;
+  cmdActive=0;
+  const base=buildStaticCommands(q);
+  renderCommandList(base);
+  clearTimeout(cmdTimer);
+  if(q.trim().length<2)return;
+  cmdTimer=setTimeout(async()=>{
+    const res=await api('memory/search?q='+encodeURIComponent(q.trim())+'&limit=6').catch(()=>null);
+    if($('#cmd-input')?.value!==q)return;
+    const notes=(res?.matches||[]).map(m=>({kind:'note',id:m.path,label:`Catatan: ${m.title||m.path}`,hint:m.snippet||m.path}));
+    renderCommandList([...base,...notes]);
+  },180);
+});
+
+$('#cmd-input')?.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'){event.preventDefault();if(cmdItems.length){cmdActive=(cmdActive+1)%cmdItems.length;renderCommandList(cmdItems);}}
+  else if(event.key==='ArrowUp'){event.preventDefault();if(cmdItems.length){cmdActive=(cmdActive-1+cmdItems.length)%cmdItems.length;renderCommandList(cmdItems);}}
+  else if(event.key==='Enter'){event.preventDefault();runCommandItem(cmdItems[cmdActive]);}
+});
+
+$('#cmd-results')?.addEventListener('click',event=>{
+  const btn=event.target.closest('[data-cmd-idx]');
+  if(btn)runCommandItem(cmdItems[Number(btn.dataset.cmdIdx)]);
+});
+
+$('#cmd-palette')?.addEventListener('click',event=>{
+  if(event.target===$('#cmd-palette'))$('#cmd-palette').close();
+});
+
+// PWA static shell service worker
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('/dashboard/sw.js',{scope:'/dashboard/'}).catch(()=>{});
+}

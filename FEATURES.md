@@ -1,5 +1,10 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Hermes v1.0 Usability Overhaul Phase 1 - 2026-12-13
+
+- **Dashboard UX (`dashboard/`):** Split View (klik kanan menu sidebar atau tombol `Split` pada layar >=1100px untuk panel pendamping read-only), Simple Mode (sembunyikan grup `Konfigurasi` & `.tech-detail`, tersimpan di `localStorage`), Command Palette (`Ctrl+K`/`Cmd+K` untuk lompat halaman, aksi cepat, dan pencarian FTS5 `memory/search`), dan PWA (`manifest.webmanifest` + `sw.js` khusus aset statis; `/dashboard/api/*` dan HTML tidak pernah di-cache).
+- **Backup & Transfer v2 (`native/scripts/backup.py`, `verify_backup.py`, `restore_backup.py`, `dashboard_native.py`, `john_dashboard.mjs`):** snapshot v2 (`bot.db`, `vault/`, `knowledge/`, `state/*.db`, arsip `.tar.gz`) mengecualikan `.memory_index.sqlite*`, `.env*`, dan berkas secret/token/oauth; `restore_backup.py` mendukung `--dry-run` default dan `--apply` atomik; endpoint `/dashboard/api/backup` dilindungi auth owner, CSRF, same-origin, dan CSP `sandbox` saat unduh `.tar.gz`.
+
 ## Living Agent Batch 5 - 2026-12-11
 
 - Heartbeat biasa menunda nudge saat chat WhatsApp owner aktif dalam 10 menit terakhir, tanpa mengonsumsi claim atau cooldown kirim. Alert WA mendesak dan review Senin tetap dikirim. Sinyal tugas/komitmen/kebersihan memori berulang memakai backoff bertahap; alert operasional tetap memakai cooldown tetap.

@@ -99,6 +99,20 @@ export function createNativeAdapter({ nativeRoot, store, requestNative = runNati
       else payload={action:'memory_reindex'};
       return {handled:true,result:await requestNative(nativeRoot,payload)};
     }
+    if (resource === 'backup') {
+      if (method === 'GET' && !id) {
+        return { handled: true, result: await requestNative(nativeRoot, { action: 'backup_list' }) };
+      }
+      if (method === 'POST' && !id) {
+        return { handled: true, result: await requestNative(nativeRoot, { action: 'backup_create' }) };
+      }
+      if (method === 'GET' && id) {
+        if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw new DashboardError('ID backup tidak valid.', 400);
+        const info = await requestNative(nativeRoot, { action: 'backup_archive', id });
+        return { handled: true, download: { file: info.file, name: info.name, contentType: 'application/gzip' } };
+      }
+      throw new DashboardError('Endpoint backup tidak ditemukan.', 404);
+    }
     if (resource === 'native') {
       return {
         handled: true,

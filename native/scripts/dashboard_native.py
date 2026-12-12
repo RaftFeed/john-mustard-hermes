@@ -1,9 +1,11 @@
 """Fixed operations behind the original dashboard's authenticated owner boundary."""
 from contextlib import closing
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
 
@@ -140,12 +142,135 @@ def snapshot(home):
             ]}
 
 
+def _get_config_value(name, default=''):
+    value = (os.environ.get(name, '') or '').strip()
+    if value:
+        return value
+    try:
+        from agent.secret_scope import get_secret
+        return (get_secret(name, default) or default).strip()
+    except Exception:
+        return default
+
+
+def _resolve_backup_root(home):
+    configured = _get_config_value('JOHN_BACKUP_DIR')
+    if configured:
+        return Path(configured).resolve()
+    if home.name == 'owner' and home.parent.name == 'profiles':
+        return (home.parents[2] / 'backups').resolve()
+    return (home / 'backups').resolve()
+
+
+_BACKUP_ID_RE = re.compile(r'^[a-zA-Z0-9_-]{1,80}$')
+
+
+def _backup_operation(payload, home):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from backup import create_backup
+    from verify_backup import verify_backup
+
+    action = payload['action']
+    backup_root = _resolve_backup_root(home)
+
+    if action == 'backup_list':
+        if not backup_root.is_dir():
+            return {'backups': []}
+        items = []
+        for entry in backup_root.iterdir():
+            if not entry.is_dir() or not _BACKUP_ID_RE.fullmatch(entry.name):
+                continue
+            manifest_file = entry / 'manifest.json'
+            if not manifest_file.is_file():
+                continue
+            try:
+                manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
+                files = manifest.get('files', {})
+                total_bytes = sum(int(meta.get('size', 0)) for meta in files.values())
+                created_at = manifest.get('created_at') or datetime.fromtimestamp(
+                    manifest_file.stat().st_mtime, tz=timezone.utc
+                ).strftime('%Y-%m-%dT%H:%M:%SZ')
+                items.append({
+                    'id': entry.name,
+                    'created_at': created_at,
+                    'version': manifest.get('version', 1),
+                    'files': len(files),
+                    'total_bytes': total_bytes,
+                    'has_archive': (backup_root / f'{entry.name}.tar.gz').is_file(),
+                    'verified': True,
+                })
+            except Exception:
+                continue
+        items.sort(key=lambda item: (item['created_at'], item['id']), reverse=True)
+        return {'backups': items[:20]}
+
+    if action == 'backup_create':
+        db_raw = _get_config_value('JOHN_DB_PATH')
+        if not db_raw:
+            raise ValueError('JOHN_DB_PATH belum dikonfigurasi.')
+        db_path = Path(db_raw).resolve(strict=True)
+        vault_raw = _get_config_value('JOHN_VAULT_PATH')
+        vault_path = Path(vault_raw).resolve() if vault_raw else (db_path.parent / 'vault')
+        vault_path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        knowledge_raw = _get_config_value('JOHN_KNOWLEDGE_ROOT')
+        if knowledge_raw:
+            knowledge_root = Path(knowledge_raw).resolve()
+        elif home.name == 'owner' and home.parent.name == 'profiles' and (home.parents[2] / 'knowledge').is_dir():
+            knowledge_root = (home.parents[2] / 'knowledge').resolve()
+        else:
+            knowledge_root = _resolve_knowledge_root(home)
+        knowledge_arg = knowledge_root if knowledge_root.is_dir() else None
+        state_dbs = {}
+        for label, candidate in (('owner', home / 'state.db'), ('default', home.parent / 'default' / 'state.db')):
+            if candidate.is_file():
+                state_dbs[label] = candidate
+        backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
+        backup_id = f'john-backup-{stamp}'
+        suffix = 1
+        while (backup_root / backup_id).exists() or (backup_root / f'{backup_id}.tar.gz').exists():
+            backup_id = f'john-backup-{stamp}-{suffix}'
+            suffix += 1
+        dest = backup_root / backup_id
+        created = create_backup(
+            db_path,
+            vault_path,
+            dest,
+            knowledge=knowledge_arg,
+            state_dbs=state_dbs or None,
+            archive=True,
+        )
+        verified = verify_backup(dest)
+        return {
+            'id': backup_id,
+            'created_at': created.get('created_at', ''),
+            'version': verified.get('version', 2),
+            'files': verified['files'],
+            'total_bytes': verified['total_bytes'],
+            'has_archive': True,
+            'verified': bool(verified.get('ok')),
+        }
+
+    if action == 'backup_archive':
+        ident = payload.get('id')
+        if not isinstance(ident, str) or not _BACKUP_ID_RE.fullmatch(ident):
+            raise ValueError('ID backup tidak valid.')
+        archive_path = (backup_root / f'{ident}.tar.gz').resolve(strict=True)
+        if not archive_path.is_relative_to(backup_root) or not archive_path.is_file():
+            raise LookupError('Arsip backup tidak ditemukan.')
+        return {'file': str(archive_path), 'name': archive_path.name}
+
+    raise LookupError('Operasi backup tidak dikenal.')
+
+
 def main(payload, home):
     if not isinstance(payload, dict):
         raise ValueError('Payload tidak valid.')
     action = payload.get('action')
     if isinstance(action, str) and action.startswith('memory_'):
         return _memory_operation(payload, home)
+    if isinstance(action, str) and action.startswith('backup_'):
+        return _backup_operation(payload, home)
     if action == 'snapshot':
         return snapshot(home)
     if action == 'cron':
