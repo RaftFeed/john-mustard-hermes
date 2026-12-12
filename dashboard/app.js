@@ -59,8 +59,23 @@ function applySimpleMode(){
   nav();
   if(state.simple && CONFIG_PAGES.has(state.page) && !state.dirty)location.hash='#overview';
 }
+function renderSkeleton(page){
+  const rows=(n,cls='skel-row')=>Array.from({length:n},()=>`<div class="${cls}"><span class="skel skel-line w-lg"></span><span class="skel skel-line w-sm"></span></div>`).join('');
+  if(page==='overview'){
+    return `<div class="skel-hero"><div class="skel-hero-copy"><span class="skel skel-title"></span><span class="skel skel-line w-md"></span><div class="skel-actions"><span class="skel skel-pill"></span><span class="skel skel-pill"></span></div></div><div class="skel skel-portrait"></div></div>`+
+      `<div class="summary-line">${Array.from({length:4},()=>`<div class="summary-item"><span class="skel skel-line w-xs"></span></div>`).join('')}</div>`+
+      `<div class="overview-grid"><div class="overview-column">${rows(4)}</div><div class="overview-column">${rows(4)}</div></div>`;
+  }
+  if(page==='runtime'||page==='prompt'){
+    return `<div class="prompt-layout"><div class="skel-card">${rows(5)}</div><div class="skel-card">${rows(3)}</div></div>`;
+  }
+  if(page==='split'){
+    return `<div class="split-skel">${rows(6)}</div>`;
+  }
+  return `<div class="table-wrap skel-table">${Array.from({length:6},()=>`<div class="skel-table-row"><span class="skel skel-line w-lg"></span><span class="skel skel-line w-sm"></span><span class="skel skel-pill"></span></div>`).join('')}</div>`;
+}
 function nav(){ const configHtml=state.simple?'':`<div class="nav-group">Konfigurasi</div>`+['prompt','skills','mcp','contacts','runtime'].map(link).join('');$('#navigation').innerHTML=`<div class="nav-group">Operasional</div>`+['overview','todos','agenda','logbooks','knowledge','activity','native'].map(link).join('')+configHtml;$('#search-icon').innerHTML=icon('search'); }
-function link(page){return `<a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a>`;}
+function link(page){return `<div class="nav-item"><a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a><button type="button" class="nav-split-btn split-only" data-split-open="${page}" title="Buka di panel pendamping" aria-label="Buka ${e(pages[page][0])} di panel pendamping">◫</button></div>`;}
 async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent='Hermes aktif';$('#demo-banner').hidden=!overview.demo;applySimpleMode();renderScopes();await navigate();}catch{showLogin();}}
 function renderScopes(){const previous=state.scope;$('#scope').innerHTML='<option value="">Semua pemilik</option>'+state.scopes.map(s=>`<option value="${e(s.value)}">${e(s.label)}${s.group?' · Grup':''}</option>`).join('');$('#scope').value=previous;}
 async function navigate(){unmountMemory();state.page=location.hash.slice(1) in pages?location.hash.slice(1):'overview';state.tab='';state.edit=null;state.dirty=false;state.query='';$('#search').value='';nav();$('#page-title').textContent=pages[state.page][0];$('#breadcrumb').textContent=pages[state.page][0];$('#page-description').textContent=pages[state.page][1];await load();}
@@ -70,11 +85,11 @@ async function load({quiet=false}={}){
   const sequence=++state.load;
   if(memoryView()&&memoryExplorer){$('#refresh').disabled=true;try{await memoryExplorer.refresh();$('#last-update').textContent='Diperbarui '+fmt(Date.now(),true);}finally{$('#refresh').disabled=false;}return;}
   unmountMemory();
-  if(!quiet){$('#content').innerHTML='<div class="loading">Memuat data terbaru…</div>';$('#content').setAttribute('aria-busy','true');}
-  $('#refresh').disabled=true;$('#refresh').textContent='Memperbarui…';
+  if(!quiet){$('#content').innerHTML=renderSkeleton(state.page);$('#content').setAttribute('aria-busy','true');}
+  $('#refresh').disabled=true;$('#refresh').classList.add('is-loading');$('#refresh').textContent='Memperbarui…';
   try{const data=memoryView()?null:await api(endpoint()+'?scope='+encodeURIComponent(state.scope));if(sequence!==state.load)return;state.data=data;notice('');await render();if(!quiet&&!memoryView())animateArrival();$('#last-update').textContent='Diperbarui '+fmt(Date.now(),true);$('#content').setAttribute('aria-busy','false');}
   catch(error){if(sequence===state.load){notice(error.message,true);$('#content').innerHTML=empty('Data belum bisa dimuat','Periksa koneksi, lalu pilih Perbarui.');}}
-  finally{if(sequence===state.load){$('#refresh').disabled=false;$('#refresh').textContent='Perbarui';$('#content').setAttribute('aria-busy','false');}}
+  finally{if(sequence===state.load){$('#refresh').disabled=false;$('#refresh').classList.remove('is-loading');$('#refresh').textContent='Perbarui';$('#content').setAttribute('aria-busy','false');}}
 }
 // Anime.js-inspired short timelines and capped staggering, using native WAAPI.
 function animateArrival(){
@@ -140,7 +155,7 @@ function renderLogbooks(){
     (rows.length?table(['Logbook','Entri','Lengkap','Draft','Status','Spreadsheet'],rows.map(row=>`<tr><td><span class="row-title">${e(row.name)}</span><span class="row-sub">ID ${e(row.id)}</span></td><td class="time">${e(row.entries)}</td><td class="time">${e(row.complete)}</td><td class="time">${e(row.drafts)}</td><td>${row.active?pill('Aktif','green'):pill('Tersimpan')}</td><td>${row.spreadsheet_url?`<a class="primary-link quiet" href="${e(row.spreadsheet_url)}" target="_blank" rel="noopener noreferrer" aria-label="Buka spreadsheet ${e(row.name)} di tab baru">Buka spreadsheet ${icon('external')}</a>`:'<span class="muted">Belum tersedia</span>'}</td></tr>`)):empty(state.query?'Tidak ada logbook yang cocok':'Belum ada logbook','Logbook yang tersimpan akan muncul di sini.'));
 }
 function renderOverview(){queueMicrotask(mountPortrait);const d=state.data;$('#engine-badge').textContent='Hermes aktif';$('#demo-banner').hidden=!d.demo;
-  const summary=`<div class="summary-line"><div class="summary-item"><strong>${d.pending}</strong><span>tugas aktif</span></div><div class="summary-item"><strong>${d.reminders}</strong><span>pengingat menunggu</span></div><div class="summary-item"><strong>${d.active.length}</strong><span>turn berjalan</span></div><div class="summary-item"><strong>${d.errors}</strong><span>error dalam 24 jam</span></div></div>`;
+  const summary=`<div class="summary-line"><a class="summary-item summary-link" href="#todos"><strong>${d.pending}</strong><span>tugas aktif</span></a><a class="summary-item summary-link" href="#agenda"><strong>${d.reminders}</strong><span>pengingat menunggu</span></a><a class="summary-item summary-link" href="#activity"><strong>${d.active.length}</strong><span>turn berjalan</span></a><a class="summary-item summary-link" href="#activity"><strong>${d.errors}</strong><span>error dalam 24 jam</span></a></div>`;
   const next=d.next.length?d.next.map(r=>`<div class="schedule-row"><div class="schedule-time">${fmt(r.remind_at,true)}<small>${day(r.remind_at)}</small></div><div><h3>${e(r.message)}</h3>${scopeLabel(r.chat_id)}</div>${pill(r.task_type==='event'?'Acara':'Pengingat',r.remind_at<Date.now()?'amber':'gray')}</div>`).join(''):empty('Belum ada agenda terdekat','Tambahkan acara atau pengingat dari halaman Agenda.');
   const runs=d.active.length?d.active.map(r=>`<div class="activity-row"><span class="status-dot"></span><div><p>${e(r.prompt)}</p>${scopeLabel(r.chat_id)}</div>${pill('Berjalan','amber')}</div>`).join(''):'';
   const recent=d.recent.length?d.recent.map(r=>`<div class="activity-row"><span class="status-dot"></span><div><p>${e(r.prompt || 'Turn tanpa teks')}</p><small>${e(r.engine)} · ${Math.round(r.duration_ms/100)/10}s · ${scopeLabel(r.chat_id)}</small></div><span class="time">${fmt(r.started_at,true)}</span></div>`).join(''):empty('Aktivitas akan muncul di sini','Percakapan yang diproses John akan tercatat beserta tools dan hasilnya.');
@@ -149,13 +164,13 @@ function renderOverview(){queueMicrotask(mountPortrait);const d=state.data;$('#e
 }
 async function mountPortrait(){try{portraitModule ??= await import('./portrait.js');const target=$('#portrait');if(target&&state.page==='overview')portraitModule.mountPortrait(target);}catch{/* Dashboard stays usable without WebGL. */}}
 function renderCollection(){const kind=endpoint(),rows=filtered(state.data || []);let headers=[],content=[];
-  if(kind==='todos'){headers=['Tugas','Pemilik','Deadline','Status','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.task)}</span><span class="row-sub">${e([r.assignee,r.tag,r.category==='routine'?'Rutin':''].filter(Boolean).join(' · '))}</span></td><td>${scopeLabel(r.chat_id)}</td><td class="time">${fmt(r.deadline)}</td><td>${pill(r.done?'Selesai':r.deadline&&r.deadline<Date.now()?'Terlewat':'Aktif',r.done?'green':r.deadline&&r.deadline<Date.now()?'red':'gray')}</td><td>${rowButtons(r,button(r.done?'Buka lagi':'Selesai',r.done?'reopen':'complete','quiet',actionId(r)))}</td></tr>`);}
-  if(kind==='agenda'){headers=['Agenda','Pemilik','Waktu','Status','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.message)}</span><span class="row-sub">${e(r.task_type==='event'?'Acara':r.task_type==='scheduled_action'?'Otomasi terjadwal':'Pengingat')}${r.recurrence?' · '+e(r.recurrence):''}</span></td><td>${scopeLabel(r.chat_id)}</td><td><span class="time">${fmt(r.event_at || r.remind_at)}</span><div class="row-sub">Pengingat ${fmt(r.remind_at)}</div></td><td>${status(r.status)}</td><td>${r.task_type==='scheduled_action'?'<span class="muted">Dikelola bot</span>':rowButtons(r)}</td></tr>`);}
+  if(kind==='todos'){headers=['Tugas','Pemilik','Deadline','Status','Aksi'];content=rows.map(r=>`<tr data-row-edit="${e(r.id)}"><td><div class="todo-cell"><button type="button" class="todo-check ${r.done?'checked':''}" data-action="${r.done?'reopen':'complete'}" ${actionId(r)} aria-label="${r.done?'Buka lagi tugas':'Tandai selesai'}" title="${r.done?'Buka lagi':'Tandai selesai'}">${r.done?'✓':''}</button><div><span class="row-title ${r.done?'is-done':''}">${e(r.task)}</span><span class="row-sub">${e([r.assignee,r.tag,r.category==='routine'?'Rutin':''].filter(Boolean).join(' · '))}</span></div></div></td><td>${scopeLabel(r.chat_id)}</td><td class="time">${fmt(r.deadline)}</td><td>${pill(r.done?'Selesai':r.deadline&&r.deadline<Date.now()?'Terlewat':'Aktif',r.done?'green':r.deadline&&r.deadline<Date.now()?'red':'gray')}</td><td>${rowButtons(r,button(r.done?'Buka lagi':'Selesai',r.done?'reopen':'complete','quiet',actionId(r)))}</td></tr>`);}
+  if(kind==='agenda'){headers=['Agenda','Pemilik','Waktu','Status','Aksi'];content=rows.map(r=>`<tr ${r.task_type==='scheduled_action'?'':`data-row-edit="${e(r.id)}"`}><td><span class="row-title">${e(r.message)}</span><span class="row-sub">${e(r.task_type==='event'?'Acara':r.task_type==='scheduled_action'?'Otomasi terjadwal':'Pengingat')}${r.recurrence?' · '+e(r.recurrence):''}</span></td><td>${scopeLabel(r.chat_id)}</td><td><span class="time">${fmt(r.event_at || r.remind_at)}</span><div class="row-sub">Pengingat ${fmt(r.remind_at)}</div></td><td>${status(r.status)}</td><td>${r.task_type==='scheduled_action'?'<span class="muted">Dikelola bot</span>':rowButtons(r)}</td></tr>`);}
   if(kind==='notes'){headers=['Catatan','Pemilik','Diperbarui','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.key)}</span><span class="row-sub">${e(r.content.slice(0,150))}${r.content.length>150?'…':''}</span></td><td>${scopeLabel(r.chat_id)}</td><td class="time">${fmt(r.updated_at)}</td><td>${rowButtons(r)}</td></tr>`);}
   if(kind==='vault-archive'){headers=['Dokumen diarsipkan','Pemilik','Diarsipkan','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.filename)}</span><span class="row-sub">${e(r.category)}</span></td><td>${scopeLabel(r.owner_id)}</td><td class="time">${fmt(r.deleted_at)}</td><td>${button('Pulihkan','vault-restore','secondary',actionId(r))}</td></tr>`);}
   if(kind==='vault'){headers=['Dokumen','Pemilik','Kategori','Ukuran','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.filename)}</span><span class="row-sub">${e((r.summary || 'Belum ada ringkasan').slice(0,130))}</span></td><td>${scopeLabel(r.owner_id)}</td><td>${e(r.category)}</td><td class="time">${Math.ceil(r.filesize/1024)} KB</td><td><div class="row-actions"><a class="download-link" href="/dashboard/api/download/${r.id}">Unduh</a>${button('Edit','edit','quiet',actionId(r))}${button('Arsipkan','delete','quiet',actionId(r))}</div></td></tr>`);}
-  if(kind==='skills'){headers=['Skill','Deskripsi','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${r.archived?'Diarsipkan':'SOP aktif'}</span></td><td class="row-sub">${e(r.description)}</td><td>${r.archived?button('Versi & pemulihan','skill-history','secondary',`data-id="${e(r.name)}"`):rowButtons({...r,id:r.name},button('Versi','skill-history','quiet',`data-id="${e(r.name)}"`))}</td></tr>`);}
-  if(kind==='contacts'){headers=['Nama','Nomor','Hubungan','Aksi'];content=rows.map(r=>`<tr><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${e(r.role)}</span></td><td class="time">${e(r.phone || 'Belum diisi')}</td><td>${e(r.relationship)}</td><td>${rowButtons(r)}</td></tr>`);}
+  if(kind==='skills'){headers=['Skill','Deskripsi','Aksi'];content=rows.map(r=>`<tr ${r.archived?'':`data-row-edit="${e(r.name)}"`}><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${r.archived?'Diarsipkan':'SOP aktif'}</span></td><td class="row-sub">${e(r.description)}</td><td>${r.archived?button('Versi & pemulihan','skill-history','secondary',`data-id="${e(r.name)}"`):rowButtons({...r,id:r.name},button('Versi','skill-history','quiet',`data-id="${e(r.name)}"`))}</td></tr>`);}
+  if(kind==='contacts'){headers=['Nama','Nomor','Hubungan','Aksi'];content=rows.map(r=>`<tr data-row-edit="${e(r.name)}"><td><span class="row-title">${e(r.name)}</span><span class="row-sub">${e(r.role)}</span></td><td class="time">${e(r.phone || 'Belum diisi')}</td><td>${e(r.relationship)}</td><td>${rowButtons(r)}</td></tr>`);}
   const intro=state.page==='skills'?tabs([['skills','Skills aktif'],['proposals','Proposal']]):'';
   $('#content').innerHTML=intro+`<div class="section-title"><span class="count-label">${rows.length} item${state.scope?' · pemilik terpilih':''}</span></div><div class="work-grid ${state.edit?'has-editor':''}"><div>${content.length?table(headers,content):empty(state.query?'Tidak ada hasil yang cocok':'Belum ada item','Gunakan tombol tambah untuk mengisi bagian ini. Setiap data akan diberi pemilik yang jelas.')}</div>${state.edit?editor(kind,state.edit):''}</div>`;
 }
@@ -229,7 +244,7 @@ async function handleAction(target){const action=target.dataset.action,id=target
   if(action==='close'){state.edit=null;return render();}
   if(action==='delete'){const row=currentRow(id);if(await confirmAction(endpoint()==='vault'?'Arsipkan dokumen?':'Hapus item ini?',`Item “${row.task || row.message || row.key || row.filename || row.name}” akan dihapus dari daftar aktif.`))await save(endpoint()+'/'+encodeURIComponent(id),'DELETE',{scope:row.chat_id || row.owner_id,name:row.name});return;}
   if(action==='vault-restore'){const row=currentRow(id);await save('vault/'+id,'PUT',{scope:row.owner_id,action:'restore'});return;}
-  if(action==='complete' || action==='reopen'){const row=currentRow(id);return save('todos/'+id,'PUT',{scope:row.chat_id,action});}
+  if(action==='complete' || action==='reopen'){const row=currentRow(id);const tr=target.closest('tr');tr?.classList.add('is-toggling');try{await api('todos/'+id,{method:'PUT',body:{scope:row.chat_id,action}});await load({quiet:true});toast(action==='complete'?'Tugas selesai.':'Tugas dibuka kembali.');}finally{tr?.classList.remove('is-toggling');}return;}
   if(action==='prompt-draft'){await api('prompt',{method:'PUT',body:{action:'draft',content:$('#prompt-form textarea').value}});state.dirty=false;toast('Draft tersimpan. Prompt aktif belum berubah.');return;}
   if(action==='prompt-diff'){const old=state.data.content.split('\n'),next=$('#prompt-form textarea').value.split('\n');let start=0;while(start<old.length&&start<next.length&&old[start]===next[start])start++;let end=0;while(end<old.length-start&&end<next.length-start&&old.at(-1-end)===next.at(-1-end))end++;const diff=[...old.slice(start,old.length-end).map(l=>'- '+l),...next.slice(start,next.length-end).map(l=>'+ '+l)].join('\n');$('#prompt-diff').innerHTML=`<h3 class="section-spaced">Perbandingan dengan prompt aktif</h3><pre>${e(diff || 'Tidak ada perubahan.')}</pre>`;return;}
   if(action==='version'){const version=await api('version/'+id);$('#notice').innerHTML=`<details open class="callout"><summary>Isi versi #${id}</summary><pre>${e(version.content)}</pre></details>`;return;}
@@ -323,7 +338,7 @@ async function openSplit(page){
   $('#workspace-panes')?.classList.add('has-split');
   pane.hidden=false;
   $('#split-toggle')?.setAttribute('aria-pressed','true');
-  pane.innerHTML=`<div class="split-head"><strong>${e(pages[page][0])}</strong><div class="split-actions"><button type="button" class="quiet" data-split-action="promote">Buka penuh</button><button type="button" class="quiet" data-split-action="close">Tutup</button></div></div><div class="split-body"><div class="loading">Memuat panel…</div></div>`;
+  pane.innerHTML=`<div class="split-head"><strong>${e(pages[page][0])}</strong><div class="split-actions"><button type="button" class="quiet" data-split-action="promote">Buka penuh</button><button type="button" class="quiet" data-split-action="close">Tutup</button></div></div><div class="split-body">${renderSkeleton('split')}</div>`;
   try{
     const data=page==='knowledge'?await api('memory/graph?include_superseded=0'):await api(page+'?scope='+encodeURIComponent(state.scope));
     if(seq!==state.splitLoad||state.splitPage!==page)return;
@@ -455,6 +470,35 @@ $('#cmd-results')?.addEventListener('click',event=>{
 
 $('#cmd-palette')?.addEventListener('click',event=>{
   if(event.target===$('#cmd-palette'))$('#cmd-palette').close();
+});
+
+$('#navigation')?.addEventListener('click',event=>{
+  const splitBtn=event.target.closest('[data-split-open]');
+  if(splitBtn){event.preventDefault();openSplit(splitBtn.dataset.splitOpen);}
+});
+
+$('#content')?.addEventListener('click',async event=>{
+  const row=event.target.closest('tbody tr[data-row-edit]');
+  if(!row||event.target.closest('button,a,input,select,textarea,details,summary'))return;
+  if(state.dirty && !(await confirmAction('Tinggalkan perubahan?','Ada perubahan yang belum disimpan.')))return;
+  state.dirty=false;
+  const item=currentRow(row.dataset.rowEdit);
+  if(item){state.edit={...item};render();focusEditor();}
+});
+
+$('#toast')?.addEventListener('click',()=>{$('#toast').hidden=true;});
+
+document.addEventListener('keydown',event=>{
+  if(!state.csrf||document.querySelector('dialog[open]'))return;
+  const tag=event.target?.tagName;
+  const editing=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||event.target?.isContentEditable;
+  if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!editing){
+    const search=$('#search');
+    if(search && !search.closest('[hidden]')){event.preventDefault();search.focus();search.select();}
+  }else if(event.key==='Escape'&&!editing){
+    if(state.edit&&!state.dirty){state.edit=null;render();}
+    else if(state.splitPage){closeSplit();}
+  }
 });
 
 // PWA static shell service worker
