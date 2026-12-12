@@ -78,7 +78,15 @@ function nav(){ const configHtml=state.simple?'':`<div class="nav-group">Konfigu
 function link(page){return `<div class="nav-item"><a class="nav-link" href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(page)}<span>${e(pages[page][0])}</span></a><button type="button" class="nav-split-btn split-only" data-split-open="${page}" title="Buka di panel pendamping" aria-label="Buka ${e(pages[page][0])} di panel pendamping">◫</button></div>`;}
 async function boot(){try{const session=await api('session');state.csrf=session.csrf;$('#login').hidden=true;$('#app').hidden=false;const [scopes,overview]=await Promise.all([api('scopes'),api('overview')]);state.scopes=scopes;$('#engine-badge').textContent='Hermes aktif';$('#demo-banner').hidden=!overview.demo;applySimpleMode();renderScopes();await navigate();}catch{showLogin();}}
 function renderScopes(){const previous=state.scope;$('#scope').innerHTML='<option value="">Semua pemilik</option>'+state.scopes.map(s=>`<option value="${e(s.value)}">${e(s.label)}${s.group?' · Grup':''}</option>`).join('');$('#scope').value=previous;}
-async function navigate(){unmountMemory();state.page=location.hash.slice(1) in pages?location.hash.slice(1):'overview';state.tab='';state.edit=null;state.dirty=false;state.query='';$('#search').value='';nav();$('#page-title').textContent=pages[state.page][0];$('#breadcrumb').textContent=pages[state.page][0];$('#page-description').textContent=pages[state.page][1];await load();}
+function syncChrome(){
+  $('#main').dataset.page=state.page;
+  if(state.page!=='overview')portraitModule?.unmountPortrait();
+  $('.search-wrap').hidden=['overview','prompt','runtime'].includes(state.page)||memoryView();
+  $('.scope-filter').hidden=!['todos','agenda','knowledge','activity'].includes(state.page)||(state.page==='activity'&&state.tab!==''&&state.tab!=='runs')||memoryView();
+  $('.filterbar').hidden=$('.search-wrap').hidden&&$('.scope-filter').hidden;
+  $('#page-actions').innerHTML=['todos','agenda','skills','contacts','mcp'].includes(state.page) && state.tab!=='proposals'?button('+ '+({todos:'Tugas',agenda:'Agenda',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
+}
+async function navigate(){unmountMemory();state.page=location.hash.slice(1) in pages?location.hash.slice(1):'overview';state.tab='';state.edit=null;state.dirty=false;state.query='';$('#search').value='';nav();$('#page-title').textContent=pages[state.page][0];$('#breadcrumb').textContent=pages[state.page][0];$('#page-description').textContent=pages[state.page][1];syncChrome();await load();}
 
 function endpoint(){return state.page==='knowledge'?(state.tab || 'notes'):state.page==='skills'&&state.tab==='proposals'?'proposals':state.page;}
 async function load({quiet=false}={}){
@@ -94,16 +102,7 @@ async function load({quiet=false}={}){
 // Anime.js-inspired short timelines and capped staggering, using native WAAPI.
 function animateArrival(){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.hidden)return;
-  const content=$('#content');
-  const heading=$('.page-heading');
-  if(heading&&getComputedStyle(heading).display!=='none')heading.animate([{opacity:.5,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:200,easing:'cubic-bezier(.16,1,.3,1)'});
-  const groups=Array.from(content.children).slice(0,4);
-  groups.forEach((node,index)=>node.animate(
-    [{opacity:.45,transform:'translateY(6px)'},{opacity:1,transform:'translateY(0)'}],
-    {duration:240,delay:index*25,easing:'cubic-bezier(.16,1,.3,1)'}));
-  const rows=Array.from(content.querySelectorAll('tbody tr,.schedule-row,.connection')).slice(0,6);
-  rows.forEach((node,index)=>node.animate([{opacity:.35},{opacity:1}],
-    {duration:180,delay:Math.min(index*18,90),easing:'ease-out'}));
+  $('#content')?.animate([{opacity:.72},{opacity:1}],{duration:140,easing:'ease-out'});
 }
 function empty(title,description,action=''){return `<div class="empty"><h2>${e(title)}</h2><p>${e(description)}</p>${action}</div>`;}
 const button = (label,action,style='secondary',extra='') => `<button type="button" class="${style}" data-action="${action}" ${extra}>${label}</button>`;
@@ -113,12 +112,7 @@ function filtered(rows){return rows.filter(row=>!state.query || JSON.stringify(r
 function table(headers,rows){return `<div class="table-wrap" role="region" aria-label="Daftar ${e(pages[state.page][0])}" tabindex="0"><table><thead><tr>${headers.map(h=>`<th scope="col">${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 function rowButtons(row,extra=''){return `<div class="row-actions">${extra}${button('Edit','edit','quiet',actionId(row))}${button('Hapus','delete','quiet',actionId(row))}</div>`;}
 function render(){
-  $('#main').dataset.page=state.page;
-  if(state.page!=='overview')portraitModule?.unmountPortrait();
-  $('.search-wrap').hidden=['overview','prompt','runtime'].includes(state.page)||memoryView();
-  $('.scope-filter').hidden=!['todos','agenda','knowledge','activity'].includes(state.page)||(state.page==='activity'&&state.tab!==''&&state.tab!=='runs')||memoryView();
-  $('.filterbar').hidden=$('.search-wrap').hidden&&$('.scope-filter').hidden;
-  $('#page-actions').innerHTML=['todos','agenda','skills','contacts','mcp'].includes(state.page) && state.tab!=='proposals'?button('+ '+({todos:'Tugas',agenda:'Agenda',skills:'Skill',contacts:'Kontak',mcp:'Koneksi'}[state.page]),'new','primary'):'';
+  syncChrome();
   if(memoryView())return renderMemory();
   if(state.page==='overview')return renderOverview();
   if(state.page==='prompt')return renderPrompt();
