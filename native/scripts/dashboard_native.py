@@ -263,6 +263,54 @@ def _backup_operation(payload, home):
     raise LookupError('Operasi backup tidak dikenal.')
 
 
+def _local_machine_operation(payload):
+    plugins_dir = str(Path(__file__).parents[1] / 'plugins')
+    if plugins_dir not in sys.path:
+        sys.path.insert(0, plugins_dir)
+    from john.local_machine import APPROVAL_ID_RE, bridge_request, validate_bridge_url
+
+    action = payload['action']
+    raw_url = _get_config_value('JOHN_LOCAL_BRIDGE_URL')
+    token = _get_config_value('JOHN_LOCAL_BRIDGE_TOKEN')
+
+    if action == 'local_machine_status':
+        if not raw_url or not token:
+            return {'configured': False, 'connected': False, 'pending': [], 'recent': []}
+        validate_bridge_url(raw_url)
+        try:
+            health = bridge_request(raw_url, token, 'GET', '/health')
+            approvals = bridge_request(raw_url, token, 'GET', '/approvals')
+            return {
+                'configured': True,
+                'connected': True,
+                'health': health,
+                'pending': approvals.get('pending', []),
+                'recent': approvals.get('recent', []),
+            }
+        except ConnectionError as exc:
+            return {'configured': True, 'connected': False, 'error': str(exc), 'pending': [], 'recent': []}
+
+    if not raw_url or not token:
+        raise ValueError('Local machine bridge belum dikonfigurasi.')
+
+    if action in {'local_machine_approve', 'local_machine_reject'}:
+        aid = payload.get('approval_id')
+        if not isinstance(aid, str) or not APPROVAL_ID_RE.fullmatch(aid):
+            raise ValueError('approval_id tidak valid.')
+        op = 'approve' if action == 'local_machine_approve' else 'reject'
+        return bridge_request(raw_url, token, 'POST', f'/approvals/{aid}/{op}', {})
+
+    if action == 'local_machine_policy':
+        if type(payload.get('read_only_auto')) is not bool:
+            raise ValueError('read_only_auto harus boolean.')
+        body = {'read_only_auto': payload['read_only_auto']}
+        if 'ttl_minutes' in payload:
+            body['ttl_minutes'] = payload['ttl_minutes']
+        return bridge_request(raw_url, token, 'POST', '/policy', body)
+
+    raise LookupError('Operasi local machine tidak dikenal.')
+
+
 def main(payload, home):
     if not isinstance(payload, dict):
         raise ValueError('Payload tidak valid.')
@@ -271,6 +319,8 @@ def main(payload, home):
         return _memory_operation(payload, home)
     if isinstance(action, str) and action.startswith('backup_'):
         return _backup_operation(payload, home)
+    if isinstance(action, str) and action.startswith('local_machine_'):
+        return _local_machine_operation(payload)
     if action == 'snapshot':
         return snapshot(home)
     if action == 'cron':

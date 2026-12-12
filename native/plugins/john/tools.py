@@ -37,7 +37,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                 read_config('JOHN_OWNER_IDS', '') or '',
                 mapping_dir=read_config('JOHN_WHATSAPP_SESSION', '') or None,
             )
-        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve', 'john_personal_wa', 'john_memory'}:
+        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve', 'john_personal_wa', 'john_memory', 'john_local_machine'}:
             caller.require_owner()
         if name == 'john_runtime':
             from .runtime import inspect_runtime
@@ -45,6 +45,10 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         if name == 'john_memory':
             from .memory_index import execute_memory
             result = execute_memory(name, args, caller=caller, read_config=read_config)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        if name == 'john_local_machine':
+            from .local_machine import execute_local_machine
+            result = execute_local_machine(name, args, caller=caller, read_config=read_config)
             return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         # john_briefing, john_heartbeat, john_reflection, john_evolve manage their own stores.
         if name == 'john_briefing':

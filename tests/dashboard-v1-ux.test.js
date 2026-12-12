@@ -94,3 +94,54 @@ test('Dashboard backup API enforces owner auth/CSRF and streams verified tar.gz 
   assert.match(dlRes.headers.get('content-disposition') || '', /john-backup-test\.tar\.gz/);
   assert.equal((await dlRes.arrayBuffer()).byteLength, 4);
 });
+
+test('Dashboard local-machine API enforces owner auth/CSRF and forwards status/policy/approve', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'john-local-api-'));
+  const nativeRoot = path.join(root, 'native');
+  fs.mkdirSync(path.join(nativeRoot, 'home/profiles/owner'), { recursive: true });
+  const store = new Storage(':memory:');
+  const calls = [];
+  const requestNative = async (_root, payload) => {
+    calls.push(payload);
+    if (payload.action === 'local_machine_status') return { configured: true, connected: true, health: { read_only_auto: false }, pending: [] };
+    if (payload.action === 'local_machine_policy') return { ok: true, read_only_auto: payload.read_only_auto };
+    if (payload.action === 'local_machine_approve') return { status: 'executed', approval_id: payload.approval_id };
+    return null;
+  };
+  const dashboard = createDashboard(store, {
+    root,
+    password: 'test-password-for-local-machine',
+    nativeAdapter: createNativeAdapter({ nativeRoot, store, requestNative }),
+  });
+  const server = http.createServer((req, res) => dashboard(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.closeAllConnections(); server.close(); store.db.close(); fs.rmSync(root, { recursive: true, force: true }); });
+
+  let cookie = '', csrf = '';
+  const req = (resource, method = 'GET', body, override = {}) => fetch(`${origin}/dashboard/api/${resource}`, {
+    method,
+    headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrf, ...override },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+  assert.equal((await req('local-machine')).status, 401);
+  const login = await req('login', 'POST', { password: 'test-password-for-local-machine' });
+  cookie = login.headers.get('set-cookie').split(';')[0];
+  csrf = (await login.json()).csrf;
+
+  assert.equal((await req('local-machine', 'POST', { action: 'policy', read_only_auto: true }, { 'X-CSRF-Token': 'bad' })).status, 403);
+  assert.equal(calls.length, 0);
+
+  const statusRes = await req('local-machine');
+  assert.equal(statusRes.status, 200);
+  assert.equal((await statusRes.json()).connected, true);
+
+  const policyRes = await req('local-machine', 'POST', { action: 'policy', read_only_auto: true, ttl_minutes: 30 });
+  assert.equal(policyRes.status, 200);
+  assert.equal((await policyRes.json()).read_only_auto, true);
+
+  const approveRes = await req('local-machine', 'POST', { action: 'approve', approval_id: 'abc123' });
+  assert.equal(approveRes.status, 200);
+  assert.equal((await approveRes.json()).status, 'executed');
+});

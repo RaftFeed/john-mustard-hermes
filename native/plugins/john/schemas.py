@@ -26,6 +26,16 @@ SCHEMAS = [
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
             'max_chars': {'type': 'integer', 'minimum': 200, 'maximum': 3000},
             'include_superseded': {'type': 'boolean'}}),
+    schema('john_local_machine', 'Owner-DM-only bridge to the owner local Windows PC over a loopback SSH tunnel. '
+           'Default policy is ask-every-time: write_file and run_command ALWAYS require explicit owner approval '
+           '(via approve action or Dashboard). When status shows pending_approval, ask the owner before approving.',
+           ['status', 'list_dir', 'read_file', 'write_file', 'run_command',
+            'list_approvals', 'approve', 'reject', 'set_read_only'],
+           {'path': STRING, 'content': STRING, 'command': STRING, 'cwd': STRING,
+            'reason': STRING, 'approval_id': STRING,
+            'read_only_auto': {'type': 'boolean'},
+            'ttl_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 240},
+            'timeout_sec': {'type': 'integer', 'minimum': 1, 'maximum': 30}}),
     schema('john_runtime', 'Read-only diagnostics for authenticated owner DM self-repair. '
            'When asked which commit, version, or release John is running ("cek commit", "versi sekarang"), '
            'ALWAYS call action="inspect" and report source_revision (the live running release from releases/<sha>), '

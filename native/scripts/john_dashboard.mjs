@@ -99,6 +99,30 @@ export function createNativeAdapter({ nativeRoot, store, requestNative = runNati
       else payload={action:'memory_reindex'};
       return {handled:true,result:await requestNative(nativeRoot,payload)};
     }
+    if (resource === 'local-machine') {
+      if (method === 'GET') {
+        return { handled: true, result: await requestNative(nativeRoot, { action: 'local_machine_status' }) };
+      }
+      if (method === 'POST') {
+        const op = body.action;
+        if (!['approve', 'reject', 'policy'].includes(op)) {
+          throw new DashboardError('Aksi local machine tidak valid.', 400);
+        }
+        if (op === 'policy') {
+          if (typeof body.read_only_auto !== 'boolean') throw new DashboardError('read_only_auto harus boolean.', 400);
+          return { handled: true, result: await requestNative(nativeRoot, {
+            action: 'local_machine_policy',
+            read_only_auto: body.read_only_auto,
+            ...(body.ttl_minutes !== undefined ? { ttl_minutes: Number(body.ttl_minutes) } : {})
+          }) };
+        }
+        if (typeof body.approval_id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(body.approval_id)) {
+          throw new DashboardError('ID persetujuan tidak valid.', 400);
+        }
+        return { handled: true, result: await requestNative(nativeRoot, { action: `local_machine_${op}`, approval_id: body.approval_id }) };
+      }
+      throw new DashboardError('Metode local machine tidak didukung.', 405);
+    }
     if (resource === 'backup') {
       if (method === 'GET' && !id) {
         return { handled: true, result: await requestNative(nativeRoot, { action: 'backup_list' }) };
