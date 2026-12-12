@@ -41,7 +41,7 @@ const localInput = timestamp => timestamp ? new Date(Number(timestamp)+7*3600_00
 const iso = value => value ? new Date(value+'+07:00').toISOString() : null;
 const pill = (label,tone='gray') => `<span class="pill ${tone}">${e(label)}</span>`;
 const status = value => value==='error'?pill('Gagal','red'):value==='success'?pill('Selesai','green'):value==='warning'?pill('Selesai dengan kendala','amber'):value==='pending'?pill('Menunggu','amber'):pill(value);
-function scopeLabel(value){ const item=state.scopes.find(s=>s.value===value || s.value===value?.replace(/@c\.us$/,""));return `<span class="scope-label ${value?.endsWith('@g.us')?'group':''}" title="${e(value)}">${e(item?.label || value || 'Global')}${item?.group?' · Grup':''}</span>`; }
+function scopeLabel(value){ const item=state.scopes.find(s=>s.value===value || s.value===value?.replace(/@(?:c\.us|s\.whatsapp\.net)$/,"") || (Array.isArray(s.aliases)&&s.aliases.includes(value)));return `<span class="scope-label ${value?.endsWith('@g.us')?'group':''}" title="${e(value)}">${e(item?.label || value || 'Global')}${item?.group?' · Grup':''}</span>`; }
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,4000);}
 function notice(message,error=false){$('#notice').innerHTML=message?`<div class="callout ${error?'error':''}">${e(message)}</div>`:'';}
 async function api(resource,{method='GET',body}={}){

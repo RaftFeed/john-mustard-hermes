@@ -44,7 +44,59 @@ function skillName(value) { if (typeof value !== "string" || !/^[a-z0-9][a-z0-9_
 const categories = ["documents", "receipts", "id_cards", "media"];
 const recurrenceOptions = [null, "daily", "weekly", "every_6h", "every_12h"];
 
-export function createDashboardService(store, { root = process.cwd(), skillsDir = process.env.SKILLS_DIR || path.join(root, "skills") } = {}) {
+function loadIdentityMaps(sessionDir) {
+  const lidToPhone = new Map();
+  const phoneToLids = new Map();
+  const cacheNames = new Map();
+  if (!sessionDir || !fs.existsSync(sessionDir)) return { lidToPhone, phoneToLids, cacheNames };
+  const readDigits = file => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+      if (typeof raw !== "string") return "";
+      const match = /^(\d+)(?:@(?:s\.whatsapp\.net|c\.us|lid))?$/.exec(raw.trim());
+      return match ? match[1] : "";
+    } catch { return ""; }
+  };
+  let entries = [];
+  try { entries = fs.readdirSync(sessionDir); } catch { entries = []; }
+  for (const name of entries) {
+    const m = /^lid-mapping-(\d+)\.json$/.exec(name);
+    if (!m) continue;
+    const phone = m[1];
+    const lid = readDigits(path.join(sessionDir, name));
+    if (!lid) continue;
+    const reverse = readDigits(path.join(sessionDir, `lid-mapping-${lid}_reverse.json`));
+    if (reverse === phone) {
+      lidToPhone.set(lid, phone);
+      if (!phoneToLids.has(phone)) phoneToLids.set(phone, new Set());
+      phoneToLids.get(phone).add(lid);
+    }
+  }
+  try {
+    const cache = JSON.parse(fs.readFileSync(path.join(sessionDir, "john-contacts-cache.json"), "utf8"));
+    if (cache && typeof cache === "object") {
+      for (const [key, val] of Object.entries(cache)) {
+        const display = typeof val === "string" ? val : (val?.name || val?.notify || val?.verifiedName || "");
+        if (display && String(display).trim()) cacheNames.set(key, String(display).trim());
+      }
+    }
+  } catch { /* Optional bridge cache */ }
+  return { lidToPhone, phoneToLids, cacheNames };
+}
+function loadGroupNames(db) {
+  const names = new Map();
+  try {
+    for (const row of db.prepare("SELECT key, value FROM bot_settings WHERE key LIKE 'group_ctx:%'").all()) {
+      const chatId = row.key.slice("group_ctx:".length);
+      try {
+        const parsed = JSON.parse(row.value || "{}");
+        if (parsed.group_name && String(parsed.group_name).trim()) names.set(chatId, String(parsed.group_name).trim());
+      } catch { /* ignore malformed group ctx */ }
+    }
+  } catch { /* ignore missing table */ }
+  return names;
+}
+export function createDashboardService(store, { root = process.cwd(), skillsDir = process.env.SKILLS_DIR || path.join(root, "skills"), sessionDir = process.env.JOHN_WHATSAPP_SESSION || "" } = {}) {
   const db = store.db;
   initLogbook(db);
   const setSetting=(key,value)=>db.prepare("INSERT INTO bot_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(key,String(value),Date.now());
@@ -70,8 +122,13 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
     const key = table === "vault_files" ? "owner_id" : "chat_id";
     const conditions = ["1=1"], args = [];
     if (owner) {
-      if(table!=="vault_files" && /^\d+$/.test(owner)){conditions.push(`${key} IN (?,?)`);args.push(owner,owner+"@c.us");}
-      else {conditions.push(`${key}=?`); args.push(owner);}
+      if (table !== "vault_files" && /^\d+$/.test(owner)) {
+        const { phoneToLids } = loadIdentityMaps(sessionDir);
+        const candidates = [owner, `${owner}@c.us`, `${owner}@s.whatsapp.net`];
+        for (const lid of phoneToLids.get(owner) || []) candidates.push(`${lid}@lid`, lid);
+        conditions.push(`${key} IN (${candidates.map(() => "?").join(",")})`);
+        args.push(...candidates);
+      } else { conditions.push(`${key}=?`); args.push(owner); }
     }
     if (table !== "notes") conditions.push(params.get("archived")==="true"?"deleted_at IS NOT NULL":"deleted_at IS NULL");
     return db.prepare(`SELECT ${fields} FROM ${table} WHERE ${conditions.join(" AND ")} ORDER BY id DESC LIMIT 500`).all(...args);
@@ -96,9 +153,38 @@ export function createDashboardService(store, { root = process.cwd(), skillsDir 
       if (resource === "scopes") {
         const rows = db.prepare("SELECT chat_id scope FROM todos UNION SELECT chat_id FROM reminders UNION SELECT chat_id FROM notes UNION SELECT owner_id FROM vault_files").all();
         const contacts = store.listPersons();
-        const canonical=value=>/^\d+(?:@c\.us)?$/.test(value)?normalizePhone(value):value;
-        const all = new Set([...(process.env.DASHBOARD_DEMO==='true'?[]:[OWNER_PHONE]), ...rows.map(r => r.scope).filter(Boolean)].map(canonical));
-        return [...all].map(value => ({ value, group: value.endsWith("@g.us"), label: contacts.find(c => value.replace(/@.*$/, "") === c.phone)?.name || (value.endsWith('@g.us')?'Grup '+value.split('@')[0].slice(-6):value) }));
+        const { lidToPhone, phoneToLids, cacheNames } = loadIdentityMaps(sessionDir);
+        const groupNames = loadGroupNames(db);
+        const canonical = value => {
+          const v = String(value || "").trim();
+          if (/^\d+(?:@(?:c\.us|s\.whatsapp\.net))?$/.test(v)) return normalizePhone(v);
+          const lidMatch = /^(\d+)@lid$/.exec(v);
+          if (lidMatch && lidToPhone.has(lidMatch[1])) return normalizePhone(lidToPhone.get(lidMatch[1]));
+          return v;
+        };
+        const contactByPhone = new Map();
+        for (const c of contacts) {
+          if (c.phone) contactByPhone.set(normalizePhone(c.phone), c.name);
+        }
+        const rawScopes = [
+          ...(process.env.DASHBOARD_DEMO === "true" ? [] : [OWNER_PHONE]),
+          ...contacts.map(c => c.phone).filter(Boolean),
+          ...rows.map(r => r.scope).filter(Boolean),
+        ];
+        const all = new Set(rawScopes.map(canonical).filter(Boolean));
+        return [...all].map(value => {
+          const group = value.endsWith("@g.us");
+          const bare = value.replace(/@.*$/, "");
+          const aliases = /^\d+$/.test(value)
+            ? [value, `${value}@c.us`, `${value}@s.whatsapp.net`, ...[...(phoneToLids.get(value) || [])].map(l => `${l}@lid`)]
+            : [value];
+          const label = contactByPhone.get(value)
+            || groupNames.get(value)
+            || cacheNames.get(value)
+            || cacheNames.get(bare)
+            || (group ? "Grup " + value.split("@")[0].slice(-6) : value);
+          return { value, group, label, aliases };
+        });
       }
       if (resource === "todos") return list("todos", params);
       if (resource === "logbooks") return logbookDashboard(store);

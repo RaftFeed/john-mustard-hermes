@@ -145,3 +145,49 @@ test('Dashboard local-machine API enforces owner auth/CSRF and forwards status/p
   assert.equal(approveRes.status, 200);
   assert.equal((await approveRes.json()).status, 'executed');
 });
+
+test('Dashboard scopes include all contacts, resolve bidirectional LIDs, and reject one-way LIDs', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'john-scopes-lid-'));
+  const sessionDir = path.join(root, 'session');
+  fs.mkdirSync(sessionDir, { recursive: true });
+  // Bidirectional verified pair: 6285236467838 <-> 51934979461357@lid
+  fs.writeFileSync(path.join(sessionDir, 'lid-mapping-6285236467838.json'), JSON.stringify('51934979461357'));
+  fs.writeFileSync(path.join(sessionDir, 'lid-mapping-51934979461357_reverse.json'), JSON.stringify('6285236467838'));
+  // One-way unverified pair: 628111222333 -> 999888777666 (no reverse)
+  fs.writeFileSync(path.join(sessionDir, 'lid-mapping-628111222333.json'), JSON.stringify('999888777666'));
+
+  const store = new Storage(':memory:');
+  store.db.prepare("INSERT INTO contacts(name,phone,relationship,role,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET phone=excluded.phone, updated_at=excluded.updated_at").run('Rafid', '6285236467838', 'Owner', 'Owner', Date.now());
+  store.db.prepare("INSERT INTO contacts(name,phone,relationship,role,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET phone=excluded.phone, updated_at=excluded.updated_at").run('Karimah', '6289514718700', 'Pacar', 'Pacar', Date.now());
+  store.db.prepare("INSERT INTO todos(chat_id,task,done,created_at) VALUES (?,?,0,?)").run('51934979461357@lid', 'Task via LID', Date.now());
+  store.db.prepare("INSERT INTO todos(chat_id,task,done,created_at) VALUES (?,?,0,?)").run('6285236467838', 'Task via phone', Date.now());
+  store.db.prepare("INSERT INTO todos(chat_id,task,done,created_at) VALUES (?,?,0,?)").run('999888777666@lid', 'Unverified LID task', Date.now());
+
+  const dashboard = createDashboard(store, { root, password: 'test-password-for-scopes', sessionDir });
+  const server = http.createServer((req, res) => dashboard(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.closeAllConnections(); server.close(); store.db.close(); fs.rmSync(root, { recursive: true, force: true }); });
+
+  const login = await fetch(`${origin}/dashboard/api/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'test-password-for-scopes' }),
+  });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+
+  const scopesRes = await fetch(`${origin}/dashboard/api/scopes`, { headers: { Cookie: cookie } });
+  assert.equal(scopesRes.status, 200);
+  const scopes = await scopesRes.json();
+
+  const rafid = scopes.find(s => s.value === '6285236467838');
+  assert.equal(rafid?.label, 'Rafid');
+  assert.ok(rafid?.aliases.includes('51934979461357@lid'));
+  assert.equal(scopes.some(s => s.value === '51934979461357@lid'), false);
+  assert.equal(scopes.find(s => s.value === '6289514718700')?.label, 'Karimah');
+  assert.ok(scopes.some(s => s.value === '999888777666@lid'));
+
+  const todosRes = await fetch(`${origin}/dashboard/api/todos?scope=6285236467838`, { headers: { Cookie: cookie } });
+  const todos = await todosRes.json();
+  assert.deepEqual(todos.map(t => t.task).sort(), ['Task via LID', 'Task via phone']);
+});

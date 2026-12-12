@@ -181,9 +181,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   const database = process.env.JOHN_DB_PATH || path.join(root, 'data/bot.db');
   const store = new Storage(database);
   const nativeRoot = process.env.JOHN_NATIVE_ROOT;
+  const sessionDir = [
+    process.env.JOHN_WHATSAPP_SESSION,
+    nativeRoot ? path.join(nativeRoot, 'home/platforms/whatsapp/session') : '',
+    nativeRoot ? path.join(nativeRoot, 'home/whatsapp/session') : '',
+  ].find(dir => dir && fs.existsSync(dir)) || '';
   const dashboard = createDashboard(store, {
     root,
     skillsDir: path.join(root, 'skills'),
+    sessionDir,
     nativeAdapter: createNativeAdapter({ nativeRoot, store }),
     async afterMutation({ resource, id, result }) {
       if (nativeRoot && ['todos', 'agenda'].includes(resource)) {
