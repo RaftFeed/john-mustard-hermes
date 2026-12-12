@@ -35,7 +35,9 @@ table{min-width:680px}
 @media(max-width:440px){.overview-title{font-size:64px}.portrait{height:260px}.overview-links{gap:10px}.primary-link{padding:10px 12px}}
 /* AsciiEffect's private layout must not inherit collection-table dimensions. */
 button.portrait{display:block;width:100%;padding:0;border:0;border-radius:0;background:#000;color:#fff;overflow:hidden;cursor:crosshair}
-.portrait .ascii-effect{position:absolute;inset:0;pointer-events:none;text-align:left}
+.portrait .ascii-effect{position:absolute;inset:0;pointer-events:none;text-align:left;opacity:0;transition:opacity 260ms ease-out}
+.portrait[data-loaded=true] .ascii-effect{opacity:1;visibility:visible}
+.portrait:not([data-loaded=true]):not([data-fallback=true]){background:linear-gradient(100deg,#060606 25%,#141414 50%,#060606 75%);background-size:220% 100%;animation:skel-shimmer 1.35s ease-in-out infinite;border-radius:8px}
 .portrait .ascii-effect table{min-width:0;width:auto;border:0;background:transparent;border-collapse:collapse}
 .portrait .ascii-effect td{padding:0;border:0;background:transparent;font:inherit;white-space:pre}
 .portrait .ascii-effect tr:hover{background:transparent}
@@ -60,7 +62,8 @@ dialog[open]{animation:dialog-arrive 140ms ease-out}
 .nav-link{position:relative;transition:background-color 140ms ease-out,color 140ms ease-out}
 .nav-link::after{content:"";position:absolute;bottom:5px;left:14px;right:14px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform 180ms cubic-bezier(.16,1,.3,1)}
 .nav-link:hover::after,.nav-link[aria-current=page]::after{transform:scaleX(1)}
-.portrait-fallback{filter:grayscale(1) invert(1)}
+.portrait-fallback{opacity:0;pointer-events:none;filter:grayscale(1) brightness(.8);transition:opacity 240ms ease-out}
+.portrait[data-fallback=true] .portrait-fallback{opacity:.85}
 input,textarea,select{transition:border-color 130ms ease-out,background-color 130ms ease-out}
 input:focus,textarea:focus,select:focus{border-color:#fff}
 dialog::backdrop{animation:backdrop-arrive 160ms ease-out}
@@ -376,4 +379,4 @@ tbody tr.is-toggling{opacity:.45;pointer-events:none}
 .cmd-palette::backdrop{backdrop-filter:blur(6px)}
 #toast{cursor:pointer}
 #refresh.is-loading{opacity:.75}
-@media(prefers-reduced-motion:reduce){.skel{animation:none;background:#161616}.editor,.split-pane:not([hidden]),.cmd-palette[open]{animation:none}.summary-link:hover,.summary-link:hover::after{transform:none}}
+@media(prefers-reduced-motion:reduce){.skel{animation:none;background:#161616}.portrait:not([data-loaded=true]):not([data-fallback=true]){animation:none;background:#0c0c0c}.editor,.split-pane:not([hidden]),.cmd-palette[open]{animation:none}.summary-link:hover,.summary-link:hover::after{transform:none}}
