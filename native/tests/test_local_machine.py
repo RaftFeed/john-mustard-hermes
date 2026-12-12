@@ -9,11 +9,11 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'local_machine'))
-sys.path.insert(0, str(ROOT / 'plugins'))
-sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.append(str(ROOT / 'local_machine'))
+sys.path.append(str(ROOT / 'plugins'))
+sys.path.append(str(ROOT / 'scripts'))
 
-from agent import LocalMachineDaemon, start_server
+from bridge_daemon import LocalMachineDaemon, start_server
 from john.local_machine import execute_local_machine, validate_bridge_url
 from john.identity import Caller
 import dashboard_native

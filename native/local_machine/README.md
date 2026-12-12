@@ -3,7 +3,7 @@
 Menghubungkan John Mustard di VPS ke PC Windows lokal secara aman tanpa membuka port publik.
 
 ## Arsitektur Keamanan
-- **Transport**: Reverse SSH tunnel (`-R 127.0.0.1:4720:127.0.0.1:4720`) dari Windows ke VPS. Daemon Windows hanya bind di `127.0.0.1`.
+- **Transport**: Reverse SSH tunnel (`-R 127.0.0.1:4720:127.0.0.1:4720`) dari Windows ke VPS. Daemon Windows (`bridge_daemon.py`) hanya bind di `127.0.0.1`.
 - **Auth**: Bearer token minimal 16 karakter (`hmac.compare_digest`), ditambah batas **Owner DM only** di `john_local_machine` dan auth owner + CSRF di Dashboard.
 - **Directory Whitelist**: Semua path harus absolut dan berada di dalam `--allow-root` (symlink escape dan `..` traversal ditolak).
 - **Default `ask-every-time`**: Semua operasi (`list_dir`, `read_file`, `write_file`, `run_command`) masuk antrean persetujuan (TTL 10 menit).

@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AgentScript = Join-Path $PSScriptRoot 'agent.py'
+$AgentScript = Join-Path $PSScriptRoot 'bridge_daemon.py'
 $RootArgs = @()
 foreach ($Root in $AllowRoots) {
     $RootArgs += '--allow-root'
