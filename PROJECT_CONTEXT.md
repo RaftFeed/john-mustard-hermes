@@ -186,10 +186,15 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- **2026-12-19, Owner DM alert investigation:** Shared delivery switches to
-  primary during Hermes session mirroring. An isolated session-index probe
-  missed the owner session inside the send wrapper. Production history
-  unverified. See `.plans/owner-dm-alert-spec.md`. No runtime change.
+- **2026-12-19, Owner DM alert context:** Shared delivery captures Hermes'
+  final notification text and mirrors confirmed sends after restoring owner
+  scope. Native John todo, reminder and agenda scripts use the same context.
+  On mirror failure the next authenticated DM can use up to four messages
+  once within 30 minutes and the same WIB day. Quotes and resets discard
+  pending references. Context failures never trigger delivery retries.
+  Pinned Hermes with simulated transport, 250 Python tests passed. npm
+  41 passed, 1 skipped. Live WhatsApp and model behavior unverified.
+  See `.plans/owner-dm-alert-spec.md`.
 
 - **2026-12-13, Dashboard Skeleton & Interactivity Polish:** added page-aware monochrome skeleton shimmer (`renderSkeleton` for overview, runtime/prompt, tables, and split pane), 1-click hover split button on sidebar items, clickable overview summary links, inline to-do check toggles with quiet background reload, click-row-to-edit (`todos`, `agenda`, `contacts`, `skills`), `/` search & `Escape` close shortcuts, and slide/scale motion with `prefers-reduced-motion` support (`dashboard/app.js`, `dashboard/style.css`). Verified via `node --check dashboard/app.js` and `npm test` (40 pass, 1 skip).
 

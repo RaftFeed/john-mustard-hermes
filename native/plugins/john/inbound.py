@@ -323,6 +323,7 @@ def remember_instruction(event, store):
 
 
 def pre_gateway_dispatch(event, **kwargs):
+    from .shared_delivery import take_pending_delivery
     from agent.secret_scope import get_secret
     from .attachments import record_video
     from .mentions import remember_chat_member_name, remember_chat_participants
@@ -367,6 +368,7 @@ def pre_gateway_dispatch(event, **kwargs):
                 reset_store = Store(db_path)
                 try:
                     clear_pending_action(reset_store, _pending_scope(event))
+                    take_pending_delivery(reset_store, event, get_secret, discard=True)
                 finally:
                     reset_store.close()
             except Exception:
@@ -385,6 +387,15 @@ def pre_gateway_dispatch(event, **kwargs):
         try:
             store = Store(db_path)
             try:
+                try:
+                    reference = take_pending_delivery(
+                        store, event, get_secret,
+                        discard=str(event.text or '').strip().lower() in {'/reset', '/new'})
+                    if reference:
+                        event.channel_context = '\n\n'.join(filter(None, [
+                            getattr(event, 'channel_context', None), reference]))
+                except (OSError, ValueError, OverflowError, sqlite3.Error):
+                    pass  # An unavailable delivery reference must not block the DM.
                 try:
                     pending_rewrite = resolve_pending_action(event, store)
                     if pending_rewrite:

@@ -1,4 +1,5 @@
 """Owner-disabled scheduled delivery uses one authorized primary bridge."""
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from hermes_constants import (get_hermes_home, set_hermes_home_override,
                              reset_hermes_home_override)
 
 
-class SharedDeliveryTests(unittest.TestCase):
+class DeliveryFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -37,6 +38,8 @@ class SharedDeliveryTests(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
+
+class SharedDeliveryTests(DeliveryFixture):
     def test_requires_owner_home_current_identity_exact_route_and_enabled_primary(self):
         self.assertIs(primary_whatsapp_config('15551230001@c.us'), self.primary)
         self.assertEqual(get_hermes_home(), self.owner)
@@ -65,6 +68,9 @@ class SharedDeliveryTests(unittest.TestCase):
         original_send = send_message_tool._handle_send
         self.addCleanup(setattr, scheduler_delivery, '_resolve_target_transport', installed)
         self.addCleanup(setattr, send_message_tool, '_handle_send', original_send)
+        self.addCleanup(setattr, send_message_tool, '_mirror_sent_message', send_message_tool._mirror_sent_message)
+        self.addCleanup(setattr, scheduler_delivery, '_maybe_mirror_cron_delivery',
+                        scheduler_delivery._maybe_mirror_cron_delivery)
         scheduler_delivery._resolve_target_transport = original
         seen = []
         def native_send(args):
@@ -95,3 +101,121 @@ class SharedDeliveryTests(unittest.TestCase):
             send_message_tool._handle_send({'target': 'whatsapp:15551230001@c.us', 'message': 'fixture'})
         self.assertEqual(seen, [self.home])
         self.assertEqual(get_hermes_home(), self.owner)
+
+
+class OwnerDeliveryTests(DeliveryFixture):
+    chat = '15551230001@s.whatsapp.net'
+
+    def setUp(self):
+        from cron import scheduler_delivery
+        from tools import send_message_tool
+        from test_heartbeat import _init_business_db
+        from john.store import Store
+        from hermes_state_registry import close_all_under
+
+        super().setUp()
+        self.routes.extend(parse_profile_routes([{
+            'platform': 'whatsapp', 'profile': 'owner', 'chat_id': self.chat}]))
+        self.owner.mkdir(parents=True)
+        self.addCleanup(close_all_under, self.home)
+        path = self.owner / 'john.db'
+        _init_business_db(path)
+        self.store = Store(path)
+        self.addCleanup(self.store.close)
+        self.settings = {'JOHN_DB_PATH': str(path), 'JOHN_OWNER_IDS': '15551230001'}
+        self.enterContext(patch('agent.secret_scope.get_secret', side_effect=self.settings.get))
+        self.sender = send_message_tool
+        self.cron = scheduler_delivery
+        for module, name in [(self.sender, '_handle_send'), (self.sender, '_mirror_sent_message'),
+                             (self.cron, '_resolve_target_transport'), (self.cron, '_maybe_mirror_cron_delivery')]:
+            self.addCleanup(setattr, module, name, getattr(module, name))
+        install()
+        install()
+        self.event = SimpleNamespace(source=SimpleNamespace(
+            platform=Platform.WHATSAPP, chat_type='dm', chat_id=self.chat, user_id=self.chat),
+            text='Ok masukin todo', channel_prompt='')
+        self.bridge = self.enterContext(patch.object(self.sender, '_send_to_platform',
+                                                     return_value={'success': True}))
+
+    def send(self, text='Isi EPBM sampai 22 Desember https://studentportal.ipb.ac.id'):
+        return json.loads(self.sender._handle_send({'target': 'whatsapp:' + self.chat, 'message': text}))
+
+    def pending(self, **kw):
+        from john.shared_delivery import take_pending_delivery
+        return take_pending_delivery(self.store, self.event, self.settings.get, **kw)
+
+    def test_real_session_receives_one_copy_and_primary_receives_none(self):
+        from hermes_state_registry import acquire, release_or_close
+        db = acquire()
+        self.addCleanup(release_or_close, db)
+        db.create_session('owner-dm', 'whatsapp', session_key='dm', chat_id=self.chat, user_id=self.chat)
+        result = self.send()
+        self.assertTrue(result.get('mirrored'), result)
+        self.bridge.assert_awaited_once()
+        messages = db.get_messages('owner-dm')
+        self.assertEqual(len(messages), 1)
+        self.assertIn('Isi EPBM sampai 22 Desember https://studentportal.ipb.ac.id', messages[0]['content'])
+        self.assertFalse((self.home / 'state.db').exists())
+        self.assertEqual(self.pending(), '')
+
+    def test_no_session_next_owner_dm_only_and_only_once(self):
+        self.assertTrue(self.send()['success'])
+        self.event.source.chat_type = 'group'
+        self.assertEqual(self.pending(), '')
+        self.event.source.chat_type = 'dm'
+        self.event.source.user_id = '999@c.us'
+        self.assertEqual(self.pending(), '')
+        self.event.source.chat_id = self.event.source.user_id = '15551230001@c.us'
+        self.assertIn('EPBM', self.pending())
+        self.assertEqual(self.pending(), '')
+
+    def test_unquoted_followup_gets_reference_below_system_prompt(self):
+        from gateway.platforms.event import MessageEvent, MessageType
+        from gateway.session import SessionSource
+        from john.inbound import pre_gateway_dispatch
+
+        self.assertTrue(self.send()['success'])
+        self.event.raw_message = {'timestamp': 1234567890}
+        self.assertEqual(self.pending(), '')
+        event = MessageEvent(text='Ok masukin todo', message_type=MessageType.TEXT,
+                             source=SessionSource(platform=Platform.WHATSAPP, chat_type='dm',
+                                                  chat_id=self.chat, user_id=self.chat))
+        self.settings['JOHN_KNOWLEDGE_ROOT'] = str(self.owner / 'knowledge')
+        with patch('john.persona.speaker_prompt', return_value='speaker'):
+            pre_gateway_dispatch(event)
+        self.assertIn('EPBM', event.channel_context)
+        self.assertNotIn('EPBM', event.channel_prompt)
+        self.assertEqual(event.text, 'Ok masukin todo')
+        self.event.raw_message = {}
+        self.assertEqual(self.pending(), '')
+
+    def test_failed_partial_skipped_and_context_error_never_resend(self):
+        for receipt in ({'success': False}, {'success': True, 'partial_success': True},
+                        {'success': True, 'skipped': True}):
+            self.bridge.return_value = receipt
+            self.send()
+            self.assertEqual(self.pending(), '')
+        self.bridge.return_value = {'success': True}
+        with patch('john.shared_delivery._remember', side_effect=OSError):
+            self.assertTrue(self.send()['success'])
+        self.assertEqual(self.bridge.await_count, 4)
+        self.assertEqual(get_hermes_home(), self.owner)
+
+    def test_cron_fallback_expires_and_respects_quotes_and_reset(self):
+        def notify(message):
+            self.cron._maybe_mirror_cron_delivery({'no_agent': True, 'script': 'john-agenda-1.py'},
+                                                   'whatsapp', self.chat, message)
+        with patch('john.shared_delivery.now_ms', return_value=100000000):
+            notify('lama')
+            notify('baru')
+            context = self.pending()
+            self.assertLess(context.index('lama'), context.index('baru'))
+            notify('expired')
+        self.assertEqual(self.pending(), '')
+        notify('reset')
+        self.assertEqual(self.pending(discard=True), '')
+        notify('other topic')
+        self.event.reply_to_text = 'quoted'
+        self.assertEqual(self.pending(), '')
+        self.event.reply_to_text = ''
+        self.assertEqual(self.pending(), '')
