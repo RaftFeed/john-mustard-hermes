@@ -23,6 +23,11 @@ results below are not a current live-state check.
   🔴/🟡/🟢/⚪, `[TERLEWAT]`; no tags or assignees.
   External group source is the final branch `└── _#<group>_`.
   Formatting requests must preserve stored content and URLs.
+- Normal WhatsApp lists and briefing cards keep ✅ `[SELESAI]` until
+  the deadline passes, indefinitely without a deadline. Unfinished overdue
+  tasks remain visible. Past events drop out after their start, recurring
+  events show their next WIB occurrence. These filters preserve IDs and
+  history. Use `include_done=true` or `include_completed=true` for history.
 - Chat default and native video use `ag/gemini-4-hydrogen-medium`.
   Auxiliary vision/approval use `cx/gpt-6-luna`; Gemini video failure falls
   back to storyboard and optional Whisper.

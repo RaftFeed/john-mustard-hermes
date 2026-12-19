@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import upstream  # noqa: F401
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
@@ -33,6 +34,7 @@ class PluginToolTests(unittest.TestCase):
     def run_tool(self, name, args):
         return json.loads(execute(name, args, read_session=self.session.get, read_config=self.config.get))
 
+    @patch('john.quick_lists.now_ms', new=lambda: 1799999999999)
     def test_native_task_tool_commits_and_rereads(self):
         result = self.run_tool('john_tasks', {'action': 'add', 'task': 'Native task', 'deadline': 1800000000000})
         self.assertTrue(result['ok'])

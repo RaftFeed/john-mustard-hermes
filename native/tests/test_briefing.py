@@ -649,6 +649,21 @@ class TaskCronStaleH1FixTests(BriefingTestBase):
 # ---------------------------------------------------------------------------
 
 class DigestRenderTests(BriefingTestBase):
+    def test_digest_keeps_done_until_deadline_and_projects_weekly_event(self):
+        task = self.store.add_task(self.caller, 'Finished', deadline=self.now)
+        self.store.update_task(self.caller, task['id'], {'done': True})
+        self.store.add_reminder(self.caller, 'Weekly', self.now - 7200000,
+                                event_at=self.now - 3600000, recurrence='weekly', task_type='acara')
+        self.store.add_reminder(self.caller, 'Expired', self.now - 7200000,
+                                event_at=self.now - 3600000, task_type='acara')
+        tasks, events = render_digest(self.store, self.caller, current=self.now)
+        self.assertIn('[SELESAI] Finished', tasks)
+        self.assertIn('Weekly', events)
+        self.assertNotIn('Terlewat', events)
+        self.assertNotIn('Expired', events)
+        tasks, _ = render_digest(self.store, self.caller, current=self.now + 1)
+        self.assertNotIn('Finished', tasks)
+
     def test_render_digest_produces_two_non_empty_strings(self):
         self.store.add_task(self.caller, 'Test task', deadline=self.now + 86400000)
         self.store.add_reminder(self.caller, 'Test event', self.now + 3600000,

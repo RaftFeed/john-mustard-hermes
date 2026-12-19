@@ -1,5 +1,6 @@
 """Read-only short list requests, without a provider or host-tool turn."""
 
+from calendar import monthrange
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -120,6 +121,56 @@ def color_for(days):
     return '🟡' if days == 1 else '🟢'
 
 
+def visible_tasks(rows, current):
+    return [row for row in rows if not row.get('done') or row.get('deadline') is None
+            or row['deadline'] >= current]
+
+
+def _next_start(start, repeat, current):
+    """Project an older recurring event without changing its stored start or alert."""
+    if repeat in ('daily', 'weekly'):
+        # WIB has a fixed UTC offset, so each local day is exactly 24 hours.
+        period = (1 if repeat == 'daily' else 7) * 86400000
+        return current + (start - current) % period
+    if repeat not in ('monthly', 'yearly'):
+        return None
+    original = datetime.fromtimestamp(start / 1000, WIB)
+    today = datetime.fromtimestamp(current / 1000, WIB).date()
+    year = today.year
+    month = today.month if repeat == 'monthly' else original.month
+    while year <= 9999:
+        # Skip months without the original day, including Feb 29 in non-leap years.
+        if original.day <= monthrange(year, month)[1]:
+            candidate = original.replace(year=year, month=month)
+            stamp = round(candidate.timestamp() * 1000)
+            if stamp >= current:
+                return stamp
+        if repeat == 'yearly' or month == 12:
+            year += 1
+        if repeat == 'monthly':
+            month = month % 12 + 1
+    return None
+
+
+def upcoming_events(rows, current):
+    """Keep plain reminders unchanged in mixed tool results."""
+    visible = []
+    for row in rows:
+        start = row.get('occurrence_at') or row.get('event_at')
+        if start:
+            if row.get('status') != 'pending':
+                continue
+            if start < current:
+                if row.get('occurrence_at'):
+                    continue  # Explicit WIB date: never roll into another day.
+                occurrence = _next_start(start, row.get('recurrence'), current)
+                if occurrence is None:
+                    continue
+                row = {**row, 'occurrence_at': occurrence}
+        visible.append(row)
+    return sorted(visible, key=lambda r: r.get('occurrence_at') or r.get('event_at') or r['remind_at'])
+
+
 def card(row, kind, index, now, *, source=None):
     when = row.get('deadline') if kind == 'tasks' else row.get('occurrence_at') or row.get('event_at') or row.get('remind_at')
     title = str(row.get('task') if kind == 'tasks' else row.get('message') or '')
@@ -159,6 +210,8 @@ def card(row, kind, index, now, *, source=None):
     emoji = color_for(days)
     overdue = bool(kind == 'tasks' and when and not row.get('done') and when < int(now.timestamp() * 1000))
     badge = '[TERLEWAT] ' if overdue else ''
+    if kind == 'tasks' and row.get('done'):
+        emoji, badge = '✅', '[SELESAI] '
     parts = [details] if details else []
     if len(details) > MAX_DETAIL_CHARS:
         details = details[:MAX_DETAIL_CHARS - 1] + '…'
@@ -241,12 +294,15 @@ def quick_lists(*, source, text, read_config=None, clock=now_ms, **kwargs):
             sections, mapping = [], []
             for kind in kinds:
                 if kind == 'tasks':
-                    rows = store.tasks(caller, include_done=False)
+                    rows = visible_tasks(store.tasks(caller), current)
                     src_map = lookup_sources(store, 'todos', rows)
                 else:
                     rows = agenda_rows(store, caller, category='event' if kind == 'events' else 'reminder',
                                        include_completed=False)
-                    rows = [r for r in rows if r.get('recurrence') or (r.get('event_at') or r['remind_at']) >= current]
+                    if kind == 'events':
+                        rows = upcoming_events(rows, current)
+                    else:
+                        rows = [r for r in rows if r.get('recurrence') or r['remind_at'] >= current]
                     src_map = lookup_sources(store, 'reminders', rows)
                 sections.append(section(rows, kind, now, sources=src_map))
                 mapping.extend({'kind': kind, 'number': i, 'id': r['id']} for i, r in enumerate(rows, 1))

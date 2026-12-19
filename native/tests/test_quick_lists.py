@@ -208,7 +208,7 @@ class QuickListTests(unittest.TestCase):
         self.assertNotIn('Existing task', self.query('todo', self.source('12345@g.us', 'group'))['reply'])
         self.assertNotIn('Existing task', self.query('todo', self.source('15551239999@s.whatsapp.net'))['reply'])
 
-    def test_events_are_future_wib_and_done_tasks_are_hidden(self):
+    def test_events_are_future_wib_and_finished_tasks_without_deadlines_stay_visible(self):
         past = self.run_tool('john_agenda', {'action': 'add', 'message': 'Past event',
                                           'event_at': 1799990000000})
         future = self.run_tool('john_agenda', {'action': 'add', 'message': 'Future event',
@@ -220,7 +220,67 @@ class QuickListTests(unittest.TestCase):
         self.assertNotIn('Past event', reply)
         task = self.run_tool('john_tasks', {'action': 'add', 'task': 'Finished'})['result']
         self.run_tool('john_tasks', {'action': 'update', 'id': task['id'], 'changes': {'done': True}})
-        self.assertNotIn('Finished', self.query('todo')['reply'])
+        self.assertIn('[SELESAI] Finished', self.query('todo')['reply'])
+
+    def test_done_tasks_leave_at_deadline_only_and_can_be_reopened(self):
+        now = 1800000000000
+        for name, offset in [('Expired', -1), ('Exact', 0), ('Later', 1), ('Late open', -2)]:
+            task = self.run_tool('john_tasks', {'action': 'add', 'task': name,
+                                                'deadline': now + offset})['result']
+            if name != 'Late open':
+                self.run_tool('john_tasks', {'action': 'update', 'id': task['id'], 'changes': {'done': True}})
+        with patch('john.quick_lists.now_ms', return_value=now):
+            listing = self.run_tool('john_tasks', {'action': 'list'})
+            self.assertEqual(listing['display'], self.query('todo')['reply'])
+            self.assertNotIn('Expired', listing['display'])
+            self.assertNotIn('Expired', [r['task'] for r in listing['result']])
+            self.assertIn('[TERLEWAT] Late open', listing['display'])
+            for name in ('Later', 'Exact'):
+                self.assertRegex(listing['display'], rf'✅ _\d+\. \[SELESAI\] {name}_')
+            history = self.run_tool('john_tasks', {'action': 'list', 'include_done': True})
+            old = next(r for r in history['result'] if r['task'] == 'Expired')
+            self.run_tool('john_tasks', {'action': 'update', 'id': old['id'], 'changes': {'done': False}})
+            self.assertIn('[TERLEWAT] Expired', self.query('todo')['reply'])
+
+    def test_event_lists_project_next_occurrence_without_changing_history(self):
+        now = 1800000000000
+        for name, offset, repeat in [('Past', -1, None), ('Now', 0, None),
+                                     ('Weekly', -3600000, 'weekly'), ('Next', 3600000, None)]:
+            self.assertTrue(self.run_tool('john_agenda', {'action': 'add', 'message': name,
+                            'event_at': now + offset, 'recurrence': repeat})['ok'])
+        with patch('john.quick_lists.now_ms', return_value=now):
+            args = {'action': 'list', 'category': 'event'}
+            listing = self.run_tool('john_agenda', args)
+            self.assertEqual(listing['display'], self.query('acara')['reply'])
+            self.assertNotIn('Terlewat', listing['display'])
+            self.assertEqual([r['message'] for r in listing['result']], ['Now', 'Next', 'Weekly'])
+            self.assertEqual(listing['result'][-1]['occurrence_at'], now - 3600000 + 7 * 86400000)
+            today = datetime.fromtimestamp(now / 1000, WIB).date().isoformat()
+            day = self.run_tool('john_agenda', dict(args, target_date=today))
+            self.assertNotIn('Past', day['display'])
+            self.assertNotIn('Weekly', day['display'])
+            self.assertIn('Now', day['display'])
+            mixed = self.run_tool('john_agenda', {'action': 'list'})
+            self.assertNotIn('Past', mixed['display'])
+            self.assertIn('Existing reminder', mixed['display'])
+            history = self.run_tool('john_agenda', dict(args, include_completed=True))
+            self.assertIn('Past', history['display'])
+            old = next(r for r in history['result'] if r['message'] == 'Past')
+            self.run_tool('john_agenda', {'action': 'update', 'id': old['id'],
+                                          'changes': {'event_at': now + 7200000}})
+            self.assertIn('Past', self.query('acara')['reply'])
+
+    def test_calendar_repeats_skip_invalid_dates_in_wib(self):
+        from john.quick_lists import upcoming_events
+        def stamp(date):
+            return int(datetime.fromisoformat(date + 'T00:15:00+07:00').timestamp() * 1000)
+        for repeat, start, expected in [('monthly', '2027-01-31', '2027-03-31'),
+                                        ('yearly', '2024-02-29', '2028-02-29'),
+                                        ('daily', '2026-02-01', '2027-02-02')]:
+            row = {'event_at': stamp(start), 'recurrence': repeat, 'status': 'pending'}
+            result = upcoming_events([row], stamp('2027-02-01') + 1)
+            self.assertEqual(result[0]['occurrence_at'], stamp(expected))
+            self.assertNotIn('occurrence_at', row)
 
     def test_snapshot_resolves_only_exact_bot_reply_in_same_chat(self):
         reply = self.query('todo')['reply']

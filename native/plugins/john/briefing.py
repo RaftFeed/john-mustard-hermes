@@ -760,22 +760,17 @@ def render_digest(store, caller, *, current=None):
     Returns (todo_bubble, event_bubble). No LLM, no stored data mutation.
     Events exclude plain reminders and scheduled_action rows.
     """
-    from .quick_lists import lookup_sources, section, WIB as QL_WIB
+    from .quick_lists import lookup_sources, section, upcoming_events, visible_tasks, WIB as QL_WIB
     now_ts = now_ms() if current is None else current
     now = datetime.fromtimestamp(now_ts / 1000, QL_WIB)
 
-    # Active todos (not done, not deleted)
-    todos = store.tasks(caller, include_done=False)
+    todos = visible_tasks(store.tasks(caller), now_ts)
     todo_text = section(todos, 'tasks', now, sources=lookup_sources(store, 'todos', todos))
     todo_bubble, _ = _card_boundary_truncate(todo_text)
 
     # Future active events only: has event_at, not scheduled_action
     events = agenda_rows(store, caller, category='event', include_completed=False)
-    future_events = [
-        r for r in events
-        if r.get('task_type') != 'scheduled_action'
-        and (r.get('recurrence') or (r.get('event_at') or 0) >= now_ts)
-    ]
+    future_events = upcoming_events((r for r in events if r.get('task_type') != 'scheduled_action'), now_ts)
     event_text = section(future_events, 'events', now, sources=lookup_sources(store, 'reminders', future_events))
     footer = ''
     if caller.owner:

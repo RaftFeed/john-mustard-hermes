@@ -10,7 +10,7 @@ import uuid
 
 from .identity import resolve_caller, resolve_owner_cron_reader
 from .schemas import SCHEMAS
-from .store import Store, now_ms, record_id, timestamp
+from .store import Store, local_day, now_ms, record_id, timestamp
 
 
 def execute(name, args, *, read_session=None, read_config=None, dispatch_native=None):
@@ -97,8 +97,15 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                     or (name in {'john_contacts', 'john_vault'} and args['action'] == 'save')):
                 _maybe_sync_knowledge_mirror(store, read_config)
             if name in {'john_tasks', 'john_agenda'} and args['action'] == 'list':
-                from .quick_lists import list_display
-                display = list_display(result, name, args.get('category'), store=store)
+                from . import quick_lists as lists
+                current = lists.now_ms()
+                date = args.get('target_date')
+                if not args.get('include_deleted') and (not date or local_day(date)[1] > current):
+                    if name == 'john_tasks' and not args.get('include_done'):
+                        result = lists.visible_tasks(result, current)
+                    elif name == 'john_agenda' and not args.get('include_completed'):
+                        result = lists.upcoming_events(result, current)
+                display = lists.list_display(result, name, args.get('category'), current=current, store=store)
             elif name in {'john_tasks', 'john_agenda'} and args['action'] != 'list':
                 if dispatch_native is None:
                     result['native_reminders'] = {'ok': False, 'error': 'Native cron tidak terhubung dalam konteks ini.'}

@@ -139,6 +139,14 @@ Plugin (Layer 4-5) memakai manifest `plugin.yaml` di `plugins/` dan sandbox
 `plugins/_playground/`. Kode native tetap di `native/plugins/john` agar
 discovery tidak berubah.
 
+Daftar WhatsApp dan briefing menampilkan Todo selesai dengan ✅ dan
+`[SELESAI]` hingga tenggat lewat. Todo selesai tanpa tenggat tetap muncul.
+Tugas terlambat yang belum selesai tetap bertanda `[TERLEWAT]`. Acara
+hilang setelah waktu mulai. Acara berulang menampilkan jadwal berikutnya
+dalam WIB. Riwayat tetap tersedia lewat `include_done=true` untuk Todo
+dan `include_completed=true` untuk acara. Buka kembali tugas dengan
+`done=false` atau jadwalkan ulang acara dengan mengubah `event_at`.
+
 Renderer `quick_lists.py` dan `src/db.js` memakai satu format: nomor `_1._`,
 tanggal relatif tanpa "Lusa", warna 🔴/🟡/🟢/⚪, `[TERLEWAT]`, deskripsi tanpa
 filler, tautan digabung, `Berulang` terakhir, sapaan/penutup waktu, tanpa tag
