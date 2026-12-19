@@ -211,9 +211,12 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   open groups without explicit opt-in. Rollback left the service inactive
   with both release records and code pointing at `3830112`. The owner wants
   open groups and restricted DMs. Never silently change that policy.
-  Local npm 41 passed, 1 skipped. The combined check with the companion
-  deployment preflight passed 275 Python tests on Windows with 27 skips
-  and 110 targeted Linux tests with pinned Hermes.
+  Default-profile WhatsApp preflight blocks an invalid open-group rollout
+  before switching releases. It accepts international numbers with a leading
+  plus. Pinned bridge fixtures accepted a new group and listed DM and rejected
+  an unlisted DM. Production settings were not changed. Local npm 41 passed,
+  1 skipped. Windows CI selection 275 passed, 27 skipped. Linux with pinned
+  Hermes, 110 targeted tests passed.
 
 - **2026-12-19, Owner DM alert context:** Shared delivery captures Hermes'
   final notification text and mirrors confirmed sends after restoring owner

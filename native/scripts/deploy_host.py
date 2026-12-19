@@ -179,6 +179,35 @@ def _read_env(path):
     return values
 
 
+def check_whatsapp_policy(home):
+    """Reject a known startup refusal before touching the current release."""
+    path = home / 'config.yaml'
+    if not path.is_file():
+        return
+    from ruamel.yaml import YAML
+    config = YAML(typ='safe').load(path.read_text(encoding='utf-8')) or {}
+    platform = config.get('platforms', {}).get('whatsapp', {})
+    if not platform.get('enabled'):
+        return
+    extra = platform.get('extra', {})
+    env = _read_env(home / '.env')
+
+    def policy(name):
+        return str(extra.get(name) or env.get('WHATSAPP_' + name.upper(), '')).strip().lower()
+
+    if policy('dm_policy') == 'open':
+        raise RuntimeError('WhatsApp DM access must remain restricted.')
+    if policy('group_policy') != 'open':
+        return
+    if env.get('WHATSAPP_ALLOW_ALL_USERS', '').strip().lower() not in {'true', 'yes', '1'}:
+        raise RuntimeError('Open WhatsApp groups require explicit WhatsApp opt-in. Deployment stopped before restart.')
+    allowed = extra.get('allow_from') or []
+    if (policy('dm_policy') != 'allowlist' or not isinstance(allowed, list) or not allowed
+            or any(not re.fullmatch(r'\+?[0-9]+(?:@(?:s\.whatsapp\.net|lid))?', str(item).strip()) for item in allowed)
+            or '*' in env.get('WHATSAPP_ALLOWED_USERS', '')):
+        raise RuntimeError('Open groups require a nonempty, restricted WhatsApp DM allowlist.')
+
+
 def ensure_learning_enabled(home, backups):
     """Enable Layer 3 opt-in learning on provisioned .env files unless explicitly set."""
     env_path = home / '.env'
@@ -280,6 +309,7 @@ def activate_release(repo, sha, root):
     dashboard_restart_attempted = False
     # This check is after test gates, before any live release or policy mutation.
     ensure_idle(root, timeout=60)
+    check_whatsapp_policy(root / 'home')
     try:
         launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary_launcher = launcher.with_suffix('.py.new')
