@@ -123,7 +123,7 @@ def prepare(root, legacy, *, live=False):
                 'bridge_port': 3010, 'session_path': str(home / 'platforms/whatsapp/session'),
                 'bridge_script': str(root / 'hermes-source/scripts/whatsapp-bridge/bridge.js'),
                 'dm_policy': 'allowlist', 'allow_from': allowed.split(','),
-                'group_policy': 'allowlist', 'group_allow_from': groups,
+                'group_policy': 'open', 'group_allow_from': groups,
                 'reply_prefix': '', 'send_read_receipts': False},
             'whatsapp.unauthorized_dm_behavior': 'ignore'},
         home / 'profiles/owner': {**base_settings, **profile_settings('owner'),
