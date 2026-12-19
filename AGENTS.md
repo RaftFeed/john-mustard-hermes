@@ -14,7 +14,7 @@ Read `PROJECT_CONTEXT.md` for current project context; refresh it at meaningful 
 
 ## Locked Decisions (Do Not Revert Without Explicit Owner Request)
 
-- **Todo deadline alerts (`native/plugins/john/jobs.py`):** `_[H-1 DEADLINE]_` (early) / `_[⚠️DEADLINE⚠️]_` (due), `*<title>*`, `🔴 *TERLEWAT*` when due, `Senin, DD-MM-YYYY • HH.MM WIB`, tree `├──`/`└──`. Never revert to legacy `⏰ [Pengingat Deadline Tugas]`, `#tugas`, or `_Tandai selesai: ketik #done <id>_`.
+- **Todo deadline alerts (`native/plugins/john/jobs.py`)** use `⏰ _[H-1 DEADLINE]_` (early) / `⏰ _[⚠️DEADLINE⚠️]_` (due), `🔔 *<title>*`, `Senin, DD-MM-YYYY • HH.MM WIB`, tree `├──`/`└──`. Omit the TERLEWAT line at both stages. Never revert to legacy `⏰ [Pengingat Deadline Tugas]`, `#tugas`, or `_Tandai selesai: ketik #done <id>_`.
 - **Agenda reminders (`native/plugins/john/agenda.py`):** `⏰ H-1 Jam kegiatan!` for H-1 / exact 1-hour early; `⏰ _Waktunya jadwal kegiatan!_` for day-of / custom early.
 - **Quick lists (`native/plugins/john/quick_lists.py`):** `_1._` numbering, relative dates (`Hari ini`/`Besok`/`H-N`, never `Lusa`), `🔴`/`🟡`/`🟢`/`⚪` (`⚪` for no deadline), `[TERLEWAT]`, never show tags or assignees; external group-sourced todos/events show `└── _#<group>_` as the bottom-most branch.
 - **Frozen files (`native/plugins/john/frozen.py`):** `PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, `quick_lists.py`.

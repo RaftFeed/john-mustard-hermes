@@ -13,8 +13,9 @@ results below are not a current live-state check.
 - Frozen files require explicit owner authorization: `PERSONALITY.md`,
   `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, `quick_lists.py`.
   `frozen.py` and workflow verification enforce this boundary.
-- Todo alerts: `_[H-1 DEADLINE]_` / `_[⚠️DEADLINE⚠️]_`, `*<title>*`,
-  `🔴 *TERLEWAT*` when due, `Senin, DD-MM-YYYY • HH.MM WIB`, tree branches.
+- Todo alerts use `⏰ _[H-1 DEADLINE]_` / `⏰ _[⚠️DEADLINE⚠️]_`, `🔔 *<title>*`,
+  then `Senin, DD-MM-YYYY • HH.MM WIB` and optional description in tree branches.
+  Neither alert includes a TERLEWAT line. Quick lists retain their overdue badge.
   Never restore legacy deadline headers, `#tugas` or `#done` footers.
 - Agenda: `⏰ H-1 Jam kegiatan!` for H-1/exact one-hour early;
   `⏰ _Waktunya jadwal kegiatan!_` for day-of/custom early.

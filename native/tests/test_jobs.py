@@ -136,7 +136,7 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(emit_record(self.path, 'todo', task['id'], 'due', ('12345@g.us',), now=self.now + 2000), '')
 
     def test_todo_deadline_alerts_use_deadline_heading_for_early_and_due_stages(self):
-        # LOCKED BY OWNER (commits dbf69fb, c4beee6): never revert to legacy src/scheduler.js format.
+        # Owner-approved deadline format. Overdue badges belong to quick lists.
         task = self.store.add_task(self.caller, 'Submit report', deadline=self.now + 3600000, description='Upload the final PDF')
         early = emit_record(self.path, 'todo', task['id'], 'early', self.caller.aliases, now=self.now)
         due = emit_record(self.path, 'todo', task['id'], 'due', self.caller.aliases, now=self.now + 3600000)
@@ -151,16 +151,18 @@ class JobsTests(unittest.TestCase):
             self.assertNotIn('#done', output)
         self.assertNotIn('Waktunya', early)
         self.assertNotIn('Waktunya', due)
-        self.assertTrue(early.startswith('_[H-1 DEADLINE]_'), early)
-        self.assertTrue(due.startswith('_[⚠️DEADLINE⚠️]_'), due)
-        self.assertNotIn('🔔', early)
-        self.assertNotIn('🔔', due)
+        self.assertEqual(early.splitlines()[0], '⏰ _[H-1 DEADLINE]_')
+        self.assertEqual(due.splitlines()[0], '⏰ _[⚠️DEADLINE⚠️]_')
+        for output in (early, due):
+            self.assertEqual(output.splitlines()[1], '🔔 *Submit report*')
+            self.assertTrue(output.splitlines()[2].startswith('├── '), output)
+            self.assertEqual(output.splitlines()[3:], ['└── Upload the final PDF'])
         self.assertIn('_[H-1 DEADLINE]_', early)
         self.assertNotIn('[⚠️DEADLINE⚠️]', early)
         self.assertIn('_[⚠️DEADLINE⚠️]_', due)
         self.assertNotIn('[H-1 DEADLINE]', due)
         self.assertNotIn('TERLEWAT', early)
-        self.assertIn('🔴 *TERLEWAT*', due)
+        self.assertNotIn('TERLEWAT', due)
 
     def test_cron_failure_is_reported_without_undoing_saved_task(self):
         task = self.store.add_task(self.caller, 'Saved task', deadline=self.now + 7200000)
