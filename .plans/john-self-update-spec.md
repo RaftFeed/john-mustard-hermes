@@ -1,6 +1,7 @@
 # Perbaikan John lewat DM pemilik
 
-Keputusan pemilik, 19 Desember 2026. Implementasi lokal tanpa aktivasi di VPS.
+Keputusan pemilik, 19 Desember 2026. Pemulihan layanan dan rilis disetujui
+setelah verifikasi lokal.
 
 ## Tujuan
 
@@ -91,8 +92,8 @@ luar gateway.
 - Persetujuan berlaku 24 jam sejak penawaran. Pekerja berbagi jaringan host
   untuk menjangkau penyedia model. Tes kandidat berjalan tanpa jaringan.
   Jalur ini tidak mencabut kemampuan terminal umum milik pemilik di Hermes.
-- Pemilik menginginkan akses semua grup dan DM terbatas. Jangan mengubah
-  konfigurasi produksi, menyalakan layanan atau melakukan push pemicu deploy
-  pada sesi ini. Periksa izin WhatsApp dan uji pemisahan DM sebelum aktivasi.
+- Pemilik menginginkan akses semua grup dan DM terbatas. Aktifkan izin
+  WhatsApp hanya pada profil utama. Pertahankan daftar DM, aturan pemanggilan
+  John di grup dan pembatasan alat khusus pemilik. Verifikasi satu bridge bot.
 - Status rinci kegagalan unit deploy masih berada di jurnal VPS. Penerimaan
-  di ponsel, model OpenCode nyata dan alur produksi perlu diuji terpisah.
+  di ponsel dan alur permintaan nyata dari DM perlu diuji terpisah.

@@ -202,11 +202,13 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- **2026-12-19, Owner-approved self-updates.** Local implementation of
+- **2026-12-19, Owner-approved self-updates and gateway recovery.** See
   `.plans/john-self-update-spec.md`. A simulated worker patch went through
   pinned Kanban, offline tests, one approval, the real hook, a disposable
-  local Git remote and simulated health readback. Live OpenCode, WhatsApp
-  and deployment remain unverified. Production changes deferred by owner.
+  local Git remote and simulated health readback. Both OpenCode attempt
+  slots use `9router/cx/gpt-6-luna` intentionally. It edited a disposable
+  file through the actual VPS sandbox. The earlier models failed despite
+  appearing in the catalog. The chat model and two-attempt cap are unchanged.
   Actions #86 and #87 each passed 742 VPS tests. Gateway startup refused
   open groups without explicit opt-in. Rollback left the service inactive
   with both release records and code pointing at `3830112`. The owner wants
@@ -214,9 +216,14 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   Default-profile WhatsApp preflight blocks an invalid open-group rollout
   before switching releases. It accepts international numbers with a leading
   plus. Pinned bridge fixtures accepted a new group and listed DM and rejected
-  an unlisted DM. Production settings were not changed. Local npm 41 passed,
-  1 skipped. Windows CI selection 275 passed, 27 skipped. Linux with pinned
-  Hermes, 110 targeted tests passed.
+  an unlisted DM. After owner approval the default profile received only the
+  WhatsApp-specific opt-in. Recovery on `3830112` passed three consecutive
+  health checks. One bot bridge reported open groups and the unchanged DM
+  allowlist. Isolated admission/workflow checks on the VPS passed 53 tests.
+  Verify the subsequent release separately. Phone receipt untested.
+  Local npm 41 passed, 1 skipped. Windows CI selection 275 passed, 27 skipped.
+  Linux with pinned Hermes passed 110 targeted tests and the 60-test
+  workflow/model selection after changing the OpenCode route.
 
 - **2026-12-19, Owner DM alert context:** Shared delivery captures Hermes'
   final notification text and mirrors confirmed sends after restoring owner
