@@ -5,6 +5,7 @@ Read `PROJECT_CONTEXT.md` for current project context; refresh it at meaningful 
 
 ## Core Rules
 
+- Work, commit and push directly on `main` after verification. Only create a separate branch if the owner explicitly requests one.
 - Zero npm dependencies (Node.js 22 built-ins only, ADR 001).
 - Active production runtime is `native/` (Hermes). Legacy `src/` (`src/scheduler.js`, `src/db.js`, `src/commands.js`) is NOT the spec for `native/` — never copy legacy formatting or behavior from `src/` into `native/`.
 - Fast commands `#` (legacy Node layer) go to `src/commands.js` (no LLM).

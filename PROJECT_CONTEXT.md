@@ -172,7 +172,8 @@ results below are not a current live-state check.
    It creates a disposable profile and strips service settings. Upstream pin:
    `native/upstream.lock.json`, `4e724ccad491be155fb7cbb8e64eaaee059bf80d`.
 5. Review diff/callers, whitespace and frozen-file boundaries. Reconcile this
-   snapshot; stage task-owned paths only; commit and push configured GitHub branch.
+   snapshot; stage task-owned paths only; commit and push directly to `main`
+   unless the owner explicitly requests a separate branch.
 6. Pushes to main trigger CI and the forced-command native receiver/deployer.
    Check Actions/ledgers/health before claiming deployment. Receipt is separate.
    Already installed+active dashboard shares the tested release, with tracked
