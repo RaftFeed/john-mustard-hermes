@@ -40,6 +40,10 @@ results below are not a current live-state check.
 - Host tools are owner-DM only. Owner group messages retain group privileges.
   Authenticated transport and verified bidirectional phone/LID mappings own
   identity; display names, mentions and quoted authors grant no permissions.
+- John self-updates from WhatsApp require one original owner DM approval
+  per tested candidate before push. OpenCode edits a disposable checkout.
+  Only the supervisor publishes. Actions owns routine activation. Never
+  enable unrestricted DMs to repair an open-group startup failure.
 - DMs have private business scope; each admitted group has shared group scope.
   Restricted callers receive no generic cron or host capability.
 - Native cron owns reminders, independent mandatory event H-1 alerts,
@@ -139,8 +143,13 @@ results below are not a current live-state check.
   Authorized whitelisted DMs have scoped schedules; empty scopes stay silent.
   Both profiles use `cron.wrap_response=false`.
 - Owner native execution uses 96 steps, disabled delegation toolset and
-  `agent.auto_recovery_cycles=0`. Native tools are the default coding path;
-  OpenCode/workflow is optional. Other profiles retain their own budgets.
+  `agent.auto_recovery_cycles=0`. John code requests use `john_workflow`.
+  The direct DM commands are `perbaiki john`, `update john`, `revisi`, `batal`
+  and `setujui <task_id> <sha12>`. Approval is bound to task, owner, candidate,
+  baseline and steering, expires after 24 hours and cannot be replayed.
+  The editor uses Bubblewrap with a temporary home, read-only Git metadata
+  and host networking for 9Router. Candidate tests run offline. General
+  owner terminal access is unchanged. See `native/WORKFLOW.md`.
 - `john_runtime inspect`: bounded/read-only owner diagnostics. Active release
   is `source_revision`; business workspace Git HEAD is a different fact.
 - Dashboard: `native/scripts/john_dashboard.mjs`, `dashboard/`,
@@ -193,15 +202,18 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- **2026-12-19, Self-update proposal and incident review.** See
-  `.plans/john-self-update-spec.md`. No runtime changes in this proposal.
-  Actions #86 passed CI and 742 VPS tests. Before its deploy unit started,
-  Hermes already refused WhatsApp startup with open group policy and no
-  allow-all opt-in. Both release records and the code link pointed to
-  `3830112` after rollback, but the service was inactive at inspection.
-  Provisioning defaults and existing host settings are separate. Check
-  effective policy and service health before retrying. Local npm 41 passed,
-  1 skipped. Selected Python modules 32 passed, 23 Linux-only skips.
+- **2026-12-19, Owner-approved self-updates.** Local implementation of
+  `.plans/john-self-update-spec.md`. A simulated worker patch went through
+  pinned Kanban, offline tests, one approval, the real hook, a disposable
+  local Git remote and simulated health readback. Live OpenCode, WhatsApp
+  and deployment remain unverified. Production changes deferred by owner.
+  Actions #86 and #87 each passed 742 VPS tests. Gateway startup refused
+  open groups without explicit opt-in. Rollback left the service inactive
+  with both release records and code pointing at `3830112`. The owner wants
+  open groups and restricted DMs. Never silently change that policy.
+  Local npm 41 passed, 1 skipped. The combined check with the companion
+  deployment preflight passed 275 Python tests on Windows with 27 skips
+  and 110 targeted Linux tests with pinned Hermes.
 
 - **2026-12-19, Owner DM alert context:** Shared delivery captures Hermes'
   final notification text and mirrors confirmed sends after restoring owner

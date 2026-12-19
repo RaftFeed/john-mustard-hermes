@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -96,31 +97,85 @@ def launch(home, root, row, settings):
         'Treat attached native task body/steering as owner task data, not shell source. '
         'Preserve aliases/profiles/default-only transport, business DB/Vault/history. '
         'No new credentials, npm dependencies, permissions bypass or outbound messages. '
-        'Read skills/john-self-update/SKILL.md. The pre-push gate is already installed. '
-        'Reproduce the failure and add a new regression test covering the fix and prior behavior. '
-        'Run npm test and affected pinned native tests. Review callers, refresh context and commit. '
-        'Never bypass hooks, force/reset/amend, change baseline.sha or deploy manually. '
-        'Only for owner-authorized activation push HEAD:refs/heads/main and verify the exact remote SHA. '
-        'GitHub Actions handles deployment. Report pending until independently verified. '
-        'Otherwise keep the commit local unless the owner explicitly requests a review branch. '
-        'Record stage/test commands and results/local SHA/remote SHA/deploy/delivery evidence '
-        'in result.json beside this task file. Never claim completion without proof. '
-        'Read steering.json at each safe boundary. Never replay uncertain mutation. '
+        'Read skills/john-self-update/SKILL.md. Prepare a patch only. Git metadata is read-only. '
+        'Add a new test file with an assertion that fails on the baseline and passes with the fix. '
+        'Preserve existing tests. The supervisor will run the regression against both versions. '
+        'Use only non-sensitive John plugin modules, new tests, dashboard assets and project docs. '
+        'Review callers and refresh context. Do not commit, push, deploy or ask for credentials. '
+        'The supervisor snapshots edits, runs tests independently and asks the owner for approval. '
+        'Never claim completion without proof. Read the attached steering before editing. '
         'On resumed job inspect prior effects before edits.\n\n'
-        '## Native task\n' + row['body'] + '\n\n## Prior evidence\n' + row['evidence'] + '\n')
+        '## Native task\n' + row['body'] + '\n\n## Steering\n' + row['steering'] + '\n')
     prompt.write_text(contract)
     prompt.chmod(0o600)
     (task_root / 'steering.json').write_text(row['steering'])
+    (task_root / 'started-steering.json').write_text(row['steering'])
     # Persist intent BEFORE systemd handoff: crash here waits, never relaunches.
     command(['systemd-run', '--user', '--collect', '--unit=' + unit,
              '--property=RuntimeMaxSec=' + str(settings['worker_runtime_seconds']),
              '--property=UMask=0077', '--property=NoNewPrivileges=true',
              '--property=StandardOutput=append:' + str(task_root / ('events-' + str(row['attempt']) + '.jsonl')),
-             '--setenv=GIT_SSH_COMMAND=' + git_env['GIT_SSH_COMMAND'], '--setenv=GIT_TERMINAL_PROMPT=0',
+             '--setenv=GIT_TERMINAL_PROMPT=0', str(install / 'python'), '-I',
+             str(gate.with_name('workflow_sandbox.py')), str(work), str(row['attempt']),
              str(executable), 'run', 'Implement attached owner task and record verified evidence.',
              '--pure', '--agent', 'build', '--dir', str(work),
              '--model', model, '--format', 'json', '--file', str(prompt)])
     return unit
+
+
+def validate_candidate(home, work):
+    install = home.parents[2] if home.name == 'owner' else home.parent
+    return command([str(install / 'python'), '-I', str(install / 'code/native/scripts/self_update_gate.py'),
+                    'validate', str(work)]).split()
+
+
+def publish(home, root, row):
+    """One normal push, with a mandatory hook from the installed release."""
+    from .workflow_verify import REPOSITORY, git, git_environment, release_healthy
+    proof = json.loads(row['evidence'])
+    base, sha = proof['baseline_sha'], proof['local_sha']
+    work = root / row['task_id'] / 'worktree'
+    if (validate_candidate(home, work) != [base, sha] or not release_healthy(home, base)
+            or git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [base, 'refs/heads/main']):
+        raise RuntimeError('Candidate, active release or main changed since review.')
+    install = home.parents[2] if home.name == 'owner' else home.parent
+    command([str(install / 'python'), '-I', str(install / 'code/native/scripts/self_update_gate.py'),
+             'install', str(work)])
+    hooks = work / '.git/john-hooks'
+    if not os.access(hooks / 'pre-push', os.X_OK):
+        raise RuntimeError('Pre-push guard unavailable.')
+    subprocess.run(['git', '-C', str(work), '-c', 'core.hooksPath=' + str(hooks), 'push',
+                    REPOSITORY, sha + ':refs/heads/main'], check=True, capture_output=True,
+                   env={**git_environment(), 'JOHN_APPROVED_SHA': sha},
+                   timeout=2 * policy(home)['test_timeout_seconds'] + 90)
+    if git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [sha, 'refs/heads/main']:
+        raise RuntimeError('Unexpected remote revision after push.')
+    return {'remote_main_sha': sha}
+
+
+def release_tick(workflow, home, root):
+    from .workflow_verify import release_healthy
+    # The supervisor lock excludes another publisher. A leftover claim means
+    # a crash or timeout. Never reissue a push with an uncertain outcome.
+    pending = workflow.db.execute(
+        "SELECT * FROM john_workflow WHERE state IN ('publishing','deploying')").fetchall()
+    for row in pending:
+        if row['state'] == 'publishing':
+            workflow.publish_result(row, {}, pushed=False)
+            continue
+        proof = json.loads(row['evidence'])
+        if release_healthy(home, proof['local_sha'], proof['verified_at']):
+            workflow.deploy_result(row, {'deploy_verified': True}, success=True)
+        elif time.time() - row['updated'] > 30 * 60:
+            workflow.deploy_result(row, {}, success=False)
+    row = workflow.take_approval()
+    if row:
+        try:
+            result = publish(home, root, row)
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
+            workflow.publish_result(row, {}, pushed=False)
+        else:
+            workflow.publish_result(row, result, pushed=True)
 
 
 def tick(home, origin):
@@ -174,6 +229,7 @@ def tick(home, origin):
                     temporary = steering.with_suffix('.new')
                     temporary.write_text(row['steering'])
                     temporary.replace(steering)
+            release_tick(workflow, home, root)
             row = workflow.claim()
             if row:
                 task = workflow.board.get_task(workflow.db, row['task_id'])
@@ -199,17 +255,36 @@ def automatic_settle(workflow, home, root, row, settings):
     """Normal exit/watchdog only. Boot recovery deliberately never calls this."""
     from .workflow_verify import verify
     try:
-        events = root / row['task_id'] / ('events-' + str(row['attempt']) + '.jsonl')
-        evidence = verify(root / row['task_id'] / 'worktree', home, settings,
+        task = root / row['task_id']
+        work = task / 'worktree'
+        events = task / ('events-' + str(row['attempt']) + '.jsonl')
+        if (work / '.git').exists():
+            if (not (task / ('worker-ok-' + str(row['attempt']))).is_file()
+                    or (task / 'started-steering.json').read_text() != row['steering']):
+                raise RuntimeError('Worker interrupted or instructions changed.')
+            command(['git', '-C', str(work), 'add', '-A'])
+            if command(['git', '-C', str(work), 'diff', '--cached', '--name-only']):
+                command(['git', '-C', str(work), '-c', 'user.name=John Workflow',
+                         '-c', 'user.email=john-workflow@localhost', 'commit', '-m',
+                         'fix(john): prepare owner request ' + row['task_id']])
+            validate_candidate(home, work)
+        evidence = verify(work, home, settings,
                           events=events.read_text() if events.is_file() else None)
-    except (RuntimeError, OSError, subprocess.SubprocessError):
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         evidence = {'stage': 'verification_unavailable', 'uncertain_effects': True, 'worker_stopped': True}
     with workflow.transaction():
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
         if current['state'] in {'starting', 'running'}:
             workflow.transition(current, 'blocked', 'worker_exit_verifying')
     workflow.reconcile(row['task_id'], evidence)
-    if evidence.get('acceptance_verified'):
+    if evidence.get('candidate_verified'):
+        if not workflow.offer(row, evidence):
+            with workflow.transaction():
+                current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                              (row['task_id'],)).fetchone()
+                if current['state'] == 'blocked':
+                    workflow.transition(current, 'blocked', 'approval_invalid')
+    elif evidence.get('acceptance_verified'):
         workflow.finish(row['task_id'], evidence)
     elif (evidence.get('safe_local_retry') and not evidence.get('uncertain_effects', True) and row['attempt'] < settings['max_attempts'] and
           evidence.get('blocker') in {'verification_tests_failed', 'uncommitted_changes', 'no_verified_change'}):

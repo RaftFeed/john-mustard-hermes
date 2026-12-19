@@ -1,0 +1,109 @@
+"""Bind direct workflow commands to the original, admitted WhatsApp DM."""
+
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import threading
+import time
+from types import ModuleType
+
+from . import workflow_tool
+from .identity import resolve_caller
+from .workflow import Workflow
+
+
+# Hermes loads different plugin modules for transport and routed owner profiles.
+# Share only short-lived message digests. Authentication happens after admission.
+_shared = sys.modules.setdefault('_john_workflow_ingress', ModuleType('_john_workflow_ingress'))
+_pending, _lock = vars(_shared).setdefault('evidence', ({}, threading.Lock()))
+_TASK = r'(t_[0-9a-f]{1,32})'
+_PREFIX = re.compile(r'(?:(?:perbaiki|update) john |(?:setujui|batal|revisi) t_)', re.I | re.ASCII)
+
+
+def capture_workflow_dm(event, **kwargs):
+    """Pre-dispatch has the raw bridge payload but no authority to act."""
+    source = getattr(event, 'source', None)
+    message_id = getattr(event, 'message_id', None)
+    if (not source or getattr(source.platform, 'value', '') != 'whatsapp' or source.chat_type != 'dm'
+            or not isinstance(message_id, str) or not message_id.strip()):
+        return
+    key = (source.chat_id, source.user_id, message_id)
+    text = getattr(event, 'text', None)
+    raw = getattr(event, 'raw_message', None)
+    with _lock:
+        _pending.pop(key, None)
+        if (not isinstance(text, str) or not _PREFIX.match(text) or not isinstance(raw, dict)
+                or raw.get('messageId') != message_id or raw.get('body') != text
+                or raw.get('chatId') != source.chat_id or raw.get('senderId') != source.user_id
+                or raw.get('nativeType') not in ('conversation', 'extendedTextMessage')
+                or raw.get('isForwarded') is not False or raw.get('hasMedia') is not False
+                or raw.get('hasQuotedMessage') is not False
+                or any(raw.get(k) for k in ('fromOwner', 'isGroup', 'quotedMessageId', 'quotedText',
+                                            'quotedParticipant', 'quotedMediaUrls', 'mediaUrls'))
+                or any(getattr(event, k, None) for k in ('internal', 'reply_to_text', 'reply_to_message_id',
+                                                         'reply_to_author_id', 'media_urls', 'media_types'))):
+            return
+        if len(_pending) >= 128:
+            _pending.pop(next(iter(_pending)))
+        _pending[key] = (time.monotonic(), hashlib.sha256(text.encode()).digest())
+
+
+def _reply(message):
+    return {'action': 'handled', 'reply': 'Lord Rafid, ' + message}
+
+
+def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, **kwargs):
+    """Only the gateway calls this hook. No approval action exists on the model tool."""
+    if (source.get('platform') != 'whatsapp' or source.get('chat_type') != 'dm'
+            or not isinstance(text, str) or not _PREFIX.match(text)):
+        return None
+    session = {'HERMES_SESSION_' + key.upper(): source.get(key, '')
+               for key in ('platform', 'chat_type', 'chat_id', 'user_id')}
+    session['HERMES_SESSION_MESSAGE_ID'] = message_id
+    if read_config is None:
+        from agent.secret_scope import get_secret
+        read_config = get_secret
+    try:
+        caller = resolve_caller(session.get, read_config('JOHN_OWNER_IDS', '') or '')
+        caller.require_owner()
+    except (ValueError, PermissionError):
+        return None
+    try:
+        with _lock:
+            evidence = _pending.pop((caller.chat_id, source['user_id'], message_id), None)
+        if (not evidence or source.get('message_id', message_id) != message_id
+                or time.monotonic() - evidence[0] > 120
+                or evidence[1] != hashlib.sha256(text.encode()).digest()):
+            return _reply('kirim perintah sebagai teks langsung tanpa balasan, lampiran, atau terusan.')
+        if home is None:
+            from hermes_constants import get_hermes_home
+            home = get_hermes_home()
+        if match := re.fullmatch(r'setujui ' + _TASK + r' ([0-9a-f]{12})', text):
+            ident, sha12 = match.groups()
+            with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
+                workflow.approve(caller, ident, sha12, message_id)
+            return _reply(f'persetujuan {ident} ({sha12}) tercatat. Status rilis menyusul.')
+        if re.fullmatch(r'(?:perbaiki|update) john \S.*', text, re.I | re.ASCII | re.S):
+            args = dict(action='start', title=text.splitlines()[0][:240], instructions=text)
+        elif match := re.fullmatch(r'batal ' + _TASK, text):
+            args = dict(action='cancel', id=match[1])
+        elif match := re.fullmatch(r'revisi ' + _TASK + r' (\S.*)', text, re.S):
+            args = dict(action='steer', id=match[1], instructions=match[2])
+        else:
+            return _reply('format perintah belum sesuai. Ikuti contoh di pesan tinjauan.')
+        response = json.loads(workflow_tool.execute(args, read_session=session.get,
+                                                    read_config=read_config, home=home))
+        if response.get('ok'):
+            ident = response['result']['task_id']
+            if response.get('supervisor_active') is False:
+                return _reply(f'{ident} tersimpan, tapi supervisor perlu diperiksa. Jangan buat ulang.')
+            return _reply({'start': f'permintaan {ident} tersimpan.',
+                           'cancel': f'pekerjaan {ident} dibatalkan.',
+                           'steer': f'catatan revisi {ident} tersimpan.'}[args['action']])
+    except Exception:
+        # The gateway falls through to the model on hook exceptions. Consume here.
+        pass
+    return _reply('perintah belum terkonfirmasi. Cek status pekerjaan sebelum mencoba lagi.')

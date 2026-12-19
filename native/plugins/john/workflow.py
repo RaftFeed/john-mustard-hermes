@@ -25,14 +25,46 @@ def display(value, limit=240):
 
 STATE_LABELS = {'queued': 'Mengantre', 'starting': 'Menyiapkan worker', 'running': 'Dikerjakan',
                 'interrupted': 'Menunggu lanjut eksplisit', 'blocked': 'Menunggu rekonsiliasi',
+                'awaiting_approval': 'Menunggu persetujuan', 'approved': 'Disetujui',
+                'publishing': 'Menerbitkan ke main', 'deploying': 'Menunggu deploy resmi',
                 'completed': 'Selesai terverifikasi', 'cancelled': 'Dibatalkan'}
 STAGE_LABELS = {'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker',
+                'review': 'Kandidat lulus tes', 'approved': 'Izin sekali pakai',
+                'publishing': 'Izin telah dipakai', 'deploying': 'Push terverifikasi',
+                'approval_invalid': 'Persetujuan sudah tidak berlaku',
+                'publish_failed': 'Push belum terverifikasi', 'deploy_failed': 'Deploy belum terverifikasi',
+                'revision': 'Revisi diminta',
                 'engineering': 'Implementasi', 'preparing': 'Persiapan',
                 'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
                 'resume_authorized': 'Lanjut diizinkan', 'cancelled': 'Dibatalkan',
                 'gateway_restarted': 'Restart; efek perlu diperiksa',
                 'worker_stopped_wait_resume': 'Worker berhenti',
                 'stagnant_stop_reconcile': 'Kemajuan terhenti', 'handoff_failed': 'Worker gagal dimulai'}
+
+
+APPROVAL_SECONDS = 24 * 60 * 60
+
+
+def tests_passed(tests):
+    return isinstance(tests, list) and bool(tests) and all(
+        isinstance(t, dict) and type(t.get('exit')) is int and t['exit'] == 0 for t in tests)
+
+
+def candidate_ready(proof):
+    sha, base = proof.get('local_sha'), proof.get('baseline_sha')
+    return (proof.get('candidate_verified') is True and proof.get('worker_stopped') is True and
+            proof.get('uncertain_effects') is False and proof.get('dirty') is False and
+            proof.get('has_change') is True and sha != base == proof.get('remote_main_sha') and
+            all(isinstance(s, str) and re.fullmatch('[a-f0-9]{40}', s) for s in (sha, base)) and
+            isinstance(proof.get('files'), list) and bool(proof['files']) and
+            all(isinstance(path, str) and path.strip() for path in proof['files']) and
+            tests_passed(proof.get('tests')))
+
+
+def approval_binding(row, proof):
+    fields = (row['origin'], row['task_id'], row['token'], row['steering'],
+              proof.get('local_sha'), proof.get('baseline_sha'))
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
 class Workflow:
@@ -60,6 +92,8 @@ class Workflow:
             CREATE TABLE IF NOT EXISTS john_workflow_notices (
                 transition TEXT PRIMARY KEY, task_id TEXT NOT NULL,
                 origin TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS john_workflow_approvals (
+                binding TEXT PRIMARY KEY, expires REAL NOT NULL, message_hash TEXT UNIQUE);
         ''')
 
     def close(self):
@@ -115,7 +149,7 @@ class Workflow:
         sha = proof.get('local_sha')
         changed = (proof.get('has_change') is True and bool(proof.get('baseline_sha')) and
                    sha != proof['baseline_sha'] and proof.get('blocker') != 'no_verified_change')
-        flags = {'stored': True, 'tests': bool(tests) and all(t.get('exit') == 0 for t in tests),
+        flags = {'stored': True, 'tests': tests_passed(tests),
                  'commit': bool(sha) and changed and proof.get('dirty') is False,
                  'push': bool(sha) and changed and sha == proof.get('remote_main_sha'),
                  'deploy': proof.get('deploy_verified') is True, 'delivery': 'unknown'}
@@ -130,20 +164,41 @@ class Workflow:
                     'official_deploy_not_verified': 'Deploy resmi belum terverifikasi',
                     'no_verified_change': 'Belum ada perubahan terverifikasi'}
         blocker = blockers.get(proof.get('blocker'), '')
+        if state in {'awaiting_approval', 'approved', 'publishing', 'deploying', 'completed'} or (
+                proof.get('candidate_verified') and proof.get('blocker') == 'main_not_pushed'):
+            blocker = ''
         if state in {'blocked', 'interrupted'} and not blocker:
             blocker = 'Efek perlu direkonsiliasi operator' if uncertain else 'Menunggu resume eksplisit owner'
         if state in {'blocked', 'interrupted'} and capped:
             blocker = 'Batas percobaan tercapai; owner perlu memutuskan scope baru'
         next_action = ('Operator periksa efek dan pastikan worker berhenti' if uncertain else 'Owner dapat meminta resume') if state in {'blocked', 'interrupted'} else {
             'queued': 'Tunggu supervisor; antrean serial', 'starting': 'Tunggu handoff worker',
+            'approved': 'Menunggu pemeriksaan ulang SHA sebelum push',
+            'publishing': 'Tunggu verifikasi main, jangan ulangi push',
+            'deploying': 'Tunggu GitHub Actions dan pemeriksaan layanan',
             'running': 'Pantau status atau beri arahan pada ID ini', 'completed': 'Hasil terverifikasi; penerimaan WhatsApp belum terbukti',
             'cancelled': 'Tidak dilanjutkan'}.get(state, 'Periksa status')
         if state in {'blocked', 'interrupted'} and capped:
             next_action = 'Rekonsiliasi efek lalu tentukan scope baru bersama owner'
+        review = {}
+        if state == 'awaiting_approval':
+            ident = row['task_id']
+            files = proof['files']
+            review = {'files': [display(path, 120) for path in files[:12]], 'file_count': len(files),
+                      'checks_passed': len(tests), 'sha12': sha[:12],
+                      'test_summary': ', '.join(f"{name} {test['count']}" for name, test in
+                          zip(('Node lulus', 'Hermes dijalankan'), tests) if type(test.get('count')) is int),
+                      'risk': 'Push ke main memicu deploy dan restart John. Perilaku WhatsApp belum diuji langsung.'}
+            if self.clock() < row['updated'] + APPROVAL_SECONDS:
+                next_action = f"Kirim satu perintah dalam 24 jam sejak penawaran.\nsetujui {ident} {sha[:12]}"
+            else:
+                blocker = 'Waktu persetujuan habis'
+                next_action = 'Minta verifikasi ulang'
+            next_action += f"\nrevisi {ident} <catatan>\nbatal {ident}"
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
             next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
-        return {'task_id': row['task_id'], 'title': display(task.title), 'goal': display(task.body, 600),
+        return {**review, 'task_id': row['task_id'], 'title': display(task.title), 'goal': display(task.body, 600),
                 'state': state, 'state_label': STATE_LABELS.get(state, 'Perlu diperiksa'),
                 'stage': row['stage'] if row['stage'] in STAGE_LABELS else 'engineering',
                 'stage_label': STAGE_LABELS.get(row['stage'], 'Pemeriksaan worker'),
@@ -190,6 +245,15 @@ class Workflow:
             ('commit', 'commit'), ('push', 'push main'), ('deploy', 'deploy resmi')] if flags[k])
         body = (f"{status['title']} ({row['task_id']}): {status['state_label']} / {status['stage_label']}. "
                 f"Bukti: {verified}. {status['blocker']} {status['next_action']}. Penerimaan WhatsApp belum diketahui.")
+        if state == 'awaiting_approval':
+            files = ', '.join(status['files'])
+            checks = status['test_summary'] or f"{status['checks_passed']} pemeriksaan lulus"
+            if status['file_count'] > len(status['files']):
+                files += f" dan {status['file_count'] - len(status['files'])} lainnya"
+            body = (f"Lord Rafid, kandidat {row['task_id']} ({status['sha12']}) siap ditinjau.\n"
+                    f"Tujuan: {status['goal']}\nBerkas: {files}\n"
+                    f"Tes lulus. {checks}. {status['risk']}\n"
+                    f"{status['next_action']}")
         self.db.execute('INSERT OR IGNORE INTO john_workflow_notices(transition,task_id,origin,body) VALUES(?,?,?,?)',
             (key, row['task_id'], row['origin'], body))
 
@@ -201,6 +265,8 @@ class Workflow:
     def control(self, caller, ident, action, text='', *, max_attempts=2):
         with self.transaction():
             row = self.owned(caller, ident)
+            if row['state'] in {'publishing', 'deploying'}:
+                raise ValueError('Pekerjaan sedang diterbitkan.')
             if action == 'steer':
                 if row['state'] in {'completed', 'cancelled'} or not text.strip() or len(text) > 8000:
                     raise ValueError('Arahan tidak valid untuk pekerjaan ini.')
@@ -210,6 +276,8 @@ class Workflow:
                 if len(messages) > 32:
                     raise ValueError('Terlalu banyak arahan; perlu rekonsiliasi worker.')
                 self.db.execute('UPDATE john_workflow SET steering=? WHERE task_id=?', (json.dumps(messages), ident))
+                if row['state'] in {'approved', 'awaiting_approval'}:
+                    self.transition(row, 'queued' if row['attempt'] < max_attempts else 'blocked', 'revision')
             elif action == 'resume':
                 if row['state'] not in {'interrupted', 'blocked'}:
                     raise ValueError('Pekerjaan tidak menunggu lanjut.')
@@ -228,10 +296,97 @@ class Workflow:
                 raise ValueError('Kontrol pekerjaan tidak valid.')
         return self.decode(self.owned(caller, ident))
 
+    def offer(self, row, evidence):
+        """Only the stopped, reconciled worker's exact candidate may be reviewed."""
+        with self.transaction():
+            current = self.db.execute('SELECT * FROM john_workflow WHERE task_id=? AND token=?',
+                                      (row['task_id'], row['token'])).fetchone()
+            if (not current or current['state'] != 'blocked' or current['steering'] != row['steering']
+                    or not candidate_ready(evidence) or json.loads(current['evidence']) != evidence):
+                return False
+            created = self.db.execute('INSERT OR IGNORE INTO john_workflow_approvals(binding,expires) VALUES(?,?)',
+                                      (approval_binding(current, evidence), self.clock() + APPROVAL_SECONDS))
+            if not created.rowcount:
+                return False
+            self.transition(current, 'awaiting_approval', 'review')
+            return True
+
+    def approve(self, caller, ident, sha12, message_id):
+        """Called only from the authenticated, original DM text handler."""
+        with self.transaction():
+            row = self.owned(caller, ident)
+            proof = json.loads(row['evidence'])
+            if (row['state'] != 'awaiting_approval' or not candidate_ready(proof) or
+                    proof['local_sha'][:12] != sha12 or not isinstance(message_id, str) or not message_id.strip()):
+                raise ValueError('Periksa ID pekerjaan, SHA dan pesan persetujuan.')
+            digest = hashlib.sha256(message_id.strip().encode()).hexdigest()
+            granted = self.db.execute('UPDATE OR IGNORE john_workflow_approvals SET message_hash=? '
+                                      'WHERE binding=? AND expires>? AND message_hash IS NULL',
+                                      (digest, approval_binding(row, proof), self.clock()))
+            if granted.rowcount != 1:
+                raise ValueError('Persetujuan kedaluwarsa, berubah atau sudah digunakan.')
+            self.transition(row, 'approved', 'approved')
+            return self.decode(self.owned(caller, ident))
+
+    def _head(self):
+        return self.db.execute("SELECT * FROM john_workflow WHERE state NOT IN ('completed','cancelled') "
+                               "ORDER BY sequence LIMIT 1").fetchone()
+
+    def take_approval(self):
+        """Commit the claim before touching Git. A crash leaves a publishing barrier."""
+        with self.transaction():
+            row = self._head()
+            if not row or row['state'] not in {'approved', 'awaiting_approval'}:
+                return None
+            proof = json.loads(row['evidence'])
+            grant = self.db.execute('SELECT * FROM john_workflow_approvals WHERE binding=?',
+                                    (approval_binding(row, proof),)).fetchone()
+            if (not candidate_ready(proof) or not grant or self.clock() >= grant['expires'] or
+                    (row['state'] == 'approved' and not grant['message_hash'])):
+                self.transition(row, 'blocked', 'approval_invalid')
+                return None
+            if row['state'] != 'approved':
+                return None
+            self.transition(row, 'publishing', 'publishing')
+            return dict(self._head())
+
+    def _record_result(self, row, evidence, expected, verified):
+        with self.transaction():
+            current = self._head()
+            if (not current or current['state'] != expected or current['task_id'] != row['task_id']
+                    or current['token'] != row['token']):
+                raise ValueError('Hasil publikasi sudah kedaluwarsa.')
+            proof = json.loads(current['evidence'])
+            sha = proof['local_sha']
+            ok = (verified is True and evidence.get('local_sha', sha) == sha and
+                  evidence.get('baseline_sha', proof['baseline_sha']) == proof['baseline_sha'] and
+                  evidence.get('remote_main_sha', proof.get('remote_main_sha')) == sha and
+                  evidence.get('uncertain_effects', False) is False)
+            if expected == 'publishing':
+                state, stage = ('deploying', 'deploying') if ok else ('blocked', 'publish_failed')
+            else:
+                ok = ok and evidence.get('deploy_verified') is True
+                state, stage = ('completed', 'verified') if ok else ('blocked', 'deploy_failed')
+            updated = {**proof, **evidence, 'local_sha': sha, 'baseline_sha': proof['baseline_sha'],
+                       'uncertain_effects': not ok, 'acceptance_verified': state == 'completed',
+                       'deploy_verified': state == 'completed'}
+            if ok or updated.get('blocker') == 'main_not_pushed':
+                updated.pop('blocker', None)
+            self.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                            (json.dumps(updated), current['task_id']))
+            self.transition(current, state, stage)
+            return ok
+
+    def publish_result(self, row, evidence, *, pushed):
+        return self._record_result(row, evidence, 'publishing', pushed)
+
+    def deploy_result(self, row, evidence, *, success):
+        return self._record_result(row, evidence, 'deploying', success)
+
     def claim(self):
         """Head is barrier, including interrupted/blocked. Never skip it."""
         with self.transaction():
-            row = self.db.execute("SELECT * FROM john_workflow WHERE state NOT IN ('completed','cancelled') ORDER BY sequence LIMIT 1").fetchone()
+            row = self._head()
             if row is None or row['state'] != 'queued':
                 return None
             token = uuid.uuid4().hex

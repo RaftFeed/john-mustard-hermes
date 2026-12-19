@@ -39,6 +39,12 @@ def run(argv, *, cwd=None, env=None, timeout=30):
             'output_sha256': hashlib.sha256(result.stdout + result.stderr).hexdigest()}, result.stdout.decode(errors='replace').strip()
 
 
+def test_run(argv, *, env, timeout):
+    result = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    return {'exit': result.returncode, 'output_sha256': hashlib.sha256(result.stdout).hexdigest()}, \
+        result.stdout.decode(errors='replace')
+
+
 def git(work, *args):
     receipt, output = run(['git', '-C', str(work), *args], env=git_environment())
     if receipt['exit']:
@@ -142,33 +148,24 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     if len(final_remote) != 2 or not re.fullmatch('[a-f0-9]{40}', final_remote[0]):
         raise RuntimeError('Cannot verify final remote main.')
     receipt['remote_main_sha'] = final_remote[0]
-    passed = tests and all(item['exit'] == 0 for item in receipt['tests'])
-    runtime_change = any(name.startswith(('native/', 'skills/john-delegate-opencode/', 'skills/john-self-update/')) for name in changed)
+    passed = tests and len(receipt['tests']) == 2 and all(item['exit'] == 0 for item in receipt['tests'])
+    receipt['files'] = changed
+    receipt['candidate_verified'] = bool(
+        branch == 'main' and not dirty and clean and changed and passed and sha != base
+        and remote[0] == base == final_remote[0] and not receipt['uncertain_effects'])
+    runtime_change = any(name.startswith(('native/', 'dashboard/', 'skills/')) for name in changed)
     deployed = not runtime_change
-    if runtime_change:
-        root = home.parents[2] if home.name == 'owner' else home.parent
-        try:
-            ledger = json.loads((root / 'active-release.json').read_text())
-            healthy_ledger = json.loads((root / 'last-healthy-release.json').read_text())
-            active, _ = run(['systemctl', '--user', 'is-active', '--quiet', 'john-native'])
-            with urllib.request.urlopen('http://127.0.0.1:3010/health', timeout=3) as response:
-                health = json.load(response)
-            deployed = (ledger.get('sha') == sha == healthy_ledger.get('sha') and
-                        ledger == healthy_ledger and
-                        isinstance(ledger.get('time'), (int, float)) and
-                        int(not_before) <= ledger['time'] <= time.time() and
-                        (root / 'code').resolve() == root / 'releases' / sha and active['exit'] == 0 and
-                        health.get('status') == 'connected' and
-                        health.get('session') == str(root / 'home/platforms/whatsapp/session'))
-            receipt['deploy_verified'] = deployed
-        except (OSError, ValueError):
-            receipt['deploy_verified'] = False
+    if runtime_change and final_remote[0] == sha:
+        deployed = release_healthy(home, sha, not_before)
+        receipt['deploy_verified'] = deployed
     receipt['acceptance_verified'] = bool(clean and changed and passed and final_remote[0] == sha and deployed)
     receipt['verification'] = 'independent subprocess exit status, Git SHA and official deployment ledger/health'
     if not clean:
         receipt['blocker'] = 'uncommitted_changes'
     elif not passed:
         receipt['blocker'] = 'verification_tests_failed'
+    elif receipt['candidate_verified']:
+        receipt['stage'] = 'review'
     elif final_remote[0] != sha:
         receipt['blocker'] = 'main_not_pushed'
     elif not deployed:
@@ -178,7 +175,34 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     return receipt
 
 
+def release_healthy(home, sha, not_before=0):
+    root = home.parents[2] if home.name == 'owner' else home.parent
+    try:
+        ledger = json.loads((root / 'active-release.json').read_text())
+        healthy_ledger = json.loads((root / 'last-healthy-release.json').read_text())
+        active, _ = run(['systemctl', '--user', 'is-active', '--quiet', 'john-native'])
+        with urllib.request.urlopen('http://127.0.0.1:3010/health', timeout=3) as response:
+            health = json.load(response)
+        return (ledger.get('sha') == sha == healthy_ledger.get('sha') and
+                    ledger == healthy_ledger and
+                    isinstance(ledger.get('time'), (int, float)) and
+                    int(not_before) <= ledger['time'] <= time.time() and
+                    (root / 'code').resolve() == root / 'releases' / sha and active['exit'] == 0 and
+                    health.get('status') == 'connected' and
+                    health.get('session') == str(root / 'home/platforms/whatsapp/session'))
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+        return False
+
+
 def run_checks(work, root, timeout):
+    if (work / '.git/john-hooks').exists() or (root / 'launchers/receive-deploy-python').exists():
+        path = Path(__file__).resolve().parents[2] / 'scripts/workflow_sandbox.py'
+        spec = importlib.util.spec_from_file_location('john_sandbox', path)
+        sandbox = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sandbox)
+        return sandbox.checks(work, root, timeout, _load_test_runtime(), test_run)
+    # Standalone legacy operator fixtures without an installed release.
+
     test_python = root / 'private/tasks/workflow-test-env/bin/python'
     if not test_python.is_file():
         raise RuntimeError('Persistent John test environment unavailable.')

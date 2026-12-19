@@ -24,6 +24,9 @@ def register(ctx):
     ctx.register_transcription_provider(JohnWhisper())
     install_vision_resilience()
     register_attachments(ctx)
+    from .workflow_dm import capture_workflow_dm, workflow_dm
+    ctx.register_hook('pre_gateway_dispatch', capture_workflow_dm)
     ctx.register_hook('pre_gateway_dispatch', pre_gateway_dispatch)
+    ctx.register_hook('post_gateway_admission', workflow_dm)
     from .quick_lists import quick_lists
     ctx.register_hook('post_gateway_admission', quick_lists)

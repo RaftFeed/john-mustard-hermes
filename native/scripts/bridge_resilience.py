@@ -511,16 +511,26 @@ def patch_bridge_source(text):
     return updated
 
 
+def patch_bridge_helpers(text):
+    """The pinned transport drops Baileys forwarding metadata at this boundary."""
+    anchor = '    hasQuotedMessage,\n    botIds,'
+    return text.replace(anchor, '    hasQuotedMessage,\n'
+                        '    isForwarded: Boolean(contextInfo?.isForwarded || contextInfo?.forwardingScore),\n'
+                        '    botIds,', 1)
+
+
 def apply(source, backups):
-    """Back up bridge.js bytes and apply WA version + media retry resilience."""
-    bridge = Path(source) / 'scripts/whatsapp-bridge/bridge.js'
-    if not bridge.is_file():
-        return False
-    original_bytes = bridge.read_bytes()
-    original_text = original_bytes.decode('utf-8')
-    patched_text = patch_bridge_source(original_text)
-    if patched_text == original_text:
-        return False
-    backups.append((bridge, original_bytes))
-    bridge.write_bytes(patched_text.encode('utf-8'))
-    return True
+    """Include both bridge files in the deployer's byte-for-byte rollback."""
+    directory = Path(source) / 'scripts/whatsapp-bridge'
+    changed = False
+    for name, patch in [('bridge.js', patch_bridge_source), ('bridge_helpers.js', patch_bridge_helpers)]:
+        path = directory / name
+        if not path.is_file():
+            continue
+        original = path.read_bytes()
+        patched = patch(original.decode('utf-8')).encode('utf-8')
+        if patched != original:
+            backups.append((path, original))
+            path.write_bytes(patched)
+            changed = True
+    return changed

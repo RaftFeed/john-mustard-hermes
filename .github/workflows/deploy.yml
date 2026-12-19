@@ -51,6 +51,9 @@ jobs:
             native.tests.test_learning \
             native.tests.test_evolution \
             native.tests.test_frozen_files \
+            native.tests.test_workflow_dm \
+            native.tests.test_workflow_approval \
+            native.tests.test_self_update_gate \
             native.tests.test_plugin_manifests \
             native.tests.test_store_compatibility \
             native.tests.test_persona_context \

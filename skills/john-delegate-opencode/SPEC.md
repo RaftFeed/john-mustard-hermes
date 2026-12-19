@@ -1,8 +1,13 @@
 # Delegasi OpenCode — v1.1.1
 
-Keputusan owner 2026-11-13: delegasi ini opsional. Self-update John memakai tool
-native Hermes langsung secara default; OpenCode/workflow dipakai bila dipilih
-atau diminta. Gate tes/push/deploy tetap berlaku untuk kedua jalur.
+Keputusan owner 2026-12-19 menggantikan petunjuk 13 November. Self-update John
+lewat DM owner memakai `john_workflow`. Worker OpenCode hanya mengedit berkas,
+dengan `.git` baca-saja. Supervisor membuat dan menguji kandidat. Penerbit di
+bawah supervisor memerlukan persetujuan sekali pakai lewat DM asli
+`setujui <task_id> <sha12>` dalam 24 jam sejak penawaran sebelum push ke main.
+GitHub Actions menangani deploy. Lihat `references/native-deployment.md`.
+
+Kontrak delegasi opsional di bawah berlaku untuk proyek lain.
 
 Tujuan: John menerjemahkan permintaan coding owner dari WA menjadi tugas
 OpenCode melalui konfigurasi 9Router yang sudah tersedia, dengan riwayat GitHub.

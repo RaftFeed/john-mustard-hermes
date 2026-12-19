@@ -1,5 +1,16 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Perbaikan John lewat DM owner - 2026-12-19
+
+Alur ini menggantikan petunjuk self-update langsung lewat Hermes pada entri November.
+`perbaiki john <masalah>` atau `update john <permintaan>` mengantrekan satu worker OpenCode
+melalui `john_workflow` untuk menyiapkan patch lokal dan tes regresi.
+Owner punya 24 jam untuk mengirim `setujui <task_id> <sha12>` sebagai teks DM asli.
+`revisi <task_id> <catatan>` dan `batal <task_id>` mencabut persetujuan yang belum dipakai.
+Hanya penerbit di bawah supervisor yang boleh push kandidat sekali ke `main` setelah verifikasi ulang.
+GitHub Actions menangani deploy. Lihat [alur verifikasi](native/WORKFLOW.md) untuk membedakan
+hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
+
 ## Hermes v1.0 Usability Overhaul Phase 2 (Local Windows Machine Bridge) - 2026-12-13
 
 - **Daemon Lokal & Tunnel (`native/local_machine/bridge_daemon.py`, `start_tunnel.ps1`, `README.md`):** bind `127.0.0.1` via reverse SSH tunnel (`-R 127.0.0.1:4720:127.0.0.1:4720`), Bearer token auth (`hmac.compare_digest`), whitelist direktori ketat (tolak traversal & symlink keluar root), kebijakan default `ask-every-time` dengan antrean approval TTL 10 menit, dan toggle `read_only_auto` per sesi (maks 240 menit) yang hanya meloloskan `list_dir`/`read_file` serta tetap menahan `write_file`/`run_command`.

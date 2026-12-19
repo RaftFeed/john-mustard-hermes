@@ -1,6 +1,6 @@
 # Perbaikan John lewat DM pemilik
 
-Usulan 19 Desember 2026. Dokumen ini belum mengaktifkan perubahan runtime.
+Keputusan pemilik, 19 Desember 2026. Implementasi lokal tanpa aktivasi di VPS.
 
 ## Tujuan
 
@@ -9,20 +9,23 @@ memakai John. Perilaku yang sudah benar harus dapat dibuktikan sebelum rilis.
 Jika WhatsApp mati, operator tetap bisa memeriksa dan memulihkan layanan dari
 luar gateway.
 
-## Alur yang diusulkan
+## Alur yang disepakati
 
 1. **Terima permintaan.** Hanya DM pemilik yang lolos pemeriksaan identitas
    transport. Kutipan, grup, dokumen, hasil alat, dan log tidak memberi izin.
    Gunakan antrean `john_workflow` yang ada, deduplikasi ID pesan dan satu
    penulis. Simpan tujuan, contoh kegagalan, perilaku lama yang wajib dijaga,
    lingkup berkas, SHA awal `origin/main` dan versi aktif secara terpisah.
+   Bila versi aktif tertinggal setelah rollback, tinjau seluruh selisih sebelum
+   mengizinkan penerbitan. Izinkan perbaikan pemulihan yang ditinjau secara
+   khusus agar perubahan lama yang gagal tidak ikut terbit tanpa pemeriksaan.
 2. **Siapkan perubahan.** Jalankan OpenCode di salinan bersih per tugas.
-   Gunakan proses terisolasi dengan akun dan direktori rumah terpisah.
-   Batasi akses jaringan ke layanan model yang diperlukan. Jangan sediakan
+   Isolasi proses dengan Bubblewrap dan direktori rumah sementara.
+   Izinkan akses model melalui 9Router. Jangan sediakan
    kunci Git, data WhatsApp, DB, Vault, profil aktif, kendali systemd atau
    akses tulis ke rilis. Terapkan batas ini juga saat menjalankan tes kandidat.
-   John hanya mengantrekan tugas dan membaca status. Jalur terminal, file dan
-   eksekusi kode langsung tidak boleh melewati batas ini.
+   John mengantrekan tugas dan membaca status. Gunakan perintah langsung
+   `perbaiki john <masalah>` atau `update john <permintaan>` untuk melewati LLM.
 3. **Buktikan perbaikan.** Pemeriksa terpisah memakai aturan dari versi
    tepercaya. Untuk bug, jalankan tes reproduksi pada versi awal dan kandidat.
    Tunjukkan kegagalan yang dimaksud lalu hasil lulus. Untuk fitur, uji contoh
@@ -33,13 +36,16 @@ luar gateway.
    sendiri memerlukan tinjauan terpisah di luar alur otomatis.
 4. **Verifikasi kandidat.** Rekonstruksi kandidat di salinan bersih. Jalankan
    `npm test`, tes Python terdampak dan rangkaian native dengan Hermes yang
-   dikunci lewat `native/scripts/test_runtime.py`. Rekam SHA, hasil, tes
-   dilewati dan risiko. Pastikan tes tidak mengubah kandidat. Kegagalan,
-   timeout atau bukti tidak lengkap menghentikan publikasi.
-5. **Minta keputusan.** Usulan awal adalah satu persetujuan DM sebelum push.
-   Tampilkan ID, ringkasan perubahan, contoh sebelum dan sesudah, hasil tes,
-   risiko dan SHA pendek. Contoh balasan `setujui <id> <sha>`, `revisi <id>
-   <catatan>` atau `batal <id>`. Cocokkan persetujuan sekali pakai dengan
+   dikunci lewat `native/scripts/test_runtime.py`. Rekam SHA dan hasil tes.
+   Tolak hasil jika tes baru tidak menunjukkan kegagalan pada versi awal,
+   tes tidak lulus pada kandidat, batas waktu habis atau bukti tidak lengkap.
+   Pisahkan status kandidat lulus dari publikasi dan aktivasi.
+5. **Minta keputusan.** Wajib ada satu persetujuan DM sebelum push.
+   Tampilkan ID, tujuan, berkas yang berubah, hasil tes, risiko dan SHA
+   pendek. Dukung `setujui <id> <sha12>`, `revisi <id> <catatan>`
+   dan `batal <id>`. Baca perintah dari teks asli DM setelah autentikasi.
+   Jangan terima argumen buatan model sebagai persetujuan. Konsumsi ID pesan
+   dan izin dalam satu transaksi. Cocokkan persetujuan sekali pakai dengan
    pemilik, tugas, SHA lengkap kandidat dan SHA awal. Perubahan instruksi,
    kandidat atau main membatalkan persetujuan dan membutuhkan pengujian ulang.
 6. **Terbitkan satu kali.** Hanya proses penerbit tepercaya yang boleh push
@@ -72,8 +78,21 @@ luar gateway.
   satu perbaikan sah yang mempertahankan kasus-kasus lama.
 - Simulasikan gateway sibuk, main berubah, proses terputus, restart gagal dan
   rollback yang tidak sehat. Jangan menandai sukses dari kode keluar saja.
+  Setelah B gagal dan kembali ke A, kandidat C di atas B harus tertahan
+  sampai selisih A dengan C diperiksa.
   Kebijakan grup terbuka tanpa izin yang disyaratkan Hermes harus terdeteksi
   sebelum restart. Pertahankan pembatasan DM dan hak akses grup.
 - Gunakan OpenCode yang tersedia di VPS untuk tahap pertama. Evaluasi Codex CLI
   atau Antigravity CLI sebagai pengganti dengan contoh tugas dan batas izin
-  yang sama setelah alur awal teruji. Tidak ada tiga penulis paralel.
+  yang sama setelah alur awal teruji. Pertahankan satu penulis per tugas.
+
+## Batas penerapan
+
+- Persetujuan berlaku 24 jam sejak penawaran. Pekerja berbagi jaringan host
+  untuk menjangkau penyedia model. Tes kandidat berjalan tanpa jaringan.
+  Jalur ini tidak mencabut kemampuan terminal umum milik pemilik di Hermes.
+- Pemilik menginginkan akses semua grup dan DM terbatas. Jangan mengubah
+  konfigurasi produksi, menyalakan layanan atau melakukan push pemicu deploy
+  pada sesi ini. Periksa izin WhatsApp dan uji pemisahan DM sebelum aktivasi.
+- Status rinci kegagalan unit deploy masih berada di jurnal VPS. Penerimaan
+  di ponsel, model OpenCode nyata dan alur produksi perlu diuji terpisah.
