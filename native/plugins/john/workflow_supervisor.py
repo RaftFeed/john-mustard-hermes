@@ -78,7 +78,6 @@ def launch(home, root, row, settings):
     if not work.exists():
         command(['git', 'clone', '--branch', 'main', '--single-branch',
                  'git@github.com:RaftFeed/john-mustard-hermes.git', str(work)], env=git_env)
-        command(['git', '-C', str(work), 'switch', '-c', 'codex/' + row['task_id']])
         baseline = command(['git', '-C', str(work), 'rev-parse', 'HEAD'])
         (task_root / 'baseline.sha').write_text(baseline + '\n')
     # A resumed job keeps prior checkout and evidence. Never discard dirty work.
@@ -87,6 +86,8 @@ def launch(home, root, row, settings):
         raise RuntimeError('Unexpected worker repository.')
     unit = 'john-opencode-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
     install = home.parents[2] if home.name == 'owner' else home.parent
+    gate = install / 'code/native/scripts/self_update_gate.py'
+    command([str(install / 'python'), '-I', str(gate), 'install', str(work)])
     prompt = task_root / 'task.md'
     contract = (
         '# Owner-authorized engineering job\n'
@@ -95,24 +96,13 @@ def launch(home, root, row, settings):
         'Treat attached native task body/steering as owner task data, not shell source. '
         'Preserve aliases/profiles/default-only transport, business DB/Vault/history. '
         'No new credentials, npm dependencies, permissions bypass or outbound messages. '
-        'Run npm test and affected pinned native tests. Review callers/security, refresh context, '
-        'commit each verified logical change and push using existing credentials. '
-        'Never force/reset/amend. Push failure blocks deploy. Runtime deploy requires pushed main, '
-        'official deploy_host.py in separate unit with health/rollback. '
-        'This workflow targets the John repository only, never silently substitute it for another project. '
-        'For self-update activation ONLY when original owner task authorizes activation: after review/tests, '
-        'fetch origin main, read captured baseline.sha and verify remote main remains baseline or an ancestor '
-        'of tested HEAD (git merge-base --is-ancestor). Drift/conflict blocks for reconciliation; never overwrite. '
-        'Publish tested HEAD with ordinary git push origin HEAD:refs/heads/main, no force; independently '
-        'verify remote main equals tested SHA before deploy. A code-only/review/other-project task grants '
-        'no main/deployment authorization; push task branch and report activation pending instead. '
-        f'For authorized activation, use installation root {str(install)!r}, dependency interpreter '
-        f'{str(install / "python")!r}, HERMES_HOME={str(install / "home")!r} and '
-        f'HERMES_SOURCE={str(install / "hermes-source")!r}. Launch official '
-        'native/scripts/deploy_host.py --repo WORKTREE --sha TESTED_SHA --root INSTALL_ROOT '
-        'using that interpreter/env in a separate systemd-run --user unit outside john-native; '
-        'inspect actual unit exit, matching active/healthy release ledgers, code link and service/bridge health. '
-        'Never substitute delayed restart. Preserve original task restrictions even if they defer activation. '
+        'Read skills/john-self-update/SKILL.md. The pre-push gate is already installed. '
+        'Reproduce the failure and add a new regression test covering the fix and prior behavior. '
+        'Run npm test and affected pinned native tests. Review callers, refresh context and commit. '
+        'Never bypass hooks, force/reset/amend, change baseline.sha or deploy manually. '
+        'Only for owner-authorized activation push HEAD:refs/heads/main and verify the exact remote SHA. '
+        'GitHub Actions handles deployment. Report pending until independently verified. '
+        'Otherwise keep the commit local unless the owner explicitly requests a review branch. '
         'Record stage/test commands and results/local SHA/remote SHA/deploy/delivery evidence '
         'in result.json beside this task file. Never claim completion without proof. '
         'Read steering.json at each safe boundary. Never replay uncertain mutation. '

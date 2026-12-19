@@ -94,7 +94,8 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     if len(remote) != 2 or not re.fullmatch('[a-f0-9]{40}', remote[0]):
         raise RuntimeError('Cannot verify remote main.')
     dirty = bool(git(work, 'status', '--porcelain'))
-    changed = git(work, 'diff', '--name-only', base, sha).splitlines()
+    changed = git(work, 'diff', '--name-only', '--no-renames', '-z', base, sha).rstrip('\0').split('\0')
+    changed = [name for name in changed if name]
     from .frozen import is_frozen
     frozen_changed = [name for name in changed if is_frozen(name)]
     if frozen_changed:
@@ -108,11 +109,11 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     # eligible for automatic alternate-model continuation. Read exact remote
     # branch too; a failed push response must never trigger blind replay.
     branch = git(work, 'branch', '--show-current')
-    if not re.fullmatch(r'codex/t_[a-f0-9]+', branch):
+    if branch != 'main' and not re.fullmatch(r'codex/t_[a-f0-9]+', branch):
         receipt['uncertain_effects'] = True
-    remote_branch = git(work, 'ls-remote', REPOSITORY, 'refs/heads/' + branch).split()
+    remote_branch = [] if branch == 'main' else git(work, 'ls-remote', REPOSITORY, 'refs/heads/' + branch).split()
     receipt['remote_branch_sha'] = remote_branch[0] if remote_branch else None
-    receipt['safe_local_retry'] = (sha == base and remote[0] == base and not remote_branch and
+    receipt['safe_local_retry'] = (not dirty and sha == base and remote[0] == base and not remote_branch and
                                    not receipt['uncertain_effects'])
     # Git-local continuation is not proof that a worker made no external
     # mutation. Only allow automatic retry when its observed completed tools
@@ -133,20 +134,7 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     receipt['safe_local_retry'] = receipt['safe_local_retry'] and safe_tools
     if tests:
         root = home.parents[2] if home.name == 'owner' else home.parent
-        test_python = root / 'private/tasks/workflow-test-env/bin/python'
-        if not test_python.is_file():
-            raise RuntimeError('Persistent John test environment unavailable.')
-        env = {**git_environment(), 'PATH': str(root / 'bin') + ':' + str(test_python.parent) + ':' + os.environ['PATH']}
-        test, _ = run([str(root / 'bin/npm'), 'test'], cwd=work, env=env,
-                      timeout=settings['test_timeout_seconds'])
-        receipt['tests'].append(test)
-        test_runtime = _load_test_runtime()
-        with tempfile.TemporaryDirectory(prefix='john-verify-tests-') as test_home:
-            native_env = test_runtime.test_environment(test_home, root / 'hermes-source', inherited=env)
-            cmd = [str(root / 'python'), *test_runtime.test_command(root / 'hermes-source')[1:]]
-            native, _ = run(cmd, cwd=work, env=native_env,
-                            timeout=settings['test_timeout_seconds'])
-        receipt['tests'].append(native)
+        receipt['tests'] = run_checks(work, root, settings['test_timeout_seconds'])
     # Tests may write tracked files; re-read, and never attest stale HEAD.
     clean = not git(work, 'status', '--porcelain') and git(work, 'rev-parse', 'HEAD') == sha
     # Gates can take minutes. A pre-test remote read is not current authority.
@@ -155,7 +143,7 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
         raise RuntimeError('Cannot verify final remote main.')
     receipt['remote_main_sha'] = final_remote[0]
     passed = tests and all(item['exit'] == 0 for item in receipt['tests'])
-    runtime_change = any(name.startswith(('native/', 'skills/john-delegate-opencode/')) for name in changed)
+    runtime_change = any(name.startswith(('native/', 'skills/john-delegate-opencode/', 'skills/john-self-update/')) for name in changed)
     deployed = not runtime_change
     if runtime_change:
         root = home.parents[2] if home.name == 'owner' else home.parent
@@ -188,3 +176,17 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     elif not changed:
         receipt['blocker'] = 'no_verified_change'
     return receipt
+
+
+def run_checks(work, root, timeout):
+    test_python = root / 'private/tasks/workflow-test-env/bin/python'
+    if not test_python.is_file():
+        raise RuntimeError('Persistent John test environment unavailable.')
+    runtime = _load_test_runtime()
+    with tempfile.TemporaryDirectory(prefix='john-verify-tests-') as home:
+        env = runtime.test_environment(home, root / 'hermes-source')
+        env['PATH'] = os.pathsep.join([str(root / 'bin'), str(test_python.parent), env['PATH']])
+        npm, _ = run([str(root / 'bin/npm'), 'test'], cwd=work, env=env, timeout=timeout)
+        cmd = [str(root / 'python'), *runtime.test_command(root / 'hermes-source')[1:]]
+        native, _ = run(cmd, cwd=work, env=env, timeout=timeout)
+    return [npm, native]

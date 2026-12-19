@@ -193,6 +193,16 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-19, Self-update proposal and incident review.** See
+  `.plans/john-self-update-spec.md`. No runtime changes in this proposal.
+  Actions #86 passed CI and 742 VPS tests. Before its deploy unit started,
+  Hermes already refused WhatsApp startup with open group policy and no
+  allow-all opt-in. Both release records and the code link pointed to
+  `3830112` after rollback, but the service was inactive at inspection.
+  Provisioning defaults and existing host settings are separate. Check
+  effective policy and service health before retrying. Local npm 41 passed,
+  1 skipped. Selected Python modules 32 passed, 23 Linux-only skips.
+
 - **2026-12-19, Owner DM alert context:** Shared delivery captures Hermes'
   final notification text and mirrors confirmed sends after restoring owner
   scope. Native John todo, reminder and agenda scripts use the same context.
@@ -210,16 +220,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - **2026-12-13, Hermes v1.0 Usability Overhaul Phase 2 (Local Windows Machine Bridge):** added `native/local_machine/bridge_daemon.py` (loopback `127.0.0.1`, Bearer token auth, directory whitelist rejecting traversal/symlinks, default `ask-every-time` approval queue with 10-min TTL, per-session `read_only_auto` toggle that never auto-approves `write_file`/`run_command`), `native/local_machine/start_tunnel.ps1` + `README.md`, owner-DM-only `john_local_machine` plugin tool (`native/plugins/john/local_machine.py`, `schemas.py`, `tools.py`, `plugin.yaml`), and Dashboard **Pengaturan → Mesin Lokal** approval/policy UI (`/dashboard/api/local-machine`). Local verification: `npm test` 40 pass/1 runtime-only skip (41 total); isolated Python 5-module suite (`test_local_machine.py`, `test_backup.py`, `test_dashboard_memory.py`, `test_frozen_files.py`, `test_plugin_manifests.py`): 35 passed. Frozen files and `package.json` unchanged.
 
 - **2026-12-13, Hermes v1.0 Usability Overhaul Phase 1:** added Dashboard Split View (right-click sidebar or topbar `Split` at >=1100px), Simple Mode (`localStorage` toggle hiding `Konfigurasi` & `.tech-detail`), Command Palette (`Ctrl+K` with pages, quick actions, and debounced FTS5 `memory/search`), PWA (`manifest.webmanifest` + static-only `sw.js` bypassing `/dashboard/api/` and HTML), and Backup & Transfer v2 (`native/scripts/backup.py` v2 with `knowledge/` + `state/*.db` + `.tar.gz` excluding `.memory_index.sqlite*`/`.env*`/secrets, `verify_backup.py` v2, `restore_backup.py` dry-run/apply, and owner-authenticated `/dashboard/api/backup` list/create/download in `Pengaturan`). Local verification: `npm test` 39 pass/1 runtime-only skip (40 total); isolated Python `test_backup.py` + `test_dashboard_memory.py` + `test_frozen_files.py`: 23 passed. Frozen files and `package.json` unchanged. Spec: `.plans/hermes-v1-usability-spec.md`.
-
-- **2026-12-11, Batch 5 implementation:** active-chat defer/adaptive backoff,
-  nonfatal WA write sync with hash-safe note deletion, cross-source reflection,
-  grounded commitment closure, managed preferences and owner-reviewed weekly
-  fact candidates implemented. Independent review fixed incomplete/future closure
-  claims, equal-timestamp preference selection and stale deleted mirrors.
-  Final isolated 23-module Python gate: 253 ran, 252 passed/1 platform skip;
-  npm: 37 passed/1 runtime-only skip. Frozen files, package.json and existing
-  assertions unchanged; legacy tool fixture now uses an isolated knowledge root.
-  Implementation `67f17d6`: GitHub run `48790058376` passed CI and the official
-  pinned-Hermes gate/deployer; receiver confirmed active SHA and health
-  `connected`. Actual WA receipt remains unverified.
-  Plan: `docs/plans/2026-12-11-living-agent-batch5-polish.md`.
