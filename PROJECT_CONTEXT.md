@@ -186,6 +186,11 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-19, Owner DM alert investigation:** Shared delivery switches to
+  primary during Hermes session mirroring. An isolated session-index probe
+  missed the owner session inside the send wrapper. Production history
+  unverified. See `.plans/owner-dm-alert-spec.md`. No runtime change.
+
 - **2026-12-13, Dashboard Skeleton & Interactivity Polish:** added page-aware monochrome skeleton shimmer (`renderSkeleton` for overview, runtime/prompt, tables, and split pane), 1-click hover split button on sidebar items, clickable overview summary links, inline to-do check toggles with quiet background reload, click-row-to-edit (`todos`, `agenda`, `contacts`, `skills`), `/` search & `Escape` close shortcuts, and slide/scale motion with `prefers-reduced-motion` support (`dashboard/app.js`, `dashboard/style.css`). Verified via `node --check dashboard/app.js` and `npm test` (40 pass, 1 skip).
 
 - **2026-12-13, Hermes v1.0 Usability Overhaul Phase 2 (Local Windows Machine Bridge):** added `native/local_machine/bridge_daemon.py` (loopback `127.0.0.1`, Bearer token auth, directory whitelist rejecting traversal/symlinks, default `ask-every-time` approval queue with 10-min TTL, per-session `read_only_auto` toggle that never auto-approves `write_file`/`run_command`), `native/local_machine/start_tunnel.ps1` + `README.md`, owner-DM-only `john_local_machine` plugin tool (`native/plugins/john/local_machine.py`, `schemas.py`, `tools.py`, `plugin.yaml`), and Dashboard **Pengaturan → Mesin Lokal** approval/policy UI (`/dashboard/api/local-machine`). Local verification: `npm test` 40 pass/1 runtime-only skip (41 total); isolated Python 5-module suite (`test_local_machine.py`, `test_backup.py`, `test_dashboard_memory.py`, `test_frozen_files.py`, `test_plugin_manifests.py`): 35 passed. Frozen files and `package.json` unchanged.
@@ -204,49 +209,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   pinned-Hermes gate/deployer; receiver confirmed active SHA and health
   `connected`. Actual WA receipt remains unverified.
   Plan: `docs/plans/2026-12-11-living-agent-batch5-polish.md`.
-
-- **2026-12-09, Memory Explorer Direct View & Inferred Graph Edges:**
-  added `sync_business_knowledge` (`people/`, `facts/`, `group_notes/`, `vault/`),
-  `preferences/` visibility in graph, owner CRUD + `/dashboard/api/memory/<create|restore|delete|sync>`,
-  auto-sync after `notes`/`contacts`/`vault` mutations, topbar `#refresh`,
-  direct `Knowledge -> Graf Memori` view (legacy sub-tabs removed from UI), and
-  inferred `mention`/`same_chat`/`topic` graph edges (`include_inferred=True`).
-  Local verification: `npm test` 37 pass/1 skip; 7-module Python suite 76 ran
-  (75 pass, 1 OS-symlink skip). Full pinned-Hermes gate & live browser
-  verification pending push/deploy.
-
-- **2026-12-09, Batch 4 implementation:** owner memory graph/API/editor and
-  dashboard activation/rollback implemented. npm: 36 passed/1 skipped.
-  Isolated standalone sweep: 393 tests OK/26 skipped; final affected memory,
-  bridge, frozen and manifest suite: 85 tests OK/1 skipped. Linux deployment
-  regressions: 25 passed. Real isolated Chrome exercised desktop/mobile
-  search, links, inert HTML, save/409 draft retention, supersede, reindex and
-  page lifecycle with no browser errors or CSP violations. Browser controls
-  were unavailable, so a disposable local fixture supplied these checks;
-  authenticated production owner-browser acceptance is not recorded.
-  Review fixed post-save editor state, canceled graph selection and malformed
-  preference isolation/backlinks. Existing assertions/frozen files unchanged.
-  Implementation `25cec24`: GitHub run `48307425666` passed CI and the official
-  679-test pinned-Hermes gate/deployment. Live readback matched native and
-  dashboard release pointers; assets matched, unauthenticated memory requests
-  returned 401, owner graph loaded 44 notes and WhatsApp health was connected.
-  Plan: `docs/plans/2026-12-09-living-agent-batch4-dashboard-memory-graph.md`.
-- **2026-12-09, Batch 3 implementation:** FTS5 cache, ranked scoped recall,
-  owner memory tools, temporal preservation and lint integration implemented;
-  standalone sweep: 374 tests, OK, 19 skipped for OS/upstream requirements.
-  Independent review: 40 new tests, OK, one POSIX-only assertion skipped on
-  Windows. npm: 31 passed/1 skipped. Two native-video integration cases and
-  31 upstream-dependent modules require the full pinned-Hermes deployment gate.
-  Existing assertions/frozen files unchanged. Warm public search over 100 notes:
-  median 7.70 ms on Windows after
-  measured optimization (was 62.56 ms); sub-5-ms target is not claimed.
-  Plan: `docs/plans/2026-12-09-living-agent-batch3-fts5-memory.md`.
-- **2026-12-09, Batch 2 implementation:** reflection/mirror fixes, nightly owner
-  learning, weekly suggestions/delivery and commitment/feedback lifecycle are
-  implemented. Final isolated native suite: 197 passed; independent reviewer
-  reran all 39 new regressions and approved. npm: 31 passed/1 skipped; whitespace
-  and scoped security checks passed. Existing assertions and frozen files are
-  unchanged. Full pinned-Hermes integration requires the deployment gate;
-  live nightly/Monday receipt remains unverified. Unknown stale legacy mirrors
-  cannot be safely attributed, so remain protected. Email intake is outside this batch.
-  Plan: `docs/plans/2026-12-09-living-agent-batch2.md`.
