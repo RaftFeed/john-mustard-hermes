@@ -193,7 +193,9 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   On mirror failure the next authenticated DM can use up to four messages
   once within 30 minutes and the same WIB day. Quotes and resets discard
   pending references. Context failures never trigger delivery retries.
-  Pinned Hermes with simulated transport, 250 Python tests passed. npm
+  The first VPS gate exposed mismatched test clocks after plugin discovery.
+  The fixture now reinstalls all four hooks and restores them after each test.
+  Pinned Hermes with simulated transport, 250 local Python tests passed. npm
   41 passed, 1 skipped. Live WhatsApp and model behavior unverified.
   See `.plans/owner-dm-alert-spec.md`.
 

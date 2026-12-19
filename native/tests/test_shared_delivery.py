@@ -126,9 +126,15 @@ class OwnerDeliveryTests(DeliveryFixture):
         self.enterContext(patch('agent.secret_scope.get_secret', side_effect=self.settings.get))
         self.sender = send_message_tool
         self.cron = scheduler_delivery
+        already_installed = getattr(self.cron._resolve_target_transport, '_john_shared_delivery', False)
         for module, name in [(self.sender, '_handle_send'), (self.sender, '_mirror_sent_message'),
                              (self.cron, '_resolve_target_transport'), (self.cron, '_maybe_mirror_cron_delivery')]:
-            self.addCleanup(setattr, module, name, getattr(module, name))
+            installed = getattr(module, name)
+            self.addCleanup(setattr, module, name, installed)
+            # Earlier plugin discovery may have installed closures from a different
+            # module instance. Rebind all four hooks to this fixture's clock.
+            if already_installed:
+                setattr(module, name, getattr(installed, '__wrapped__', installed))
         install()
         install()
         self.event = SimpleNamespace(source=SimpleNamespace(
