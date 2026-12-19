@@ -208,7 +208,7 @@ class QuickListTests(unittest.TestCase):
         self.assertNotIn('Existing task', self.query('todo', self.source('12345@g.us', 'group'))['reply'])
         self.assertNotIn('Existing task', self.query('todo', self.source('15551239999@s.whatsapp.net'))['reply'])
 
-    def test_events_are_future_wib_and_finished_tasks_without_deadlines_stay_visible(self):
+    def test_events_are_future_wib_and_undated_tasks_leave_on_completion(self):
         past = self.run_tool('john_agenda', {'action': 'add', 'message': 'Past event',
                                           'event_at': 1799990000000})
         future = self.run_tool('john_agenda', {'action': 'add', 'message': 'Future event',
@@ -219,8 +219,16 @@ class QuickListTests(unittest.TestCase):
         self.assertIn('Jan 2027', reply)
         self.assertNotIn('Past event', reply)
         task = self.run_tool('john_tasks', {'action': 'add', 'task': 'Finished'})['result']
+        self.assertIn('Finished', self.query('todo')['reply'])
         self.run_tool('john_tasks', {'action': 'update', 'id': task['id'], 'changes': {'done': True}})
-        self.assertIn('[SELESAI] Finished', self.query('todo')['reply'])
+        self.assertNotIn('Finished', self.query('todo')['reply'])
+        listing = self.run_tool('john_tasks', {'action': 'list'})
+        self.assertNotIn(task['id'], [row['id'] for row in listing['result']])
+        self.assertNotIn('Finished', listing['display'])
+        history = self.run_tool('john_tasks', {'action': 'list', 'include_done': True})
+        self.assertIn('[SELESAI] Finished', history['display'])
+        self.run_tool('john_tasks', {'action': 'update', 'id': task['id'], 'changes': {'done': False}})
+        self.assertIn('Finished', self.query('todo')['reply'])
 
     def test_done_tasks_leave_at_deadline_only_and_can_be_reopened(self):
         now = 1800000000000

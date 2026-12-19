@@ -650,6 +650,8 @@ class TaskCronStaleH1FixTests(BriefingTestBase):
 
 class DigestRenderTests(BriefingTestBase):
     def test_digest_keeps_done_until_deadline_and_projects_weekly_event(self):
+        undated = self.store.add_task(self.caller, 'Undated')
+        self.store.update_task(self.caller, undated['id'], {'done': True})
         task = self.store.add_task(self.caller, 'Finished', deadline=self.now)
         self.store.update_task(self.caller, task['id'], {'done': True})
         self.store.add_reminder(self.caller, 'Weekly', self.now - 7200000,
@@ -658,6 +660,7 @@ class DigestRenderTests(BriefingTestBase):
                                 event_at=self.now - 3600000, task_type='acara')
         tasks, events = render_digest(self.store, self.caller, current=self.now)
         self.assertIn('[SELESAI] Finished', tasks)
+        self.assertNotIn('Undated', tasks)
         self.assertIn('Weekly', events)
         self.assertNotIn('Terlewat', events)
         self.assertNotIn('Expired', events)

@@ -55,7 +55,7 @@ SCHEMAS = [
            ['list', 'add', 'update', 'delete', 'restore', 'reconcile'],
            {'id': ID, **{key: value for key, value in TASK_FIELDS.items() if key != 'done'},
             'target_date': {'type': 'string', 'description': 'Exact WIB date YYYY-MM-DD; list only.'},
-            'include_done': {'type': 'boolean', 'description': 'Omit for normal lists. Finished tasks stay visible until their deadline passes, including indefinitely without a deadline. False for unfinished only, true for full history. Reopen with done=false.'},
+            'include_done': {'type': 'boolean', 'description': 'Omit for normal lists. Finished tasks disappear immediately if undated, otherwise after their deadline. False for unfinished only, true for full history. Reopen with done=false.'},
             'include_deleted': {'type': 'boolean'},
             'changes': {'type': 'object', 'properties': TASK_FIELDS, 'additionalProperties': False}}),
     schema('john_notes', 'Read and persist John notes in the current authenticated chat scope.',

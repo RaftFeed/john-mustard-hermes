@@ -122,8 +122,8 @@ def color_for(days):
 
 
 def visible_tasks(rows, current):
-    return [row for row in rows if not row.get('done') or row.get('deadline') is None
-            or row['deadline'] >= current]
+    return [row for row in rows if not row.get('done')
+            or (row.get('deadline') is not None and row['deadline'] >= current)]
 
 
 def _next_start(start, repeat, current):

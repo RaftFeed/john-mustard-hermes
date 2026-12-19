@@ -140,7 +140,7 @@ Plugin (Layer 4-5) memakai manifest `plugin.yaml` di `plugins/` dan sandbox
 discovery tidak berubah.
 
 Daftar WhatsApp dan briefing menampilkan Todo selesai dengan ✅ dan
-`[SELESAI]` hingga tenggat lewat. Todo selesai tanpa tenggat tetap muncul.
+`[SELESAI]` hingga tenggat lewat. Todo tanpa tenggat langsung hilang dari daftar aktif saat selesai.
 Tugas terlambat yang belum selesai tetap bertanda `[TERLEWAT]`. Acara
 hilang setelah waktu mulai. Acara berulang menampilkan jadwal berikutnya
 dalam WIB. Riwayat tetap tersedia lewat `include_done=true` untuk Todo
