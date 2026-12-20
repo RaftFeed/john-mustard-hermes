@@ -254,6 +254,40 @@ def seed_knowledge_from_sqlite(release, root, kroot):
     )
 
 
+def notify_owner(root, sha, *, success):
+    """Best-effort WhatsApp completion notice via the local bridge. Never raises."""
+    try:
+        root = Path(root)
+        chat_id = ''
+        env_values = _read_env(root / 'home/profiles/owner/.env')
+        if not env_values:
+            env_values = _read_env(root / 'home/.env')
+        raw_owners = env_values.get('JOHN_OWNER_IDS', '')
+        for token in raw_owners.split(','):
+            cleaned = token.strip()
+            if cleaned:
+                chat_id = cleaned if '@' in cleaned else cleaned + '@s.whatsapp.net'
+                break
+        if not chat_id:
+            return False
+        sha12 = str(sha)[:12]
+        if success:
+            message = f"Deploy selesai ✅ rilis `{sha12}` udah live & connected."
+        else:
+            message = f"Deploy gagal ❌ rilis `{sha12}` di-rollback ke versi sebelumnya."
+        payload = json.dumps({'chatId': chat_id, 'message': message}).encode('utf-8')
+        req = urllib.request.Request(
+            'http://127.0.0.1:3010/send',
+            data=payload,
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return 200 <= getattr(resp, 'status', 500) < 300
+    except Exception:
+        return False
+
+
 def activate_release(repo, sha, root):
     release = root / 'releases' / sha
     if not release.exists():
@@ -464,6 +498,10 @@ def activate_release(repo, sha, root):
             if dashboard_restart_attempted:
                 checked(['systemctl', '--user', 'restart', 'john-dashboard'])
                 wait_dashboard_healthy(dashboard_previous)
+        try:
+            notify_owner(root, sha, success=False)
+        except Exception:
+            pass
         raise
     state = {'sha': sha, 'previous': str(previous) if previous else None, 'time': int(time.time())}
     pending = root / '.active-release.json'
@@ -474,6 +512,10 @@ def activate_release(repo, sha, root):
     verified.replace(root / 'last-healthy-release.json')
     prune_old_releases(root, active_sha=sha, previous_path=previous, dashboard_previous_path=dashboard_previous)
     print(json.dumps({'deployed': sha, 'health': 'connected'}))
+    try:
+        notify_owner(root, sha, success=True)
+    except Exception:
+        pass
 
 
 def prune_old_releases(root, *, active_sha, previous_path=None, dashboard_previous_path=None,

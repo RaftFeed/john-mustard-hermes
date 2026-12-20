@@ -241,10 +241,18 @@ class Workflow:
         current = self.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
         status = self.summary(current)
         flags = status['evidence']
-        verified = ', '.join(label for k, label in [('stored', 'tersimpan'), ('tests', 'tes lulus'),
-            ('commit', 'commit'), ('push', 'push main'), ('deploy', 'deploy resmi')] if flags[k])
-        body = (f"{status['title']} ({row['task_id']}): {status['state_label']} / {status['stage_label']}. "
-                f"Bukti: {verified}. {status['blocker']} {status['next_action']}. Penerimaan WhatsApp belum diketahui.")
+        verified = ', '.join(label for k, label in [('tests', 'tes lulus'),
+            ('commit', 'commit'), ('push', 'push main'), ('deploy', 'deploy live')] if flags[k])
+        lines = [f"*Update job `{row['task_id']}`*",
+                 f"Judul: {status['title']}",
+                 f"Status: {status['state_label']}" + (f" ({status['stage_label']})" if status['stage_label'] != status['state_label'] else '')]
+        if verified:
+            lines.append(f"Progres: {verified}")
+        if status['blocker']:
+            lines.append(f"Kendala: {status['blocker']}")
+        if status['next_action'] and status['next_action'] != 'Tidak dilanjutkan':
+            lines.append(f"Lanjut: {status['next_action']}")
+        body = '\n'.join(lines)
         if state == 'awaiting_approval':
             files = ', '.join(status['files'])
             checks = status['test_summary'] or f"{status['checks_passed']} pemeriksaan lulus"
