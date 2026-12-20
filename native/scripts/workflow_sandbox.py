@@ -28,23 +28,21 @@ def worker(work, argv):
         auth = Path.home() / '.codex/auth.json'
         if not auth.is_file():
             raise RuntimeError('Codex official auth.json unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = Path('/home/ubuntu/.nvm/versions/node/v22.23.3')
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', '/home/ubuntu/.nvm/versions/node/v22.23.3/bin:/usr/local/bin:/usr/bin:/bin',
+            '--setenv', 'PATH', f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin',
             '--setenv', 'CODEX_HOME', '/tmp/home/.codex',
             '--dir', '/tmp/home/.codex',
             '--ro-bind', str(auth), '/tmp/home/.codex/auth.json',
-            '--ro-bind', str(Path(argv[0]).resolve()), str(Path(argv[0]).resolve()),
-            '--ro-bind', argv[0], argv[0],
+            '--ro-bind', str(node_dir), str(node_dir),
             '--bind', str(work), str(work),
             '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)]
-        node_dir = Path('/home/ubuntu/.nvm/versions/node/v22.23.3')
-        if node_dir.is_dir():
-            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         with (task / 'task.md').open('rb') as prompt_file:
-            subprocess.run([*args, *argv], stdin=prompt_file, check=True)
+            subprocess.run([*args, resolved_exe, *argv[1:]], stdin=prompt_file, check=True)
         return
     if exe_name == 'agy':
         gemini_dir = Path.home() / '.gemini'
