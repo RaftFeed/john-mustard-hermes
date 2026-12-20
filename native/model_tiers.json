@@ -32,6 +32,10 @@
     "owner": false
   },
   "john.workflow": {
+    "worker_engine": "codex",
+    "worker_codex_model": "gpt-6.3-astra",
+    "worker_codex_effort": "medium",
+    "worker_agy_model": "gemini-helium-high",
     "worker_models": [
       "9router/cx/gpt-6-luna",
       "9router/cx/gpt-6-luna"

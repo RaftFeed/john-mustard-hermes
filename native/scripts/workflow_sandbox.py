@@ -22,13 +22,51 @@ def sandbox():
 
 
 def worker(work, argv):
+    task = work.parent
+    exe_name = Path(argv[0]).name
+    if exe_name == 'codex':
+        auth = Path.home() / '.codex/auth.json'
+        if not auth.is_file():
+            raise RuntimeError('Codex official auth.json unavailable.')
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', '/home/ubuntu/.nvm/versions/node/v22.23.3/bin:/usr/local/bin:/usr/bin:/bin',
+            '--setenv', 'CODEX_HOME', '/tmp/home/.codex',
+            '--dir', '/tmp/home/.codex',
+            '--ro-bind', str(auth), '/tmp/home/.codex/auth.json',
+            '--ro-bind', str(Path(argv[0]).resolve()), str(Path(argv[0]).resolve()),
+            '--ro-bind', argv[0], argv[0],
+            '--bind', str(work), str(work),
+            '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)]
+        node_dir = Path('/home/ubuntu/.nvm/versions/node/v22.23.3')
+        if node_dir.is_dir():
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for name in ('task.md', 'steering.json'):
+            args.extend(['--ro-bind', str(task / name), str(task / name)])
+        with (task / 'task.md').open('rb') as prompt_file:
+            subprocess.run([*args, *argv], stdin=prompt_file, check=True)
+        return
+    if exe_name == 'agy':
+        gemini_dir = Path.home() / '.gemini'
+        if not gemini_dir.is_dir():
+            raise RuntimeError('Antigravity official ~/.gemini directory unavailable.')
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
+            '--ro-bind', str(gemini_dir), '/tmp/home/.gemini',
+            '--ro-bind', argv[0], argv[0],
+            '--bind', str(work), str(work),
+            '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)]
+        for name in ('task.md', 'steering.json'):
+            args.extend(['--ro-bind', str(task / name), str(task / name)])
+        subprocess.run([*args, *argv], check=True)
+        return
     # Only provider configuration goes into the private namespace. No host
     # plugins, sessions, SSH agent, systemd socket, workflow DB or Git writes.
     provider = json.loads((Path.home() / '.config/opencode/opencode.jsonc').read_text())['provider']['9router']
     config = {'provider': {'9router': provider}, 'enabled_providers': ['9router'],
               'permission': {'*': 'deny', 'read': 'allow', 'glob': 'allow',
                              'grep': 'allow', 'edit': 'allow', 'todowrite': 'allow'}}
-    task = work.parent
     with tempfile.TemporaryFile() as stream:
         stream.write(json.dumps(config).encode())
         stream.seek(0)

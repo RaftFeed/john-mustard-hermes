@@ -65,13 +65,25 @@ def progress(events, *, now=None):
             event = json.loads(line)
         except (ValueError, TypeError):
             continue
+        event_type = event.get('type')
         part = event.get('part', {})
         state = part.get('state', {})
         if event.get('sessionID'):
             session = event['sessionID']
-        if event.get('type') == 'tool_use' and state.get('status') == 'completed':
+        elif event_type == 'thread.started' and event.get('thread_id'):
+            session = event['thread_id']
+        elif event.get('conversation_id'):
+            session = event['conversation_id']
+        if event_type == 'tool_use' and state.get('status') == 'completed':
             content = [part.get('tool'), state.get('input'), state.get('output')]
-        elif event.get('type') == 'step_finish':
+        elif event_type == 'item.completed' and isinstance(event.get('item'), dict):
+            item = event['item']
+            item_type = item.get('type')
+            if item_type in {'command_execution', 'file_change', 'mcp_tool_call', 'web_search'}:
+                content = [item_type, item.get('command'), item.get('changes'), item.get('status')]
+            else:
+                continue
+        elif event_type in {'step_finish', 'turn.completed'}:
             # Count first completed step only. Repeated empty reasoning turns
             # must not defeat watchdog; useful tool observations count above.
             content = ['first-completed-step']

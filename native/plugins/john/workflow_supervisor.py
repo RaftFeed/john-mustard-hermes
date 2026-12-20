@@ -60,19 +60,50 @@ def workspace_evidence(root, row):
 
 def launch(home, root, row, settings):
     """No owner text enters argv as shell source. Fail closed on prerequisites."""
-    executable = Path.home() / '.local/bin/opencode'
     from .workflow_verify import git_environment
     git_env = git_environment()
-    if not executable.is_file():
-        raise RuntimeError('OpenCode executable unavailable.')
-    catalog = command([str(executable), 'models', '9router']).splitlines()
-    models = settings['worker_models']
+    engine = settings.get('worker_engine', 'opencode')
+    effort = 'medium'
     attempt = row['attempt'] - 1
-    if attempt >= min(settings['max_attempts'], len(models)):
+    if attempt >= settings['max_attempts']:
         raise RuntimeError('Bounded worker attempts exhausted.')
-    model = models[attempt]
-    if model not in {line.strip() for line in catalog}:
-        raise RuntimeError('Configured worker model missing from catalog.')
+    if engine == 'codex':
+        executable = Path.home() / '.local/bin/codex'
+        if not executable.is_file():
+            raise RuntimeError('Codex executable unavailable.')
+        if not (Path.home() / '.codex/auth.json').is_file():
+            raise RuntimeError('Codex official auth.json unavailable.')
+        model = settings.get('worker_codex_model', 'gpt-6.3-astra')
+        effort = settings.get('worker_codex_effort', 'medium')
+        cache = Path.home() / '.codex/models_cache.json'
+        if cache.is_file():
+            data = json.loads(cache.read_text())
+            items = data.get('models', data) if isinstance(data, dict) else data
+            slugs = {item.get('slug') for item in items if isinstance(item, dict) and item.get('slug')}
+            if slugs and model not in slugs:
+                raise RuntimeError('Configured Codex model missing from catalog.')
+    elif engine == 'agy':
+        executable = Path.home() / '.local/bin/agy'
+        if not executable.is_file():
+            raise RuntimeError('Antigravity executable unavailable.')
+        model = settings.get('worker_agy_model', 'gemini-helium-high')
+        catalog = command([str(executable), 'models']).splitlines()
+        slugs = {line.split('\t', 1)[0].strip() for line in catalog if line.strip()}
+        if model not in slugs:
+            raise RuntimeError('Configured Antigravity model missing from catalog.')
+    elif engine == 'opencode':
+        executable = Path.home() / '.local/bin/opencode'
+        if not executable.is_file():
+            raise RuntimeError('OpenCode executable unavailable.')
+        catalog = command([str(executable), 'models', '9router']).splitlines()
+        models = settings['worker_models']
+        if attempt >= min(settings['max_attempts'], len(models)):
+            raise RuntimeError('Bounded worker attempts exhausted.')
+        model = models[attempt]
+        if model not in {line.strip() for line in catalog}:
+            raise RuntimeError('Configured worker model missing from catalog.')
+    else:
+        raise RuntimeError('Unsupported worker engine: ' + str(engine))
     task_root = root / row['task_id']
     task_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     work = task_root / 'worktree'
@@ -110,6 +141,20 @@ def launch(home, root, row, settings):
     prompt.chmod(0o600)
     (task_root / 'steering.json').write_text(row['steering'])
     (task_root / 'started-steering.json').write_text(row['steering'])
+    if engine == 'codex':
+        unit = 'john-codex-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
+        worker_argv = [str(executable), 'exec', '--skip-git-repo-check', '--model', model,
+                       '-c', 'model_reasoning_effort=' + effort, '--ephemeral', '--json',
+                       '--dangerously-bypass-approvals-and-sandbox', '-C', str(work), '-']
+    elif engine == 'agy':
+        unit = 'john-agy-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
+        worker_argv = [str(executable), '--model', model, '--output-format', 'stream-json',
+                       '--dangerously-skip-permissions', '-p=Implement attached owner task in ' + str(prompt)]
+    else:
+        unit = 'john-opencode-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
+        worker_argv = [str(executable), 'run', 'Implement attached owner task and record verified evidence.',
+                       '--pure', '--agent', 'build', '--dir', str(work),
+                       '--model', model, '--format', 'json', '--file', str(prompt)]
     # Persist intent BEFORE systemd handoff: crash here waits, never relaunches.
     command(['systemd-run', '--user', '--collect', '--unit=' + unit,
              '--property=RuntimeMaxSec=' + str(settings['worker_runtime_seconds']),
@@ -117,9 +162,7 @@ def launch(home, root, row, settings):
              '--property=StandardOutput=append:' + str(task_root / ('events-' + str(row['attempt']) + '.jsonl')),
              '--setenv=GIT_TERMINAL_PROMPT=0', str(install / 'python'), '-I',
              str(gate.with_name('workflow_sandbox.py')), str(work), str(row['attempt']),
-             str(executable), 'run', 'Implement attached owner task and record verified evidence.',
-             '--pure', '--agent', 'build', '--dir', str(work),
-             '--model', model, '--format', 'json', '--file', str(prompt)])
+             *worker_argv])
     return unit
 
 

@@ -50,7 +50,7 @@ class VerificationTests(unittest.TestCase):
             root = Path(tmp)
             task = root / 't_123abc'
             (task / 'worktree').mkdir(parents=True)
-            settings = policy(root)
+            settings = {**policy(root), 'worker_engine': 'opencode'}
             row = {'task_id': 't_123abc', 'attempt': 1, 'body': 'Fixture instructions',
                    'evidence': '{}', 'steering': '[]'}
             calls = []
