@@ -28,7 +28,7 @@ results below are not a current live-state check.
   tasks remain visible. Past events drop out after their start, recurring
   events show their next WIB occurrence. These filters preserve IDs and
   history. Use `include_done=true` or `include_completed=true` for history.
-- Chat default and native video use `ag/gemini-4-hydrogen-medium`.
+- Chat default and native video use `ag/gemini-helium-medium`.
   Auxiliary vision/approval use `cx/gpt-6-luna`; Gemini video failure falls
   back to storyboard and optional Whisper.
 - WhatsApp persona: always `Lord Rafid`, never `Mas`; no em/en dashes.
@@ -202,6 +202,13 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-20, Helium Medium for chat and video.** Fresh provisioning reads
+  `native/model_tiers.json`. Deployment applies `default_model.py` before
+  `media_models.py` for both profiles. Delegated workers retain Flash High.
+  Node tests passed 42 with one runtime-only skip. All 49 targeted native
+  tests passed on the VPS in an isolated checkout with Node 22.23.3.
+  The full native gate and activation run after push.
+
 - **2026-12-19, Owner-approved self-updates and gateway recovery.** See
   `.plans/john-self-update-spec.md`. A simulated worker patch went through
   pinned Kanban, offline tests, one approval, the real hook, a disposable
@@ -240,5 +247,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - **2026-12-13, Dashboard Skeleton & Interactivity Polish:** added page-aware monochrome skeleton shimmer (`renderSkeleton` for overview, runtime/prompt, tables, and split pane), 1-click hover split button on sidebar items, clickable overview summary links, inline to-do check toggles with quiet background reload, click-row-to-edit (`todos`, `agenda`, `contacts`, `skills`), `/` search & `Escape` close shortcuts, and slide/scale motion with `prefers-reduced-motion` support (`dashboard/app.js`, `dashboard/style.css`). Verified via `node --check dashboard/app.js` and `npm test` (40 pass, 1 skip).
 
 - **2026-12-13, Hermes v1.0 Usability Overhaul Phase 2 (Local Windows Machine Bridge):** added `native/local_machine/bridge_daemon.py` (loopback `127.0.0.1`, Bearer token auth, directory whitelist rejecting traversal/symlinks, default `ask-every-time` approval queue with 10-min TTL, per-session `read_only_auto` toggle that never auto-approves `write_file`/`run_command`), `native/local_machine/start_tunnel.ps1` + `README.md`, owner-DM-only `john_local_machine` plugin tool (`native/plugins/john/local_machine.py`, `schemas.py`, `tools.py`, `plugin.yaml`), and Dashboard **Pengaturan → Mesin Lokal** approval/policy UI (`/dashboard/api/local-machine`). Local verification: `npm test` 40 pass/1 runtime-only skip (41 total); isolated Python 5-module suite (`test_local_machine.py`, `test_backup.py`, `test_dashboard_memory.py`, `test_frozen_files.py`, `test_plugin_manifests.py`): 35 passed. Frozen files and `package.json` unchanged.
-
-- **2026-12-13, Hermes v1.0 Usability Overhaul Phase 1:** added Dashboard Split View (right-click sidebar or topbar `Split` at >=1100px), Simple Mode (`localStorage` toggle hiding `Konfigurasi` & `.tech-detail`), Command Palette (`Ctrl+K` with pages, quick actions, and debounced FTS5 `memory/search`), PWA (`manifest.webmanifest` + static-only `sw.js` bypassing `/dashboard/api/` and HTML), and Backup & Transfer v2 (`native/scripts/backup.py` v2 with `knowledge/` + `state/*.db` + `.tar.gz` excluding `.memory_index.sqlite*`/`.env*`/secrets, `verify_backup.py` v2, `restore_backup.py` dry-run/apply, and owner-authenticated `/dashboard/api/backup` list/create/download in `Pengaturan`). Local verification: `npm test` 39 pass/1 runtime-only skip (40 total); isolated Python `test_backup.py` + `test_dashboard_memory.py` + `test_frozen_files.py`: 23 passed. Frozen files and `package.json` unchanged. Spec: `.plans/hermes-v1-usability-spec.md`.

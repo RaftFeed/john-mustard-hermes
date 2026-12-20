@@ -1,5 +1,6 @@
 {
-  "model.default": "ag/gemini-3.8-flash-high",
+  "model.default": "ag/gemini-helium-medium",
+  "auxiliary.video.model": "ag/gemini-helium-medium",
   "fallback_providers": [
     {
       "provider": "custom",
@@ -44,6 +45,10 @@
     "supervisor_schedule": "* * * * *"
   },
   "providers.custom.models": {
+    "ag/gemini-helium-medium": {
+      "timeout_seconds": 105,
+      "stale_timeout_seconds": 105
+    },
     "ag/gemini-3.8-flash-high": {
       "timeout_seconds": 105,
       "stale_timeout_seconds": 105

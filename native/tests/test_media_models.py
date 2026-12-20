@@ -27,8 +27,9 @@ class MediaModelsAndStickerTests(unittest.TestCase):
         from media_models import resolve_video_model
 
         self.assertEqual(resolve_video_model({'model': {'default': 'ag/gemini-4-hydrogen-medium'}}), 'ag/gemini-4-hydrogen-medium')
-        self.assertEqual(resolve_video_model({'model': {'default': 'cx/gpt-6-luna'}}), 'ag/gemini-4-hydrogen-medium')
-        self.assertEqual(resolve_video_model({}), 'ag/gemini-4-hydrogen-medium')
+        self.assertEqual(resolve_video_model({'model': {'default': 'cx/gpt-6-luna'}}), 'ag/gemini-helium-medium')
+        self.assertEqual(resolve_video_model({'model': {'default': 'ag/gemini-helium-high'}}), 'ag/gemini-helium-high')
+        self.assertEqual(resolve_video_model({}), 'ag/gemini-helium-medium')
 
     def test_animated_webp_renders_storyboard_in_cache_while_static_stays_webp(self):
         from john.inbound import route_sticker_to_vision

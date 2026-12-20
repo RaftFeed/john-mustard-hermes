@@ -1,5 +1,16 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Helium Medium untuk chat dan video - 2026-12-20
+
+Profil `default` dan `owner` menggunakan `ag/gemini-helium-medium` untuk
+`model.default` dan `auxiliary.video.model`. Instalasi baru membaca
+`native/model_tiers.json`. Setiap deploy menjalankan `default_model.py` lalu
+`media_models.py` untuk menyelaraskan kedua profil tanpa mengganti URL 9Router.
+`auxiliary.vision` dan `auxiliary.approval` tetap menggunakan `cx/gpt-6-luna`.
+Jika pemrosesan MP4 langsung gagal, John tetap memakai storyboard dan transkrip
+Whisper bila tersedia. Pengaturan ini menggantikan pilihan model November dan
+Desember sebelumnya.
+
 ## Perbaikan John lewat DM owner - 2026-12-19
 
 Alur ini menggantikan petunjuk self-update langsung lewat Hermes pada entri November.

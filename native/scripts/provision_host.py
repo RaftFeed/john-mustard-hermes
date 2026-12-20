@@ -104,7 +104,7 @@ def prepare(root, legacy, *, live=False):
         'computer_use.no_overlay': True,
         'auxiliary.vision.provider': 'custom', 'auxiliary.vision.model': 'cx/gpt-6-luna',
         'auxiliary.vision.base_url': base, 'auxiliary.vision.key_env': 'OPENAI_API_KEY',
-        'auxiliary.video.provider': 'custom', 'auxiliary.video.model': 'cx/gpt-6-luna',
+        'auxiliary.video.provider': 'custom',
         'auxiliary.video.base_url': base, 'auxiliary.video.key_env': 'OPENAI_API_KEY',
         'terminal.cwd': str(root / 'workspace'), 'terminal.timeout': 60,
         'approvals.mode': 'smart', 'memory.memory_enabled': False,

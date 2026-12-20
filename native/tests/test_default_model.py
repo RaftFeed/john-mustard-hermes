@@ -11,9 +11,38 @@ sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 class DefaultModelTests(unittest.TestCase):
     def test_default_model_constant(self):
         import default_model
-        self.assertEqual(default_model.DEFAULT_MODEL, 'ag/gemini-4-hydrogen-medium')
+        self.assertEqual(default_model.DEFAULT_MODEL, 'ag/gemini-helium-medium')
 
-    def test_configure_sets_hydrogen_medium_and_preserves_custom_base_url(self):
+    def test_provision_and_repeat_deploy_agree_for_both_profiles(self):
+        import default_model
+        import media_models
+        from operational_config import profile_settings
+
+        for profile in ('default', 'owner'):
+            with self.subTest(profile=profile):
+                settings = profile_settings(profile)
+                self.assertEqual(settings['model.default'], 'ag/gemini-helium-medium')
+                self.assertEqual(settings['auxiliary.video.model'], 'ag/gemini-helium-medium')
+                config = {'model': {'default': 'ag/gemini-4-hydrogen-medium'},
+                          'auxiliary': {'video': {'model': 'ag/gemini-4-hydrogen-medium'}}}
+
+                def write(key, value):
+                    node = config
+                    *parts, field = key.split('.')
+                    for part in parts:
+                        node = node.setdefault(part, {})
+                    node[field] = value
+
+                cfg = SimpleNamespace(load_config_readonly=lambda: config, set_config_value=write)
+                with patch.dict(sys.modules, {'hermes_cli': SimpleNamespace(config=cfg), 'hermes_cli.config': cfg}):
+                    for _ in range(2):
+                        default_model.configure()
+                        media_models.configure()
+                        self.assertEqual(config['model']['default'], settings['model.default'])
+                        self.assertEqual(config['auxiliary']['video']['model'], settings['auxiliary.video.model'])
+                        self.assertEqual(config['auxiliary']['vision']['model'], 'cx/gpt-6-luna')
+
+    def test_configure_sets_helium_medium_and_preserves_custom_base_url(self):
         import default_model
 
         writes = []
@@ -29,7 +58,7 @@ class DefaultModelTests(unittest.TestCase):
             writes,
             [
                 ('model.provider', 'custom'),
-                ('model.default', 'ag/gemini-4-hydrogen-medium'),
+                ('model.default', 'ag/gemini-helium-medium'),
                 ('model.base_url', 'http://127.0.0.1:20128/v1'),
                 ('model.api_mode', 'chat_completions'),
             ],
@@ -49,7 +78,7 @@ class DefaultModelTests(unittest.TestCase):
             default_model.configure()
 
         self.assertEqual(dict(writes)['model.base_url'], 'http://localhost:20128/v1')
-        self.assertEqual(dict(writes)['model.default'], 'ag/gemini-4-hydrogen-medium')
+        self.assertEqual(dict(writes)['model.default'], 'ag/gemini-helium-medium')
 
 
 if __name__ == '__main__':

@@ -13,13 +13,13 @@ class ModelTierTests(unittest.TestCase):
         self.settings = json.loads((Path(__file__).parents[1] / 'model_tiers.json').read_text())
         self.delegation = {key.removeprefix('delegation.'): value for key, value in self.settings.items() if key.startswith('delegation.')}
 
-    def test_parent_and_worker_are_high_and_inherit_secret(self):
+    def test_helium_parent_and_flash_high_worker_inherit_secret(self):
         parent = SimpleNamespace(model=self.settings['model.default'], request_overrides=None)
         # Direct endpoint credentials return key=None, which the native child
         # builder resolves from the authenticated parent instead of inline secrets.
         config = {**self.delegation, 'provider': ''}
         child = _resolve_delegation_credentials(config, parent)
-        self.assertEqual(parent.model, 'ag/gemini-3.8-flash-high')
+        self.assertEqual(parent.model, 'ag/gemini-helium-medium')
         self.assertEqual(child['model'], 'ag/gemini-3.8-flash-high')
         self.assertEqual(child['api_mode'], 'chat_completions')
         self.assertIsNone(child['api_key'])

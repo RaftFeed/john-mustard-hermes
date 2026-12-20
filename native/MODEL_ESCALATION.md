@@ -1,21 +1,14 @@
-# Low default, higher-model delegation
+# Helium Medium and delegated reasoning
 
-User decision (2026-11-05 WIB): Flash Low is the everyday default. John should
-assess complexity and delegate when deeper reasoning or an unresolved problem
-exceeds the direct path. This supersedes Sonnet-primary/Low-fallback behavior.
+Fresh provisioning uses `model_tiers.json` for both profiles. On deployment,
+`default_model.py` sets chat first and `media_models.py` then selects native
+video. Keep both paths aligned for the default and owner profiles.
 
-`model_tiers.json` is the canonical non-secret configuration, applied to both
-profiles using native config setters and read by provisioning:
-
-- Main: `ag/gemini-3.8-flash-low`.
-- Main availability fallback: `ag/gemini-3.8-flash-high`, then Sonnet 4.6.
-- Delegated worker: `ag/gemini-3.8-flash-high`, pinned via `delegation.model` and
-  the existing local custom endpoint. It inherits the parent's scoped credential.
-- Worker availability fallback: Sonnet 4.6, without a downgrade to Low.
+- Chat and native video use `ag/gemini-helium-medium`.
+- Vision and approvals use `cx/gpt-6-luna`.
+- The delegated worker uses `ag/gemini-3.8-flash-high` with the parent's scoped credential.
+- Both chat and delegation retain `qd/dfmodel` as the availability fallback.
 - One worker at a time, depth one, no recursive model escalation.
-
-High is a higher reasoning-effort tier of Flash, not a promise of a universally
-more capable foundation model. Sonnet availability still depends on account quota.
 
 ## Decision policy
 
@@ -43,8 +36,10 @@ parent tools; it cannot acquire terminal/file access from a group. The native
 child denylist blocks recursive delegation, shared memory writes, direct sends
 and cron scheduling. Owner-DM-only John tools retain their runtime authorization.
 
-Regression tests verify Low parent / High child credential resolution, no inline
+Regression tests verify Helium Medium parent / Flash High child credential resolution, no inline
 secret, bounded depth/concurrency and restricted child toolsets.
+
+## Historical Flash Low deployment
 
 Live synthetic probes, without production business mutations or WA sends:
 

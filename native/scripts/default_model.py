@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-DEFAULT_MODEL = 'ag/gemini-4-hydrogen-medium'
+DEFAULT_MODEL = 'ag/gemini-helium-medium'
 DEFAULT_BASE_URL = 'http://localhost:20128/v1'
 
 

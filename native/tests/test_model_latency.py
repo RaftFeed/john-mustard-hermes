@@ -16,7 +16,7 @@ class ModelLatencyTests(unittest.TestCase):
             state = Cooldowns(Path(tmp)/'latency.db', clock=lambda: 1000)
             for base in ['http://localhost:20128/v1/', 'http://127.0.0.1:20128/v1',
                          'https://ai.raftfeed.dev/v1']:
-                for model_id in ['ag/gemini-3.8-flash-low', 'ag/gemini-3.8-flash-high', 'ag/gemini-4-hydrogen-medium']:
+                for model_id in ['ag/gemini-3.8-flash-low', 'ag/gemini-3.8-flash-high', 'ag/gemini-4-hydrogen-medium', 'ag/gemini-helium-medium']:
                     agent = SimpleNamespace(base_url=base, model=model_id)
                     with state.connect() as db:
                         db.execute('INSERT OR REPLACE INTO cooldowns VALUES (?,?,?,?)',

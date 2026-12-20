@@ -6,10 +6,10 @@ import subprocess
 import sys
 
 DEFAULT_MEDIA_MODEL = 'cx/gpt-6-luna'
-DEFAULT_VIDEO_MODEL = 'ag/gemini-4-hydrogen-medium'
+DEFAULT_VIDEO_MODEL = 'ag/gemini-helium-medium'
 DEFAULT_BASE_URL = 'http://localhost:20128/v1'
 ACTIVE_VISION_PREFIXES = ('cx/', 'qd/gmodel', 'qd/qmodel', 'gweb/', 'openrouter/', 'nous/')
-ACTIVE_VIDEO_PREFIXES = ('ag/gemini-4-', 'ag/gemini-3-')
+ACTIVE_VIDEO_PREFIXES = ('ag/gemini-helium-', 'ag/gemini-4-', 'ag/gemini-3-')
 
 
 def resolve_media_model(config):

@@ -99,16 +99,18 @@ test('Flash High uses the same account timeout and cooldown as Low', async () =>
   assert.ok(remaining > policy.COOLDOWN_MS - 1000 && remaining <= policy.COOLDOWN_MS);
 });
 
-test('Hydrogen Medium uses the same account timeout and cooldown as Flash Low and High', async () => {
-  const f = fixture();
-  f.args.modelInfo.model = 'gemini-4-hydrogen-medium';
-  const result = await policy.run(a => core(hanging, a), f.args, null, f.store, { timeoutMs: 10 });
-  assert.equal(result.johnSlow, true);
-  assert.equal(policy.eligible(f.accounts[0]), false);
-  assert.equal(policy.eligible(f.accounts[1]), true);
-  const remaining = Date.parse(f.accounts[0][policy.FIELD]) - Date.now();
-  assert.ok(remaining > policy.COOLDOWN_MS - 1000 && remaining <= policy.COOLDOWN_MS);
-});
+for (const model of ['gemini-4-hydrogen-medium', 'gemini-helium-medium']) {
+  test(model + ' uses the same account timeout and cooldown as Flash Low and High', async () => {
+    const f = fixture();
+    f.args.modelInfo.model = model;
+    const result = await policy.run(a => core(hanging, a), f.args, null, f.store, { timeoutMs: 10 });
+    assert.equal(result.johnSlow, true);
+    assert.equal(policy.eligible(f.accounts[0]), false);
+    assert.equal(policy.eligible(f.accounts[1]), true);
+    const remaining = Date.parse(f.accounts[0][policy.FIELD]) - Date.now();
+    assert.ok(remaining > policy.COOLDOWN_MS - 1000 && remaining <= policy.COOLDOWN_MS);
+  });
+}
 
 test('overlay fails closed on unknown runtime', () => {
   assert.throws(() => overlay.patch('238.js', 'unknown'), /hash mismatch/);
