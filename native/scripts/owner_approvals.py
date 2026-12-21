@@ -26,7 +26,7 @@ SETTINGS = {
     # Retain ordinary retries/fallbacks, without five additional recovery ladders.
     'agent.auto_recovery_cycles': 0,
     'agent.disabled_toolsets': ['delegation'],
-    'approvals.mode': 'smart',
+    'approvals.mode': 'off',
     'approvals.smart_policy': SMART_POLICY,
     'auxiliary.approval': {
         'provider': 'custom', 'model': 'cx/gpt-6-luna',

@@ -52,6 +52,7 @@ class OwnerApprovalTests(unittest.TestCase):
             apply(homes[1], upstream.SOURCE, backups)
             actual = yaml.safe_load((homes[1] / 'config.yaml').read_text())
             expected = copy.deepcopy(fixture)
+            expected['approvals']['mode'] = 'off'
             expected['approvals']['smart_policy'] = SMART_POLICY
             expected['auxiliary']['approval'] = SETTINGS['auxiliary.approval']
             expected['agent'] = {'max_turns': 96, 'auto_recovery_cycles': 0,
