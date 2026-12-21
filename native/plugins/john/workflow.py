@@ -25,6 +25,7 @@ def display(value, limit=240):
 
 STATE_LABELS = {'queued': 'Mengantre', 'starting': 'Menyiapkan worker', 'running': 'Dikerjakan',
                 'interrupted': 'Menunggu lanjut eksplisit', 'blocked': 'Menunggu rekonsiliasi',
+                'awaiting_plan': 'Menunggu persetujuan rencana',
                 'awaiting_approval': 'Menunggu persetujuan', 'approved': 'Disetujui',
                 'publishing': 'Menerbitkan ke main', 'deploying': 'Menunggu deploy resmi',
                 'completed': 'Selesai terverifikasi', 'cancelled': 'Dibatalkan'}
@@ -33,7 +34,8 @@ STAGE_LABELS = {'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker
                 'publishing': 'Izin telah dipakai', 'deploying': 'Push terverifikasi',
                 'approval_invalid': 'Persetujuan sudah tidak berlaku',
                 'publish_failed': 'Push belum terverifikasi', 'deploy_failed': 'Deploy belum terverifikasi',
-                'revision': 'Revisi diminta',
+                'revision': 'Revisi diminta', 'plan_review': 'Rencana siap ditinjau',
+                'plan_approved': 'Rencana disetujui', 'auto_approved': 'Sesuai rencana yang disetujui',
                 'engineering': 'Implementasi', 'preparing': 'Persiapan',
                 'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
                 'resume_authorized': 'Lanjut diizinkan', 'cancelled': 'Dibatalkan',
@@ -43,6 +45,35 @@ STAGE_LABELS = {'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker
 
 
 APPROVAL_SECONDS = 24 * 60 * 60
+PLAN_SECTIONS = ('tujuan', 'contoh gagal', 'hasil yang diharapkan', 'dipertahankan',
+                 'berkas', 'langkah', 'tes penerimaan', 'risiko')
+
+
+class PlanRejected(ValueError):
+    """The plan cannot run unattended; `problems` says why, before any worker starts."""
+
+    def __init__(self, problems):
+        super().__init__('Rencana ditolak.')
+        self.problems = problems
+
+
+def scope_paths(text):
+    """One repo path per line; tolerate bullets and backticks."""
+    return [re.sub(r'^[-*]\s+', '', line.strip()).strip('`') for line in text.splitlines() if line.strip()]
+
+
+def plan_problems(text, paths, root):
+    from .workflow_scope import check_scope
+    headings = [re.sub(r'^#+\s*', '', line).strip().lower() for line in text.splitlines() if line.startswith('#')]
+    missing = [name for name in PLAN_SECTIONS if not any(h.startswith(name) for h in headings)]
+    problems = [{'path': '', 'reason': 'rencana kurang bagian: ' + ', '.join(missing)}] if missing else []
+    if not 400 <= len(text) <= 12000:
+        problems.append({'path': '', 'reason': 'panjang rencana harus 400-12000 karakter'})
+    return problems + check_scope(paths, root)
+
+
+def text_sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def tests_passed(tests):
@@ -94,6 +125,10 @@ class Workflow:
                 origin TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS john_workflow_approvals (
                 binding TEXT PRIMARY KEY, expires REAL NOT NULL, message_hash TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS john_workflow_plans (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id), plan TEXT NOT NULL, scope TEXT NOT NULL,
+                sha TEXT NOT NULL, steer_sha TEXT NOT NULL, approved_hash TEXT UNIQUE,
+                created REAL NOT NULL);
         ''')
 
     def close(self):
@@ -195,6 +230,12 @@ class Workflow:
                 blocker = 'Waktu persetujuan habis'
                 next_action = 'Minta verifikasi ulang'
             next_action += f"\nrevisi {ident} <catatan>\nbatal {ident}"
+        plan = self._plan(row['task_id']) if state == 'awaiting_plan' else None
+        if plan:
+            ident = row['task_id']
+            review = {'plan_sha12': plan['sha'][:12], 'plan_files': json.loads(plan['scope'])[:12]}
+            next_action = (f"Tinjau rencana, lalu kirim satu perintah.\nacc {ident} {plan['sha'][:12]}\n"
+                           f"revisi {ident} <catatan>\nbatal {ident}")
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
             next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
@@ -235,6 +276,63 @@ class Workflow:
             self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,updated) VALUES(?,?,?,?,?)',
                             (ident, caller.chat_id, request_key, 'queued', self.clock()))
         return self.decode(self.owned(caller, ident))
+
+    def plan(self, caller, request_key, title, text, scope, ident=''):
+        """Store a plan for owner review. Nothing runs until `approve_plan`."""
+        caller.require_owner()
+        if (not all(isinstance(item, str) for item in (request_key, title, text, scope)) or
+                not title.strip() or len(title) > 240 or not text.strip()):
+            raise ValueError('Rencana tidak valid.')
+        paths = scope_paths(scope)
+        problems = plan_problems(text, paths, Path(__file__).resolve().parents[3])
+        if problems:
+            raise PlanRejected(problems)
+        with self.transaction():
+            if ident:
+                row = self.owned(caller, ident)
+                if row['state'] != 'awaiting_plan':
+                    raise ValueError('Rencana hanya bisa diganti sebelum disetujui.')
+                self.db.execute('UPDATE tasks SET title=?, body=? WHERE id=?', (title, text, ident))
+            else:
+                existing = self.db.execute('SELECT task_id FROM john_workflow WHERE request_key=?',
+                                           (request_key,)).fetchone()
+                if existing:
+                    return self.decode(self.owned(caller, existing['task_id']))
+                ident = self.board.create_task(self.db, title=title, body=text,
+                    initial_status='blocked', created_by='john-owner-workflow',
+                    idempotency_key='john:' + request_key, workspace_kind='scratch')
+                self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,stage,updated) '
+                                'VALUES(?,?,?,?,?,?)',
+                                (ident, caller.chat_id, request_key, 'awaiting_plan', 'plan_review', self.clock()))
+            row = self.owned(caller, ident)
+            self.db.execute('INSERT OR REPLACE INTO john_workflow_plans'
+                            '(task_id,plan,scope,sha,steer_sha,approved_hash,created) VALUES(?,?,?,?,?,NULL,?)',
+                            (ident, text, json.dumps(paths), text_sha(text), text_sha(row['steering']), self.clock()))
+        return self.decode(self.owned(caller, ident))
+
+    def approve_plan(self, caller, ident, sha12, message_id):
+        """Only the authenticated original DM text handler calls this. One approval, then run to the end."""
+        with self.transaction():
+            row = self.owned(caller, ident)
+            plan = self._plan(ident)
+            if (row['state'] != 'awaiting_plan' or not plan or plan['sha'][:12] != sha12 or
+                    not isinstance(message_id, str) or not message_id.strip() or
+                    plan['steer_sha'] != text_sha(row['steering'])):
+                raise ValueError('Periksa ID pekerjaan, SHA rencana dan pesan persetujuan.')
+            granted = self.db.execute('UPDATE OR IGNORE john_workflow_plans SET approved_hash=? '
+                                      'WHERE task_id=? AND approved_hash IS NULL',
+                                      (text_sha('plan:' + message_id.strip()), ident))
+            if granted.rowcount != 1:
+                raise ValueError('Persetujuan rencana sudah digunakan.')
+            self.transition(row, 'queued', 'plan_approved')
+            return self.decode(self.owned(caller, ident))
+
+    def covered_by_plan(self, row, proof):
+        """True only if the owner approved a plan whose file list contains every changed file."""
+        from .workflow_scope import check_scope
+        plan = self._plan(row['task_id'])
+        return bool(plan and plan['approved_hash'] and plan['steer_sha'] == text_sha(row['steering']) and
+                    set(proof['files']) <= set(json.loads(plan['scope'])) and not check_scope(proof['files']))
 
     def notice(self, row, state, stage):
         key = f"{row['task_id']}:{row['attempt']}:{state}:{stage}"
@@ -316,6 +414,15 @@ class Workflow:
                                       (approval_binding(current, evidence), self.clock() + APPROVAL_SECONDS))
             if not created.rowcount:
                 return False
+            if self.covered_by_plan(current, evidence):
+                # The owner already approved this plan and scope; the independent
+                # verifier passed. Same grant, same publish gate, no second prompt.
+                plan = self._plan(current['task_id'])
+                self.db.execute('UPDATE john_workflow_approvals SET message_hash=? WHERE binding=?',
+                                (text_sha('auto:' + plan['approved_hash'] + ':' + evidence['local_sha']),
+                                 approval_binding(current, evidence)))
+                self.transition(current, 'approved', 'auto_approved')
+                return True
             self.transition(current, 'awaiting_approval', 'review')
             return True
 
@@ -337,8 +444,15 @@ class Workflow:
             return self.decode(self.owned(caller, ident))
 
     def _head(self):
-        return self.db.execute("SELECT * FROM john_workflow WHERE state NOT IN ('completed','cancelled') "
-                               "ORDER BY sequence LIMIT 1").fetchone()
+        # A plan waiting for the owner must not fence the queue.
+        return self.db.execute("SELECT * FROM john_workflow WHERE state NOT IN "
+                               "('completed','cancelled','awaiting_plan') ORDER BY sequence LIMIT 1").fetchone()
+
+    def _plan(self, ident):
+        try:
+            return self.db.execute('SELECT * FROM john_workflow_plans WHERE task_id=?', (ident,)).fetchone()
+        except sqlite3.OperationalError:  # Read-only status on a store that predates plans.
+            return None
 
     def take_approval(self):
         """Commit the claim before touching Git. A crash leaves a publishing barrier."""

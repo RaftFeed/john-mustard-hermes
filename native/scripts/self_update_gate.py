@@ -11,6 +11,7 @@ import sys
 NATIVE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(NATIVE / 'plugins'))
 from john.frozen import is_frozen
+from john.workflow_scope import ALLOWED, BLOCKED_PREFIXES
 from john.workflow_verify import REPOSITORY, run_checks
 
 
@@ -51,15 +52,7 @@ def validate(work):
     code = regression = False
     for status, path in zip(changes[::2], changes[1::2]):
         if (status not in {'A', 'M'} or is_frozen(path) or
-                not re.fullmatch(r'(?:native/plugins/john/[a-z][a-z0-9_]*\.py|native/tests/test_\w+\.py|'
-                                 r'tests/[\w.-]+\.test\.js|dashboard/[\w.-]+\.(?:js|css|html)|'
-                                 r'docs/[\w/-]+\.md|PROJECT_CONTEXT\.md|FEATURES\.md)', path)
-                or path.startswith(('native/plugins/john/workflow', 'native/plugins/john/frozen.',
-                                    'native/plugins/john/identity.', 'native/plugins/john/wa_hooks.',
-                                    'native/plugins/john/local_machine.', 'native/plugins/john/store.',
-                                    'native/plugins/john/inbound.', 'native/plugins/john/tools.',
-                                    'native/plugins/john/schemas.', 'native/plugins/john/pending_action.',
-                                    'native/plugins/john/locks.', 'docs/AI_RULES.'))
+                not re.fullmatch(ALLOWED, path) or path.startswith(BLOCKED_PREFIXES)
                 or not git(work, 'ls-tree', sha, '--', path).startswith('100644 blob ')):
             raise RuntimeError('Requires separate owner review: ' + path)
         if path.startswith(('native/tests/', 'tests/')):

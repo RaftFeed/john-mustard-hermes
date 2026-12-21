@@ -41,7 +41,9 @@ results below are not a current live-state check.
   Authenticated transport and verified bidirectional phone/LID mappings own
   identity; display names, mentions and quoted authors grant no permissions.
 - John self-updates from WhatsApp require one original owner DM approval
-  per tested candidate before push. OpenCode edits a disposable checkout.
+  before push: `acc <task_id> <sha12>` on a plan whose scope passed pre-flight
+  (covers a verified candidate touching only planned files, owner request
+  2026-12-21), otherwise `setujui <task_id> <sha12>` per tested candidate. OpenCode edits a disposable checkout.
   Only the supervisor publishes. Actions owns routine activation. Never
   enable unrestricted DMs to repair an open-group startup failure.
 - DMs have private business scope; each admitted group has shared group scope.
@@ -201,6 +203,23 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+
+- **2026-12-21, Plan-first jobs and pre-flight scope.** `john_workflow plan`
+  stores a Markdown plan and exact file list in `awaiting_plan` (not a queue
+  barrier). `workflow_scope.py` is the single allowlist for the push gate and
+  the pre-flight check. DM `acc <task_id> <sha12>` approves once, then the job
+  runs to the end; an in-scope verified candidate skips `setujui`. Skill
+  `john-self-update` now holds intake, plan template and run-to-end rules.
+  Same night John pushed four commits straight to `main` outside the workflow
+  (`2f98375` Codex/agy engines, `8c54ece` bwrap symlink, `2c2483c` deploy
+  notice, `788e530` `approvals.mode: off`). Current state: default worker engine
+  Codex `gpt-6.3-astra` medium (agy `gemini-helium-high` selectable), official
+  CLI auth mounted read-only in the sandbox, owner `approvals.mode` is `off`.
+  This supersedes the OpenCode `cx/gpt-6-luna` note below for the default.
+  Verification: `npm test` 42 passed, 1 skipped. Full native suite 788 passed
+  on the VPS in a disposable checkout (pinned Hermes, Node 22.23.3). Live
+  WhatsApp behavior and the next real plan job are unverified. Run Python tests
+  locally with `PYTHONUTF8=1` on Windows.
 
 - **2026-12-20, Helium Medium for chat and video.** Fresh provisioning reads
   `native/model_tiers.json`. Deployment applies `default_model.py` before

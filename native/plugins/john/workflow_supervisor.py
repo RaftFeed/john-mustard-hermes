@@ -129,6 +129,7 @@ def launch(home, root, row, settings):
         'Preserve aliases/profiles/default-only transport, business DB/Vault/history. '
         'No new credentials, npm dependencies, permissions bypass or outbound messages. '
         'Read skills/john-self-update/SKILL.md. Prepare a patch only. Git metadata is read-only. '
+        'If the task body has a Berkas section, it is the owner-approved file list: change only those files. '
         'Add a new test file with an assertion that fails on the baseline and passes with the fix. '
         'Preserve existing tests. The supervisor will run the regression against both versions. '
         'Use only non-sensitive John plugin modules, new tests, dashboard assets and project docs. '

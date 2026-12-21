@@ -20,7 +20,7 @@ from .workflow import Workflow
 _shared = sys.modules.setdefault('_john_workflow_ingress', ModuleType('_john_workflow_ingress'))
 _pending, _lock = vars(_shared).setdefault('evidence', ({}, threading.Lock()))
 _TASK = r'(t_[0-9a-f]{1,32})'
-_PREFIX = re.compile(r'(?:(?:perbaiki|update) john |(?:setujui|batal|revisi) t_)', re.I | re.ASCII)
+_PREFIX = re.compile(r'(?:(?:perbaiki|update) john |(?:setujui|batal|revisi|acc) t_)', re.I | re.ASCII)
 
 
 def capture_workflow_dm(event, **kwargs):
@@ -86,6 +86,16 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
             with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
                 workflow.approve(caller, ident, sha12, message_id)
             return _reply(f'persetujuan {ident} ({sha12}) tercatat. Status rilis menyusul.')
+        if match := re.fullmatch(r'acc ' + _TASK + r' ([0-9a-f]{12})', text):
+            ident, sha12 = match.groups()
+            with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
+                workflow.approve_plan(caller, ident, sha12, message_id)
+                try:
+                    workflow_tool.ensure_supervisor(Path(home), caller, None)
+                except (ValueError, RuntimeError, OSError, PermissionError, TypeError):
+                    workflow.supervisor_setup(caller, ident, False)
+                    return _reply(f'rencana {ident} disetujui dan tersimpan, tapi supervisor perlu diperiksa. Jangan buat ulang.')
+            return _reply(f'rencana {ident} ({sha12}) disetujui. John mengerjakan sampai selesai dan mengabari saat deploy terverifikasi.')
         if re.fullmatch(r'(?:perbaiki|update) john \S.*', text, re.I | re.ASCII | re.S):
             args = dict(action='start', title=text.splitlines()[0][:240], instructions=text)
         elif match := re.fullmatch(r'batal ' + _TASK, text):

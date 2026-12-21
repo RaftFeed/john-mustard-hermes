@@ -11,6 +11,18 @@ Jika pemrosesan MP4 langsung gagal, John tetap memakai storyboard dan transkrip
 Whisper bila tersedia. Pengaturan ini menggantikan pilihan model November dan
 Desember sebelumnya.
 
+## Rencana dulu, satu persetujuan - 2026-12-21
+
+Permintaan perubahan John dari chat kini lewat `john_workflow plan`: rencana
+Markdown rinci plus daftar berkas persis. Daftar itu diperiksa saat itu juga
+dengan aturan yang sama dengan gate push (`workflow_scope.py`), sehingga
+`deploy_host.py`, file frozen, kode inti dan tes lama ditolak sebelum worker
+jalan. Owner membalas `acc <task_id> <sha12>` sekali; John lalu bekerja sampai
+selesai tanpa meminta izin lagi. Kandidat terverifikasi yang hanya mengubah berkas
+dalam rencana terbit tanpa `setujui`. Berkas di luar rencana atau `revisi` setelah
+`acc` kembali ke `setujui`. `perbaiki john` / `update john` tetap jalur cepat tanpa
+rencana. Lihat `native/WORKFLOW.md` dan `skills/john-self-update/`.
+
 ## Perbaikan John lewat DM owner - 2026-12-19
 
 Alur ini menggantikan petunjuk self-update langsung lewat Hermes pada entri November.

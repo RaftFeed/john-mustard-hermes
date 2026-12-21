@@ -18,10 +18,33 @@ prefix exactly as shown in the review notice.
 
 | Owner DM | Effect |
 | --- | --- |
-| `perbaiki john <description>` or `update john <description>` | Queue new work once per transport message ID. |
+| `acc <task_id> <sha12>` | Approve the stored plan once. The job then runs to the end; see "Plan first" below. |
+| `perbaiki john <description>` or `update john <description>` | Queue new work once per transport message ID, without a plan. |
 | `revisi <task_id> <notes>` | Steer the existing job. |
 | `batal <task_id>` | Cancel before publication once the worker is stopped. |
 | `setujui <task_id> <sha12>` | Approve the tested candidate for one publication. |
+
+## Plan first (owner request, 2026-12-21)
+
+John's own requests use `john_workflow plan` with the full Markdown plan and
+`scope`, one exact repo path per line. The plan needs eight sections (Tujuan,
+Contoh gagal, Hasil yang diharapkan, Dipertahankan, Berkas, Langkah, Tes
+penerimaan, Risiko) and 400 to 12000 characters. The scope is checked at once with
+`workflow_scope.py`, the same allowlist the pre-push gate imports. Frozen files,
+`native/scripts/`, `workflow*.py`, `tools.py`, `schemas.py`, `skills/`, existing
+tests and more than 40 files are rejected before any worker starts, with a reason
+per path. The job waits in `awaiting_plan` and does not fence the queue.
+
+`acc <task_id> <sha12>` binds the plan hash, the task and the steering at plan
+time, from the authenticated original DM text (no quote, group, attachment or
+tool action). It queues the job and makes sure the supervisor exists. When the
+verifier passes a candidate whose files are all listed in the plan, `offer` grants
+the usual one-use approval itself (`approved`, stage `auto_approved`) and the
+publisher continues unchanged: recheck, one push through the pre-push hook,
+Actions deploy, health proof. A candidate with an unplanned file, steering after
+the plan (`revisi`), or a job without a plan stays in `awaiting_approval` and
+needs `setujui`. A plan can be replaced (`plan` with `id`) only before `acc`.
+This amends the earlier one-approval-per-candidate rule at the owner's request.
 
 ## From patch to activation
 
