@@ -97,6 +97,11 @@ def test_args(root, work, home, command):
         return [*args, str(node / 'bin/node'), *command[1:]]
     if command[0] == 'npm':
         return [*args, str(node / 'bin/node'), str(node / 'lib/node_modules/npm/bin/npm-cli.js'), *command[1:]]
+    # Fresh cron interpreters resolve the managed venv's sibling workspace
+    # through its .pth file. Expose only that code snapshot, never HOME.
+    workspace = python.parents[2] / 'workspace'
+    if python.parents[1].name == 'venv' and (workspace / 'agent/__init__.py').is_file():
+        args.extend(['--ro-bind', str(workspace), str(workspace)])
     # Mocked launch fixtures check that these paths exist. Never mount live keys.
     fixture = home / 'empty-fixture'
     fixture.touch()

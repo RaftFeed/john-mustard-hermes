@@ -9,10 +9,31 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 import self_update_gate as gate
+import workflow_sandbox
 from john import workflow_supervisor as supervisor
 
 
 class GateTests(unittest.TestCase):
+    def test_fresh_cron_interpreter_can_read_managed_code_without_operator_home(self):
+        runtime = self.root / 'generation'
+        python = runtime / 'venv/bin/python'
+        workspace = runtime / 'workspace'
+        for file in (python, workspace / 'agent/__init__.py', self.root / 'bin/node'):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        (self.root / 'launchers').mkdir()
+        (self.root / 'launchers/receive-deploy-python').write_text(str(python))
+        home = self.root / 'fixture'
+        home.mkdir()
+        args = workflow_sandbox.test_args(self.root, self.work, home, ['python', '-I'])
+        index = args.index(str(workspace))
+        self.assertEqual(args[index-1:index+2], ['--ro-bind', str(workspace), str(workspace)])
+        self.assertNotIn(str(runtime), args)
+        mounts = [args[i+1] for i, arg in enumerate(args) if arg in ('--bind', '--ro-bind', '--ro-bind-try')]
+        self.assertNotIn(str(Path.home()), mounts)
+        self.assertNotIn(str(Path.home() / '.ssh'), mounts)
+        self.assertNotIn('--share-net', args)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
