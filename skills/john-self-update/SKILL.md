@@ -33,8 +33,8 @@ John change, this skill overrides `agentic-coding` and `john-delegate-*`.
    - The tool checks the scope against the same rules as the push gate. If it
      answers `rejected`, report each problem in plain words and stop. Offer to
      split off the part a worker may do. A path that needs separate review
-     (`native/scripts/`, `workflow*.py`, `tools.py`, `schemas.py`, `skills/`,
-     CI, frozen files) goes to the owner's own coding agent. Never patch it from
+     (`native/scripts/`, `workflow*.py`, identity, inbound, `wa_hooks.py`,
+     `skills/`, CI, frozen files) goes to the owner's own coding agent. Never patch it from
      chat or terminal, never push, never edit live config or `hermes-source`.
      A casual "gas" after a rejection does not change the policy.
    - Send the owner the plan: a short summary (goal, files, risks, tests) in the
@@ -60,7 +60,9 @@ John change, this skill overrides `agentic-coding` and `john-delegate-*`.
      come from the supervisor; relay them in plain language, keeping IDs and
      commands exact.
 5. **Exceptions that still need the owner.** The candidate touches a file not in
-   the plan, or the owner sent `revisi` after `acc`: the supervisor asks for
+   the plan, a core module (`tools.py`, `schemas.py`, `store.py`; say so when you
+   present a plan that names one), or the owner sent `revisi` after `acc`: the
+   supervisor asks for
    `setujui <task_id> <sha12>` as before. An unknown outcome, stopped worker or
    exhausted attempts: report status, never replay a mutation.
 

@@ -20,8 +20,10 @@ dengan aturan yang sama dengan gate push (`workflow_scope.py`), sehingga
 jalan. Owner membalas `acc <task_id> <sha12>` sekali; John lalu bekerja sampai
 selesai tanpa meminta izin lagi. Kandidat terverifikasi yang hanya mengubah berkas
 dalam rencana terbit tanpa `setujui`. Berkas di luar rencana atau `revisi` setelah
-`acc` kembali ke `setujui`. `perbaiki john` / `update john` tetap jalur cepat tanpa
-rencana. Lihat `native/WORKFLOW.md` dan `skills/john-self-update/`.
+`acc` kembali ke `setujui`. Logika bisnis terbuka dua tingkat: modul John biasa dan
+`john_hour/*.py` terbit setelah `acc`; `tools.py`, `schemas.py` dan `store.py` boleh
+direncanakan tetapi kandidatnya selalu menunggu `setujui <task_id> <sha>`.
+`perbaiki john` / `update john` tetap jalur cepat tanpa rencana. Lihat `native/WORKFLOW.md` dan `skills/john-self-update/`.
 
 ## Perbaikan John lewat DM owner - 2026-12-19
 

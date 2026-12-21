@@ -31,9 +31,19 @@ John's own requests use `john_workflow plan` with the full Markdown plan and
 Contoh gagal, Hasil yang diharapkan, Dipertahankan, Berkas, Langkah, Tes
 penerimaan, Risiko) and 400 to 12000 characters. The scope is checked at once with
 `workflow_scope.py`, the same allowlist the pre-push gate imports. Frozen files,
-`native/scripts/`, `workflow*.py`, `tools.py`, `schemas.py`, `skills/`, existing
-tests and more than 40 files are rejected before any worker starts, with a reason
-per path. The job waits in `awaiting_plan` and does not fence the queue.
+`native/scripts/`, `workflow*.py`, identity, inbound, `wa_hooks.py`, locks,
+`__init__.py`, `plugin.yaml`, `skills/`, existing tests and more than 40 files are
+rejected before any worker starts, with a reason per path. The job waits in
+`awaiting_plan` and does not fence the queue.
+
+Business logic is open in two tiers. Ordinary `native/plugins/john/` modules and
+`native/plugins/john_hour/*.py` publish without another command after `acc` when
+the verified candidate stays inside the plan. The core modules `tools.py`,
+`schemas.py` and `store.py` may be planned and changed, but a candidate that
+touches one never takes that shortcut: it waits in `awaiting_approval` and needs
+`setujui <task_id> <sha12>` for the exact tested commit. The plan summary, the
+review notice and `core_files` say so. `REVIEW_FILES` in `workflow_scope.py` is
+the only list to change.
 
 `acc <task_id> <sha12>` binds the plan hash, the task and the steering at plan
 time, from the authenticated original DM text (no quote, group, attachment or

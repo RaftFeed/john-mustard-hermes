@@ -43,7 +43,10 @@ results below are not a current live-state check.
 - John self-updates from WhatsApp require one original owner DM approval
   before push: `acc <task_id> <sha12>` on a plan whose scope passed pre-flight
   (covers a verified candidate touching only planned files, owner request
-  2026-12-21), otherwise `setujui <task_id> <sha12>` per tested candidate. OpenCode edits a disposable checkout.
+  2026-12-21), otherwise `setujui <task_id> <sha12>` per tested candidate.
+  Candidates touching `tools.py`, `schemas.py` or `store.py` always need
+  `setujui` (`REVIEW_FILES`); gate, workflow, identity, inbound, `wa_hooks.py`,
+  `native/scripts/`, CI and frozen files stay closed to workers. OpenCode edits a disposable checkout.
   Only the supervisor publishes. Actions owns routine activation. Never
   enable unrestricted DMs to repair an open-group startup failure.
 - DMs have private business scope; each admitted group has shared group scope.
@@ -204,6 +207,17 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-21, Logic open to John in two tiers.** Owner asked that John change
+  logic, not only personality. `workflow_scope.py` now allows
+  `native/plugins/john_hour/*.py` (publishes after `acc`) and lets plans name
+  `tools.py`, `schemas.py`, `store.py`; `workflow.covered_by_plan` sends those
+  candidates to `awaiting_approval` so the owner still sends `setujui`. All of
+  `native/scripts/` stays closed (config writers, secrets, deploy path, verifier).
+  One existing example changed in `test_workflow_plan.py` (`tools.py` to
+  `identity.py`, still blocked); new `test_workflow_core_review.py`. Locally:
+  affected suites pass; `test_workflow*.py` needs the pinned Hermes source and
+  runs on the VPS gate. Frozen `agenda.py`, `jobs.py`, `quick_lists.py` unchanged.
+
 - **2026-12-21, Plan-first jobs and pre-flight scope.** `john_workflow plan`
   stores a Markdown plan and exact file list in `awaiting_plan` (not a queue
   barrier). `workflow_scope.py` is the single allowlist for the push gate and
@@ -262,7 +276,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   Pinned Hermes with simulated transport, 250 local Python tests passed. npm
   41 passed, 1 skipped. Live WhatsApp and model behavior unverified.
   See `.plans/owner-dm-alert-spec.md`.
-
-- **2026-12-13, Dashboard Skeleton & Interactivity Polish:** added page-aware monochrome skeleton shimmer (`renderSkeleton` for overview, runtime/prompt, tables, and split pane), 1-click hover split button on sidebar items, clickable overview summary links, inline to-do check toggles with quiet background reload, click-row-to-edit (`todos`, `agenda`, `contacts`, `skills`), `/` search & `Escape` close shortcuts, and slide/scale motion with `prefers-reduced-motion` support (`dashboard/app.js`, `dashboard/style.css`). Verified via `node --check dashboard/app.js` and `npm test` (40 pass, 1 skip).
-
-- **2026-12-13, Hermes v1.0 Usability Overhaul Phase 2 (Local Windows Machine Bridge):** added `native/local_machine/bridge_daemon.py` (loopback `127.0.0.1`, Bearer token auth, directory whitelist rejecting traversal/symlinks, default `ask-every-time` approval queue with 10-min TTL, per-session `read_only_auto` toggle that never auto-approves `write_file`/`run_command`), `native/local_machine/start_tunnel.ps1` + `README.md`, owner-DM-only `john_local_machine` plugin tool (`native/plugins/john/local_machine.py`, `schemas.py`, `tools.py`, `plugin.yaml`), and Dashboard **Pengaturan → Mesin Lokal** approval/policy UI (`/dashboard/api/local-machine`). Local verification: `npm test` 40 pass/1 runtime-only skip (41 total); isolated Python 5-module suite (`test_local_machine.py`, `test_backup.py`, `test_dashboard_memory.py`, `test_frozen_files.py`, `test_plugin_manifests.py`): 35 passed. Frozen files and `package.json` unchanged.

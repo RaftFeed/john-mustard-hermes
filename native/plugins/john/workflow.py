@@ -178,6 +178,7 @@ class Workflow:
         return None, [{'id': r['task_id'], 'title': display(r['title'])} for r in matches[:20]]
 
     def summary(self, row, max_attempts=None):
+        from .workflow_scope import review_paths
         task = self.board.get_task(self.db, row['task_id'])
         proof = json.loads(row['evidence'])
         tests = proof.get('tests', [])
@@ -224,6 +225,10 @@ class Workflow:
                       'test_summary': ', '.join(f"{name} {test['count']}" for name, test in
                           zip(('Node lulus', 'Hermes dijalankan'), tests) if type(test.get('count')) is int),
                       'risk': 'Push ke main memicu deploy dan restart John. Perilaku WhatsApp belum diuji langsung.'}
+            core = review_paths(files)
+            if core:
+                review['risk'] = ('Menyentuh kode inti (' + ', '.join(path.rsplit('/', 1)[-1] for path in core) +
+                                  '), jadi wajib ditinjau. ' + review['risk'])
             if self.clock() < row['updated'] + APPROVAL_SECONDS:
                 next_action = f"Kirim satu perintah dalam 24 jam sejak penawaran.\nsetujui {ident} {sha[:12]}"
             else:
@@ -233,9 +238,13 @@ class Workflow:
         plan = self._plan(row['task_id']) if state == 'awaiting_plan' else None
         if plan:
             ident = row['task_id']
-            review = {'plan_sha12': plan['sha'][:12], 'plan_files': json.loads(plan['scope'])[:12]}
+            planned = json.loads(plan['scope'])
+            review = {'plan_sha12': plan['sha'][:12], 'plan_files': planned[:12], 'core_files': review_paths(planned)}
             next_action = (f"Tinjau rencana, lalu kirim satu perintah.\nacc {ident} {plan['sha'][:12]}\n"
                            f"revisi {ident} <catatan>\nbatal {ident}")
+            if review['core_files']:
+                next_action += ('\nRencana ini menyentuh kode inti. Setelah tes lulus, kandidat tetap menunggu '
+                                'setujui <id> <sha> dari owner sebelum terbit.')
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
             next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
@@ -328,11 +337,15 @@ class Workflow:
             return self.decode(self.owned(caller, ident))
 
     def covered_by_plan(self, row, proof):
-        """True only if the owner approved a plan whose file list contains every changed file."""
-        from .workflow_scope import check_scope
+        """True only if the owner approved a plan whose file list contains every changed file.
+
+        Core logic files (`REVIEW_FILES`) never qualify: those candidates wait for `setujui`.
+        """
+        from .workflow_scope import check_scope, review_paths
         plan = self._plan(row['task_id'])
         return bool(plan and plan['approved_hash'] and plan['steer_sha'] == text_sha(row['steering']) and
-                    set(proof['files']) <= set(json.loads(plan['scope'])) and not check_scope(proof['files']))
+                    set(proof['files']) <= set(json.loads(plan['scope'])) and not check_scope(proof['files'])
+                    and not review_paths(proof['files']))
 
     def notice(self, row, state, stage):
         key = f"{row['task_id']}:{row['attempt']}:{state}:{stage}"

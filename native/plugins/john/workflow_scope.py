@@ -9,16 +9,23 @@ import re
 
 MAX_FILES = 40  # The gate counts status and path separately: more than 80 entries.
 
-ALLOWED = (r'(?:native/plugins/john/[a-z][a-z0-9_]*\.py|native/tests/test_\w+\.py|'
+ALLOWED = (r'(?:native/plugins/john(?:_hour)?/[a-z][a-z0-9_]*\.py|native/tests/test_\w+\.py|'
            r'tests/[\w.-]+\.test\.js|dashboard/[\w.-]+\.(?:js|css|html)|'
            r'docs/[\w/-]+\.md|PROJECT_CONTEXT\.md|FEATURES\.md)')
 
+# Gate and workflow engine, owner identity and approval, ingress, locks and release
+# tooling stay closed: a worker that could edit them could weaken its own limits.
 BLOCKED_PREFIXES = ('native/plugins/john/workflow', 'native/plugins/john/frozen.',
                     'native/plugins/john/identity.', 'native/plugins/john/wa_hooks.',
-                    'native/plugins/john/local_machine.', 'native/plugins/john/store.',
-                    'native/plugins/john/inbound.', 'native/plugins/john/tools.',
-                    'native/plugins/john/schemas.', 'native/plugins/john/pending_action.',
-                    'native/plugins/john/locks.', 'docs/AI_RULES.')
+                    'native/plugins/john/local_machine.', 'native/plugins/john/inbound.',
+                    'native/plugins/john/pending_action.', 'native/plugins/john/locks.',
+                    'docs/AI_RULES.')
+
+# Core business logic (tool handlers, tool schemas, SQLite access). A plan may name
+# these and a worker may change them, but the verified candidate never takes the
+# automatic publish path: the owner must still send `setujui <id> <sha>`.
+REVIEW_FILES = frozenset({'native/plugins/john/tools.py', 'native/plugins/john/schemas.py',
+                          'native/plugins/john/store.py'})
 
 NEW_TEST = re.compile(r'native/tests/test_\w+\.py|tests/[\w.-]+\.test\.js')
 
@@ -38,6 +45,11 @@ def review_reason(path, root=None):
     if root is not None and NEW_TEST.fullmatch(path) and (root / path).exists():
         return 'tes yang sudah ada tidak boleh diubah; buat file tes baru'
     return None
+
+
+def review_paths(paths):
+    """Planned or changed files that always need the owner's approval of the exact candidate."""
+    return sorted({p for p in paths if p in REVIEW_FILES})
 
 
 def check_scope(paths, root=None):
