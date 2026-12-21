@@ -115,6 +115,8 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         agy_state = task / 'agy-state'
         (agy_state / 'cache').mkdir(parents=True, mode=0o700, exist_ok=True)
         (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
+        agy_gemini = task / 'agy-gemini'
+        (agy_gemini / 'antigravity-cli').mkdir(parents=True, mode=0o700, exist_ok=True)
         path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
@@ -122,7 +124,12 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
             '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
             '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
             '--bind', str(agy_state), SANDBOX_AGY_STATE,
-            '--ro-bind', str(gemini_dir), '/tmp/home/.gemini']
+            '--bind', str(agy_gemini), '/tmp/home/.gemini']
+        for rel in ('antigravity-cli/antigravity-oauth-token-unified', 'antigravity-unified-session',
+                    'antigravity-cli/installation_id', 'oauth_creds.json', 'settings.json'):
+            src = gemini_dir / rel
+            if src.is_file():
+                args.extend(['--ro-bind', str(src), f'/tmp/home/.gemini/{rel}'])
         if node_dir is not None:
             args.extend(['--ro-bind', str(node_dir), str(node_dir)])
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):

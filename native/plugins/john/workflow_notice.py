@@ -333,7 +333,7 @@ def payload_from_summary(row, status, *, state=None):
 
 
 def _call_relay_llm(config, payload, *, timeout=DEFAULT_RELAY_TIMEOUT, opener=None):
-    safe_data = {
+    raw_data = {
         'kind': payload.get('kind', ''),
         'task_id': payload.get('task_id', ''),
         'title': sanitize_prose(payload.get('title', ''), limit=140),
@@ -343,6 +343,7 @@ def _call_relay_llm(config, payload, *, timeout=DEFAULT_RELAY_TIMEOUT, opener=No
         'blocker': sanitize_prose(payload.get('blocker', ''), limit=160),
         'risk': sanitize_prose(payload.get('risk', ''), limit=180),
     }
+    safe_data = {k: v for k, v in raw_data.items() if v}
     body = json.dumps({
         'model': config['model'],
         'messages': [

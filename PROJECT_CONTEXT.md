@@ -211,24 +211,25 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 ## Recent Checkpoints
 
 - **2026-12-21, Workflow multi-engine fix, sandbox hardening, Tier-2 scope,
-  worker skill parity & hybrid notice relay (local, pre-deploy).**
+  worker skill parity & hybrid notice relay (deployed & smoke-verified).**
   `workflow_supervisor.py` persists engine-matched `worker_unit()` names
   (`codex`/`agy`/`opencode`) before `launch()`. `workflow_sandbox.py` resolves
-  Node dynamically, uses non-`/tmp` `CODEX_HOME` (`/var/tmp/john-codex-home`),
-  adds `agy` sandbox support (`~/.gemini` RO + task state/cache), and mounts
-  `native/worker_skills/` read-only. `bridge_resilience.py` idempotently
-  patches `MIME_MAP` (`xls`/`ppt`/`pptx`/`csv`/`txt`/`zip`) with exact rollback.
-  `workflow_scope.py` & `self_update_gate.py` open Tier 2 (`setujui`-gated) for
-  `skills/*` (excluding `john-self-update`/`john-coding-router`),
-  `native/personal_wa/*`, `native/model_tiers.json`, `bridge_resilience.py`,
-  and planned existing tests. Added `skills/john-coding-router/SKILL.md`
-  (managed symlink in deploy/provision), trimmed legacy `john-delegate-opencode`,
-  tightened `john-self-update` read-evidence and anti-premature-cancel rules,
-  and added `workflow_notice.py` loopback LLM relay with deterministic command
-  footers, dynamic `bridge_port`, and owner DM mirroring (`shared_delivery.py`
-  / `john.sent.*`). Locally verified: `npm test` + native suites including 4
-  new test modules; VPS `test_runtime.py --source`, live `bwrap` `codex`/`agy`
-  smoke tests, unmanaged skill cleanup, and live WA receipt remain pending.
+  Node dynamically (never root `/` or `/usr`), uses non-`/tmp` `CODEX_HOME`
+  (`/var/tmp/john-codex-home`), isolates `agy` with writable per-task
+  `/tmp/home/.gemini` + RO auth token files, and mounts `native/worker_skills/`
+  read-only. `bridge_resilience.py` idempotently patches `MIME_MAP`
+  (`xls`/`ppt`/`pptx`/`csv`/`txt`/`zip`) with rollback. `workflow_scope.py` &
+  `self_update_gate.py` open Tier 2 (`setujui`-gated) for `skills/*` (minus
+  `john-self-update`/`john-coding-router`), `native/personal_wa/*`,
+  `native/model_tiers.json`, `bridge_resilience.py`, and planned existing tests.
+  Added `skills/john-coding-router/SKILL.md` (managed symlink), trimmed legacy
+  `john-delegate-opencode`, tightened `john-self-update`, and added
+  `workflow_notice.py` loopback LLM relay + dynamic `bridge_port` + DM mirror
+  (`shared_delivery.py` / `john.sent.*`). Verified on VPS: 819/819 isolated
+  native tests pass, live `codex` executes in `bwrap` (zero `/tmp` warning,
+  reads mounted `worker_skills`, `~/.ssh` hidden), live deploy notice mirrored
+  to `bot.db`, and 8 unmanaged VPS zombie skills retired outside `skills/`.
+  Pending: owner `agy login` re-auth on VPS and live WA E2E job acceptance.
 
 - **2026-12-21, Two-tier logic & plan-first jobs.** `john_workflow plan` +
   DM `acc <id> <sha12>`; Tier 1 auto-publishes in-plan, Tier 2 (`tools.py`,

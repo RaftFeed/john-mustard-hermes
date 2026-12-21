@@ -206,7 +206,9 @@ class SandboxHardeningTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             fake_home = base / 'host-home'
-            (fake_home / '.gemini').mkdir(parents=True)
+            auth_tok = fake_home / '.gemini/antigravity-cli/antigravity-oauth-token-unified'
+            auth_tok.parent.mkdir(parents=True)
+            auth_tok.write_text('token-fixture')
             node_prefix = base / 'node-runtime/v24.0.0'
             (node_prefix / 'bin').mkdir(parents=True)
             (node_prefix / 'bin/node').write_text('node')
@@ -224,7 +226,14 @@ class SandboxHardeningTests(unittest.TestCase):
             self.assertIsNone(stdin_path)
             self.assertEqual(exec_argv[0], str(agy_exe.resolve()))
             gemini_idx = args.index('/tmp/home/.gemini')
-            self.assertEqual(args[gemini_idx - 2], '--ro-bind')
+            self.assertEqual(args[gemini_idx - 2], '--bind')
+            self.assertEqual(args[gemini_idx - 1], str(task / 'agy-gemini'))
+            self.assertTrue((task / 'agy-gemini/antigravity-cli').is_dir())
+            tok_dst = '/tmp/home/.gemini/antigravity-cli/antigravity-oauth-token-unified'
+            tok_idx = args.index(tok_dst)
+            self.assertEqual(args[tok_idx - 2], '--ro-bind')
+            self.assertEqual(args[tok_idx - 1], str(auth_tok))
+            self.assertNotIn(str(fake_home / '.gemini'), args)
             self.assertTrue((task / 'agy-state/cache').is_dir())
             self.assertTrue((task / 'agy-state/state').is_dir())
             self.assertIn(sandbox.SANDBOX_AGY_STATE, args)
