@@ -54,6 +54,8 @@ def resolve_node_dir(exe_path, install_root=None):
                 pass
     seen = set()
     for directory in candidates:
+        if directory == directory.parent or str(directory) in ('/', '/usr'):
+            continue
         key = str(directory)
         if key in seen:
             continue

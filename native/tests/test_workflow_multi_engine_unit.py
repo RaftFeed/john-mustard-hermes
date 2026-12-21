@@ -266,6 +266,7 @@ class SandboxHardeningTests(unittest.TestCase):
             ]
             self.assertIn((resolved_node, resolved_node), ro_binds)
             self.assertIn((resolved_exe, resolved_exe), ro_binds)
+            self.assertNotIn(('/', '/'), ro_binds)
 
     def test_offline_test_args_mounts_codex_and_agy_empty_fixtures_without_host_home(self):
         with tempfile.TemporaryDirectory() as tmp:
