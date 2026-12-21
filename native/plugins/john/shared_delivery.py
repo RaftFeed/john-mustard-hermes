@@ -193,9 +193,9 @@ def install():
 
     @wraps(original_cron_mirror)
     def cron_mirror(job, platform_name, chat_id, mirror_text, thread_id=None, user_id=None, *, enabled=False):
-        # Only John's plain reminder scripts. Leave Hermes conversation seeds alone.
+        # Only John's plain reminder and workflow supervisor scripts. Leave Hermes conversation seeds alone.
         if (platform_name == 'whatsapp' and not thread_id and mirror_text and job.get('no_agent')
-                and str(job.get('script')).startswith(('john-todo-', 'john-agenda-', 'john-reminder-'))):
+                and str(job.get('script')).startswith(('john-todo-', 'john-agenda-', 'john-reminder-', 'john-workflow-supervisor-'))):
             try:
                 if primary_whatsapp_config(str(chat_id)) is not None:
                     _remember(str(chat_id), mirror_text)

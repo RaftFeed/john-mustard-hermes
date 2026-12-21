@@ -114,6 +114,9 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     dirty = bool(git(work, 'status', '--porcelain'))
     changed = git(work, 'diff', '--name-only', '--no-renames', '-z', base, sha).rstrip('\0').split('\0')
     changed = [name for name in changed if name]
+    modified = git(work, 'diff', '--diff-filter=M', '--name-only', '--no-renames', '-z', base, sha).rstrip('\0').split('\0')
+    from .workflow_scope import is_test_path
+    modified_tests = [name for name in modified if name and is_test_path(name)]
     from .frozen import is_frozen
     frozen_changed = [name for name in changed if is_frozen(name)]
     if frozen_changed:
@@ -122,7 +125,8 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     receipt = {'stage': 'independent_verification', 'local_sha': sha, 'remote_main_sha': remote[0],
                'baseline_sha': base, 'has_change': bool(changed) and sha != base,
                'dirty': dirty, 'tests': [], 'uncertain_effects': False, 'worker_stopped': True,
-               'acceptance_verified': False, 'verified_at': time.time()}
+               'acceptance_verified': False, 'verified_at': time.time(),
+               'modified_tests': modified_tests}
     # Only repository-local repairs with no committed external publication are
     # eligible for automatic alternate-model continuation. Read exact remote
     # branch too; a failed push response must never trigger blind replay.

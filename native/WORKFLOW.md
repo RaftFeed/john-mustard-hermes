@@ -29,21 +29,32 @@ prefix exactly as shown in the review notice.
 John's own requests use `john_workflow plan` with the full Markdown plan and
 `scope`, one exact repo path per line. The plan needs eight sections (Tujuan,
 Contoh gagal, Hasil yang diharapkan, Dipertahankan, Berkas, Langkah, Tes
-penerimaan, Risiko) and 400 to 12000 characters. The scope is checked at once with
-`workflow_scope.py`, the same allowlist the pre-push gate imports. Frozen files,
-`native/scripts/`, `workflow*.py`, identity, inbound, `wa_hooks.py`, locks,
-`__init__.py`, `plugin.yaml`, `skills/`, existing tests and more than 40 files are
-rejected before any worker starts, with a reason per path. The job waits in
-`awaiting_plan` and does not fence the queue.
+penerimaan, Risiko), concrete code-read evidence (`file:line` or symbol +
+observed behavior), and 400 to 12000 characters. The scope is checked at once
+with `workflow_scope.py`, the same allowlist the pre-push gate imports. Frozen
+files, `workflow*.py`, identity, inbound, `wa_hooks.py`, locks, `local_machine.py`,
+`__init__.py`, `plugin.yaml`, `native/scripts/` (except `bridge_resilience.py`),
+`native/host/`, `native/worker_skills/`, `skills/john-self-update/`,
+`skills/john-coding-router/`, `.github/`, `package.json`, `docs/AI_RULES.md`,
+and more than 40 files are rejected before any worker starts, with a reason per
+path. The job waits in `awaiting_plan` and does not fence the queue.
 
-Business logic is open in two tiers. Ordinary `native/plugins/john/` modules and
-`native/plugins/john_hour/*.py` publish without another command after `acc` when
-the verified candidate stays inside the plan. The core modules `tools.py`,
-`schemas.py` and `store.py` may be planned and changed, but a candidate that
-touches one never takes that shortcut: it waits in `awaiting_approval` and needs
-`setujui <task_id> <sha12>` for the exact tested commit. The plan summary, the
-review notice and `core_files` say so. `REVIEW_FILES` in `workflow_scope.py` is
-the only list to change.
+Business logic is open in two tiers:
+
+- **Tier 1 (auto-publish after `acc` when every changed file is in plan):**
+  ordinary `native/plugins/john/` modules, `native/plugins/john_hour/*.py`,
+  `dashboard/*.(js|css|html)`, `docs/**/*.md`, `PROJECT_CONTEXT.md`,
+  `FEATURES.md`, and new regression test files (`status == A`).
+- **Tier 2 (`REVIEW_FILES` / `REVIEW_PREFIXES` — always waits in
+  `awaiting_approval` for `setujui <task_id> <sha12>`):**
+  `native/plugins/john/tools.py`, `schemas.py`, `store.py`, `skills/<name>/**`
+  (excluding `skills/john-self-update/**` and `skills/john-coding-router/**`),
+  `native/personal_wa/**`, `native/model_tiers.json`,
+  `native/scripts/bridge_resilience.py`, and modifications (`status == M`) to
+  existing test files (`native/tests/test_*.py`, `tests/*.test.js`) when
+  explicitly listed in the approved plan's `scope`. Unplanned edits to existing
+  tests remain rejected by `self_update_gate.py`. The plan summary, the review
+  notice, and `core_files` tell the owner upfront when `setujui` is required.
 
 `acc <task_id> <sha12>` binds the plan hash, the task and the steering at plan
 time, from the authenticated original DM text (no quote, group, attachment or
@@ -58,11 +69,13 @@ This amends the earlier one-approval-per-candidate rule at the owner's request.
 
 ## From patch to activation
 
-1. **Prepare a patch.** One OpenCode worker edits files in a task checkout
-   with read-only `.git`. It adds regression coverage without changing existing
-   tests. It may neither commit nor push. The supervisor snapshots the result
-   after the worker stops. Keep the main baseline, candidate and active release
-   SHA separate.
+1. **Prepare a patch.** One sandboxed worker (Codex by default; Agy or
+   OpenCode when configured) edits files in a task checkout with read-only
+   `.git`. It adds regression coverage (or modifies an existing test only when
+   that exact test path is in the approved Tier-2 plan, always requiring
+   `setujui`). It may neither commit nor push. The supervisor snapshots the
+   result after the worker stops. Keep the main baseline, candidate and active
+   release SHA separate.
 2. **Verify before offering.** Review scope and diff, keep the six frozen files
    intact and refer protected changes for separate review. Require a changed,
    clean candidate and independent `npm test` and pinned native test results.
@@ -139,11 +152,13 @@ owner's interrupted-wait requirement. John extension atomically claims only the
 oldest unfinished job; interrupted/blocked head is a barrier. No second scheduler,
 business writer or WhatsApp transport is introduced.
 
-One native no-agent cron callback supervises separate `john-opencode-workflow-*`
-systemd user units. Worker arguments are fixed argv, not a shell. Model IDs are
-checked against installed OpenCode catalog before launch. Private task files,
-isolated Git worktrees and steering survive release switches. Secretary business
-tools use their existing independent database and reminder cron path.
+One native no-agent cron callback supervises separate engine-matched systemd
+user units (`john-codex-workflow-*`, `john-agy-workflow-*`, or
+`john-opencode-workflow-*` via `worker_unit(engine, task_id, attempt)` so DB
+tracking and `launch()` never diverge). Worker arguments are fixed argv, not a
+shell. Model IDs are checked against the selected engine catalog before launch.
+Private task files, isolated Git worktrees and steering survive release switches.
+Secretary business tools use their existing independent database and reminder cron path.
 
 On a gateway restart, reconcile interrupted work before explicit owner
 resume. A stopped or timed-out worker must never automatically replay
@@ -163,9 +178,16 @@ Transition notices are keyed by task/attempt/state/stage and claimed before nati
 cron delivery. Unknown send outcome is never retried by John; claimed means
 delivery unknown, not receipt. Reconnect coalesces pending milestones to latest
 per job. Native cron retains its own execution/delivery evidence.
-Review notices include the bounded goal and candidate details. Other notices
-include task ID, state, stage, evidence and next action. Keep raw logs, secrets
-and unrelated chat content out of notifications.
+Non-milestone transitions use concise deterministic Indonesian copy (zero tokens).
+Key milestones (`awaiting_approval`, `blocked`, `completed`, `deploying`, and
+`deploy_host.py` completion/rollback) use `workflow_notice.py`: one bounded
+loopback 9Router call (`12s` timeout, `max_tokens=220`) phrases 2-3 lines in
+John's owner-DM persona (zero em/en dashes), while exact `task_id`, `sha12`,
+affected files, and commands (`setujui`/`revisi`/`batal`) are always appended
+deterministically outside LLM prose, with immediate fallback to deterministic
+copy on timeout or error. Delivered supervisor and deploy notices mirror into
+owner DM context via `shared_delivery.py` / `john.sent.*` pending fallback.
+Keep raw logs, secrets and unrelated chat content out of notifications.
 
 ## Operator reconciliation
 
@@ -187,22 +209,27 @@ or completed through this interface.
 
 ## Worker isolation and GitHub
 
-The worker requires Linux Bubblewrap, user namespaces, OpenCode and the
-configured 9Router provider. It shares host networking for model access.
-The temporary home excludes operator SSH files, the service home and the
-systemd user socket. Git metadata is read-only. The worker can read and edit
-project files. The supervisor owns Git operations and launches separate
-offline tests with Node and the interpreter in `launchers/receive-deploy-python`.
-If isolation fails, stop the job. Do not run a less restricted fallback.
+The worker requires Linux Bubblewrap, user namespaces, and the configured
+official engine (`codex` default, `agy`, or `opencode`). It shares host
+networking for model access. Node prefixes are resolved dynamically from the
+executable/PATH/install root (no hardcoded NVM path). Codex uses a private
+non-`/tmp` `CODEX_HOME` (`/var/tmp/john-codex-home`) with read-only `auth.json`;
+`agy` mounts `~/.gemini` read-only with writable per-task cache/state dirs.
+Versioned worker skills in `native/worker_skills/` are mounted read-only at
+`/tmp/home/.agents/skills` (and Codex skill dirs). The temporary home excludes
+operator SSH files, the service home and the systemd user socket. Git metadata
+is read-only. The worker can read and edit project files. The supervisor owns
+Git operations and launches separate offline tests with Node and the interpreter
+in `launchers/receive-deploy-python`. If isolation fails, stop the job. Do not
+run a less restricted fallback.
 
-The first version accepts ordinary John plugin modules, dashboard assets,
-new test files and selected Markdown documents. Scope restrictions live in
-`native/scripts/self_update_gate.py`. Existing tests, protected paths,
-deletions, symlinks and changes over 40 files require external review.
-Each new test file must produce a failure on the baseline and pass on the
-candidate. For a new feature, assert the missing behavior on the baseline.
-Tests use fresh archives for each run. A passing test cannot prove that
-the assertion captures the owner's intent. Review the candidate before approval.
+Scope restrictions live in `native/plugins/john/workflow_scope.py` (imported by
+both `workflow.py` and `native/scripts/self_update_gate.py`). Protected paths,
+unplanned existing test edits, deletions, symlinks and changes over 40 files
+require external review. Each new or planned-modified test file must produce a
+failure on the baseline and pass on the candidate. Tests use fresh archives for
+each run. A passing test cannot prove that the assertion captures the owner's
+intent. Review the candidate before approval.
 
 Keep the operator-managed Git identity outside releases and the worker.
 Only trusted supervisor operations may use the provisioned repository

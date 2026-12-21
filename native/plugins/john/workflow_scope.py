@@ -9,47 +9,74 @@ import re
 
 MAX_FILES = 40  # The gate counts status and path separately: more than 80 entries.
 
-ALLOWED = (r'(?:native/plugins/john(?:_hour)?/[a-z][a-z0-9_]*\.py|native/tests/test_\w+\.py|'
-           r'tests/[\w.-]+\.test\.js|dashboard/[\w.-]+\.(?:js|css|html)|'
-           r'docs/[\w/-]+\.md|PROJECT_CONTEXT\.md|FEATURES\.md)')
+ALLOWED = (r'(?:native/plugins/john(?:_hour)?/[a-z][a-z0-9_]*\.py|'
+           r'native/tests/test_\w+\.py|tests/[\w.-]+\.test\.js|'
+           r'dashboard/[\w.-]+\.(?:js|css|html)|'
+           r'docs/[\w/-]+\.md|PROJECT_CONTEXT\.md|FEATURES\.md|'
+           r'skills/(?:[a-z0-9][a-z0-9_-]*\.md|[a-z0-9][a-z0-9_-]*/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+)|'
+           r'native/personal_wa/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+|'
+           r'native/model_tiers\.json|'
+           r'native/scripts/bridge_resilience\.py)')
 
-# Gate and workflow engine, owner identity and approval, ingress, locks and release
-# tooling stay closed: a worker that could edit them could weaken its own limits.
+# Gate and workflow engine, owner identity and approval, ingress, locks, router/
+# self-update skills and release tooling stay closed: a worker that could edit
+# them could weaken its own limits.
 BLOCKED_PREFIXES = ('native/plugins/john/workflow', 'native/plugins/john/frozen.',
                     'native/plugins/john/identity.', 'native/plugins/john/wa_hooks.',
                     'native/plugins/john/local_machine.', 'native/plugins/john/inbound.',
                     'native/plugins/john/pending_action.', 'native/plugins/john/locks.',
-                    'docs/AI_RULES.')
+                    'docs/AI_RULES.', 'skills/john-self-update/', 'skills/john-self-update.',
+                    'skills/john-coding-router/', 'skills/john-coding-router.')
 
-# Core business logic (tool handlers, tool schemas, SQLite access). A plan may name
-# these and a worker may change them, but the verified candidate never takes the
-# automatic publish path: the owner must still send `setujui <id> <sha>`.
-REVIEW_FILES = frozenset({'native/plugins/john/tools.py', 'native/plugins/john/schemas.py',
-                          'native/plugins/john/store.py'})
+# Tier 2: plans may name these and workers may change them, but the verified
+# candidate never takes the automatic publish path after `acc`: the owner must
+# always send `setujui <id> <sha12>`.
+REVIEW_FILES = frozenset({
+    'native/plugins/john/tools.py',
+    'native/plugins/john/schemas.py',
+    'native/plugins/john/store.py',
+    'native/model_tiers.json',
+    'native/scripts/bridge_resilience.py',
+})
+
+REVIEW_PREFIXES = ('skills/', 'native/personal_wa/')
 
 NEW_TEST = re.compile(r'native/tests/test_\w+\.py|tests/[\w.-]+\.test\.js')
 
 
+def is_test_path(path):
+    return isinstance(path, str) and bool(NEW_TEST.fullmatch(path))
+
+
 def review_reason(path, root=None):
-    """Return why `path` needs separate owner review, or None if a worker may change it."""
+    """Return why `path` is hard-blocked, or None if a worker may plan/change it."""
     from .frozen import is_frozen
     if (not isinstance(path, str) or not path or path != path.strip() or path.startswith('/')
-            or '\\' in path or '..' in path.split('/')):
+            or '\\' in path or any(part in {'', '.', '..'} or part.startswith('.') for part in path.split('/'))):
         return 'path tidak valid (harus relatif ke root repo, pakai /)'
     if is_frozen(path):
         return 'file frozen milik owner'
     if path.startswith(BLOCKED_PREFIXES):
         return 'kode inti/keamanan, wajib review terpisah'
     if not re.fullmatch(ALLOWED, path):
-        return 'di luar allowlist worker (scripts, host, skills, CI, config, dll)'
-    if root is not None and NEW_TEST.fullmatch(path) and (root / path).exists():
-        return 'tes yang sudah ada tidak boleh diubah; buat file tes baru'
+        return 'di luar allowlist worker (scripts, host, worker_skills, CI, config, dll)'
     return None
 
 
-def review_paths(paths):
-    """Planned or changed files that always need the owner's approval of the exact candidate."""
-    return sorted({p for p in paths if p in REVIEW_FILES})
+def is_review_path(path, root=None):
+    """True when `path` is allowed in Tier 2 and always requires owner `setujui`."""
+    if review_reason(path, root=None) is not None:
+        return False
+    if path in REVIEW_FILES or path.startswith(REVIEW_PREFIXES):
+        return True
+    if root is not None and is_test_path(path) and (root / path).exists():
+        return True
+    return False
+
+
+def review_paths(paths, root=None):
+    """Planned or changed files that always need the owner's `setujui` of the exact candidate."""
+    return sorted({p for p in paths if is_review_path(p, root)})
 
 
 def check_scope(paths, root=None):

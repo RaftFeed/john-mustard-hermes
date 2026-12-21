@@ -1,5 +1,36 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Workflow Coding, Paritas Skill Worker & Notifikasi Hybrid - 2026-12-21
+
+- **Pelacakan unit multi-engine & hardening `bwrap` (`workflow_supervisor.py`, `workflow_sandbox.py`):**
+  `worker_unit(engine, task_id, attempt)` menyamakan nama unit systemd di DB dan
+  `launch()` untuk `codex`, `agy`, dan `opencode`. Sandbox menyelesaikan Node
+  secara dinamis (tanpa path NVM hardcoded), memakai `CODEX_HOME` non-`/tmp`
+  (`/var/tmp/john-codex-home`) dengan `auth.json` read-only, mendukung `agy`
+  dengan `~/.gemini` read-only plus state/cache per-task, dan mem-mount
+  `native/worker_skills/` secara read-only (`/tmp/home/.agents/skills`).
+- **Ekspansi Tier 2 (`workflow_scope.py`, `self_update_gate.py`, `workflow.py`):**
+  Tier 2 yang boleh direncanakan worker tetapi **selalu menunggu `setujui <task_id> <sha12>`**
+  kini mencakup `tools.py`, `schemas.py`, `store.py`, `skills/<name>/**` (kecuali
+  `john-self-update` dan `john-coding-router`), `native/personal_wa/**`,
+  `native/model_tiers.json`, `native/scripts/bridge_resilience.py`, serta edit
+  tes lama (`native/tests/test_*.py`, `tests/*.test.js`) bila tercantum eksplisit
+  di `scope` rencana. File beku, engine workflow, keamanan, `native/worker_skills/`,
+  dan `native/scripts/` lain tetap diblokir keras.
+- **Router coding tunggal & persistensi `MIME_MAP` (`skills/john-coding-router/`, `bridge_resilience.py`):**
+  `john-coding-router` menyatukan gerbang pra-aksi 4 langkah (repo John ke
+  `john-self-update`; repo VPS lain ke `codex exec` / `agy` resmi dengan
+  `native/worker_skills/`), dipasang otomatis oleh `deploy_host.py` dan
+  `provision_host.py`. `bridge_resilience.py` mem-patch `MIME_MAP` (`xls`,
+  `ppt`, `pptx`, `csv`, `txt`, `zip`) secara idempoten dengan rollback byte-persis.
+- **Notifikasi hybrid LLM persona & mirror konteks (`workflow_notice.py`, `deploy_host.py`, `shared_delivery.py`):**
+  Milestone penting (`awaiting_approval`, `blocked`, `completed`, `deploying`,
+  `deploy_done`, `deploy_failed`) memakai satu panggilan loopback 9Router terbatas
+  (timeout `12s`, `max_tokens=220`, fallback deterministik, tanpa em/en dash) dengan
+  blok perintah (`setujui`/`revisi`/`batal`) dan ID/SHA ditempel deterministik di
+  luar prosa LLM. `deploy_host.py` membaca `bridge_port` dinamis dari `config.yaml`
+  dan me-mirror notifikasi sukses ke konteks DM owner (`john.sent.*`).
+
 ## Helium Medium untuk chat dan video - 2026-12-20
 
 Profil `default` dan `owner` menggunakan `ag/gemini-helium-medium` untuk

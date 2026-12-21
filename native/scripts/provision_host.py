@@ -189,6 +189,9 @@ def prepare(root, legacy, *, live=False):
                             profile / 'skills/john-delegate-opencode', dirs_exist_ok=True)
             shutil.copytree(Path(__file__).parents[2] / 'skills/john-self-update',
                             profile / 'skills/john-self-update', dirs_exist_ok=True)
+            coding_router = Path(__file__).parents[2] / 'skills/john-coding-router'
+            if coding_router.is_dir():
+                shutil.copytree(coding_router, profile / 'skills/john-coding-router', dirs_exist_ok=True)
             # The upstream image cache uses the gateway model ID in its filename.
             # Provision its slash-prefixed directory for this configured model.
             (profile / 'cache/generated/images/openai_ag').mkdir(

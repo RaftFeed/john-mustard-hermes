@@ -511,12 +511,49 @@ def patch_bridge_source(text):
     return updated
 
 
+_EXTRA_MIME_ENTRIES = (
+    ('xls', 'application/vnd.ms-excel'),
+    ('ppt', 'application/vnd.ms-powerpoint'),
+    ('pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'),
+    ('csv', 'text/csv'),
+    ('txt', 'text/plain'),
+    ('zip', 'application/zip'),
+)
+
+_MIME_MAP_RE = re.compile(r'(const\s+MIME_MAP\s*=\s*\{)(.*?)(\n[ \t]*\};)', re.S)
+
+
+def _patch_mime_map(text):
+    """Ensure Office/common document extensions exist in bridge_helpers.js MIME_MAP."""
+    match = _MIME_MAP_RE.search(text)
+    if not match:
+        return text
+    header, body, footer = match.groups()
+    dotted = bool(re.search(r"""['"]\.[a-z0-9]+['"]\s*:""", body))
+    indent_match = re.search(r'\n([ \t]+)(?:[\'"]?\.?[a-z0-9]+[\'"]?\s*:)', body)
+    indent = indent_match.group(1) if indent_match else '  '
+    missing = []
+    for ext, mime in _EXTRA_MIME_ENTRIES:
+        key_re = re.compile(r"""(?:^|[\s,{])['"]?\.?""" + re.escape(ext) + r"""['"]?\s*:""", re.M)
+        if not key_re.search(body):
+            key = f"'.{ext}'" if dotted else ext
+            missing.append(f"{indent}{key}: '{mime}',")
+    if not missing:
+        return text
+    stripped = body.rstrip()
+    if stripped and not stripped.endswith((',', '{')):
+        stripped += ','
+    new_body = stripped + '\n' + '\n'.join(missing)
+    return text[:match.start()] + header + new_body + footer + text[match.end():]
+
+
 def patch_bridge_helpers(text):
-    """The pinned transport drops Baileys forwarding metadata at this boundary."""
+    """Preserve Baileys forwarding metadata and Office MIME_MAP entries idempotently."""
     anchor = '    hasQuotedMessage,\n    botIds,'
-    return text.replace(anchor, '    hasQuotedMessage,\n'
-                        '    isForwarded: Boolean(contextInfo?.isForwarded || contextInfo?.forwardingScore),\n'
-                        '    botIds,', 1)
+    updated = text.replace(anchor, '    hasQuotedMessage,\n'
+                           '    isForwarded: Boolean(contextInfo?.isForwarded || contextInfo?.forwardingScore),\n'
+                           '    botIds,', 1)
+    return _patch_mime_map(updated)
 
 
 def apply(source, backups):

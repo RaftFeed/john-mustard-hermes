@@ -28,7 +28,8 @@ CLOSED = (
     'native/scripts/operational_config.py', 'native/scripts/test_runtime.py', 'native/scripts/deploy_host.py',
     'native/scripts/receive_deploy.py', 'native/scripts/release_guard.py', 'native/scripts/sync_sheets.py',
     'native/host/PERSONALITY.md', 'native/host/SOUL.md', 'native/host/SECRETARY_RULES.md',
-    'native/model_tiers.json', 'skills/john-self-update/SKILL.md', '.github/workflows/deploy-native.yml',
+    'native/worker_skills/ponytail.md', 'skills/john-self-update/SKILL.md',
+    'skills/john-coding-router/SKILL.md', '.github/workflows/deploy-native.yml',
     'docs/AI_RULES.md', 'package.json',
 )
 
@@ -37,8 +38,9 @@ class ScopeTiers(unittest.TestCase):
     def test_core_and_logic_modules_can_be_planned(self):
         self.assertEqual(check_scope([*CORE, *LOGIC, base.SAMPLE_TEST], ROOT), [])
 
-    def test_core_modules_are_the_only_review_tier(self):
-        self.assertEqual(REVIEW_FILES, set(CORE))
+    def test_review_tier_files_and_logic_paths(self):
+        # Owner-approved Tier-2 expansion: core modules plus model_tiers.json and bridge_resilience.py.
+        self.assertEqual(REVIEW_FILES, set(CORE) | {'native/model_tiers.json', 'native/scripts/bridge_resilience.py'})
         self.assertEqual(review_paths([*LOGIC, base.SAMPLE, *CORE]), sorted(CORE))
         self.assertEqual(review_paths([*LOGIC, base.SAMPLE_TEST]), [])
 
@@ -48,9 +50,11 @@ class ScopeTiers(unittest.TestCase):
                 self.assertTrue(check_scope([path], ROOT), path)
                 self.assertEqual(review_paths([path]), [])
 
-    def test_existing_tests_stay_read_only_even_beside_core_changes(self):
-        problems = check_scope([CORE[0], 'native/tests/test_workflow.py'], ROOT)
-        self.assertEqual([p['path'] for p in problems], ['native/tests/test_workflow.py'])
+    def test_planned_existing_tests_require_tier2_setujui_review(self):
+        # Planned edits to existing tests pass plan pre-flight but always require Tier-2 `setujui`.
+        self.assertEqual(check_scope([CORE[0], 'native/tests/test_workflow.py'], ROOT), [])
+        self.assertEqual(review_paths([CORE[0], 'native/tests/test_workflow.py'], ROOT),
+                         sorted([CORE[0], 'native/tests/test_workflow.py']))
 
 
 class CoreCandidates(unittest.TestCase):

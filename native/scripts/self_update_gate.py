@@ -11,7 +11,7 @@ import sys
 NATIVE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(NATIVE / 'plugins'))
 from john.frozen import is_frozen
-from john.workflow_scope import ALLOWED, BLOCKED_PREFIXES
+from john.workflow_scope import ALLOWED, BLOCKED_PREFIXES, is_test_path, review_reason
 from john.workflow_verify import REPOSITORY, run_checks
 
 
@@ -37,6 +37,17 @@ def install(work, python):
     git(work, 'config', '--local', 'core.hooksPath', str(hooks))
 
 
+def _planned_scope(work):
+    path = Path(work).parent / 'planned-scope.json'
+    if not path.is_file():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return set()
+    return {item for item in data if isinstance(item, str)} if isinstance(data, list) else set()
+
+
 def validate(work):
     base = (work.parent / 'baseline.sha').read_text().strip()
     if (not re.fullmatch('[0-9a-f]{40}', base) or git(work, 'remote', 'get-url', 'origin') != REPOSITORY
@@ -49,16 +60,20 @@ def validate(work):
     changes = git(work, 'diff', '--no-renames', '--name-status', '-z', base, sha).rstrip('\0').split('\0')
     if len(changes) % 2 or len(changes) > 80:
         raise RuntimeError('Empty or invalid change.')
+    planned = _planned_scope(work)
     code = regression = False
     for status, path in zip(changes[::2], changes[1::2]):
-        if (status not in {'A', 'M'} or is_frozen(path) or
-                not re.fullmatch(ALLOWED, path) or path.startswith(BLOCKED_PREFIXES)
+        if (status not in {'A', 'M'} or is_frozen(path) or review_reason(path) is not None
+                or not re.fullmatch(ALLOWED, path) or path.startswith(BLOCKED_PREFIXES)
                 or not git(work, 'ls-tree', sha, '--', path).startswith('100644 blob ')):
             raise RuntimeError('Requires separate owner review: ' + path)
         if path.startswith(('native/tests/', 'tests/')):
-            if status != 'A':
+            if status == 'A':
+                regression |= is_test_path(path)
+            elif status == 'M' and is_test_path(path) and path in planned:
+                regression = True
+            else:
                 raise RuntimeError('Keep existing tests intact: ' + path)
-            regression |= bool(re.fullmatch(r'native/tests/test_[\w]+\.py|tests/[^/]+\.test\.js', path))
         elif path.endswith(('.py', '.js', '.mjs', '.html')):
             code = True
     if code and not regression:

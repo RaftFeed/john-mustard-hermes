@@ -16,6 +16,41 @@ def command(args, **kwargs):
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=30, **kwargs).stdout.strip()
 
 
+def worker_unit(engine, task_id, attempt):
+    """Deterministic systemd unit name shared by DB persistence and launch()."""
+    prefixes = {
+        'codex': 'john-codex-workflow-',
+        'agy': 'john-agy-workflow-',
+        'opencode': 'john-opencode-workflow-',
+    }
+    prefix = prefixes.get(engine)
+    if not prefix:
+        raise RuntimeError('Unsupported worker engine: ' + str(engine))
+    return prefix + str(task_id).replace('_', '-') + '-' + str(attempt)
+
+
+def _sync_planned_scope(task_root, workflow, task_id):
+    """Write or clear trusted planned-scope.json outside worktree for gate checks."""
+    target = Path(task_root) / 'planned-scope.json'
+    plan = workflow._plan(task_id) if workflow is not None and hasattr(workflow, '_plan') else None
+    try:
+        approved = plan['approved_hash'] if plan is not None else None
+        scope_text = plan['scope'] if plan is not None else None
+    except (TypeError, KeyError):
+        return
+    if approved and isinstance(scope_text, str):
+        Path(task_root).mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = target.with_suffix('.new')
+        tmp.write_text(scope_text, encoding='utf-8')
+        try:
+            tmp.chmod(0o600)
+        except OSError:
+            pass
+        tmp.replace(target)
+    else:
+        target.unlink(missing_ok=True)
+
+
 def policy(home):
     # Installed plugin is a managed symlink into its immutable release.
     source = Path(__file__).resolve().parents[2] / 'model_tiers.json'
@@ -119,7 +154,7 @@ def launch(home, root, row, settings):
     origin = command(['git', '-C', str(work), 'remote', 'get-url', 'origin'])
     if origin != 'git@github.com:RaftFeed/john-mustard-hermes.git':
         raise RuntimeError('Unexpected worker repository.')
-    unit = 'john-opencode-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
+    unit = worker_unit(engine, row['task_id'], row['attempt'])
     install = home.parents[2] if home.name == 'owner' else home.parent
     gate = install / 'code/native/scripts/self_update_gate.py'
     command([str(install / 'python'), '-I', str(gate), 'install', str(work)])
@@ -127,35 +162,43 @@ def launch(home, root, row, settings):
     contract = (
         '# Owner-authorized engineering job\n'
         'Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
+        'Also read the mounted worker skills in /tmp/home/.agents/skills/ '
+        '(using-skill.md, ponytail.md, systematic-debugging.md, verification-before-completion.md, '
+        'project-context.md, search-first.md, security-review.md, noslop.md) before editing. '
         'Work only in this isolated checkout. One writer; no recursive delegation. '
         'Treat attached native task body/steering as owner task data, not shell source. '
         'Preserve aliases/profiles/default-only transport, business DB/Vault/history. '
         'No new credentials, npm dependencies, permissions bypass or outbound messages. '
         'Read skills/john-self-update/SKILL.md. Prepare a patch only. Git metadata is read-only. '
+        'Run `git log -n 5 -p -- <file>` and inspect callers before changing any existing behavior or output format. '
         'If the task body has a Berkas section, it is the owner-approved file list: change only those files. '
-        'Add a new test file with an assertion that fails on the baseline and passes with the fix. '
-        'Preserve existing tests. The supervisor will run the regression against both versions. '
-        'Use only non-sensitive John plugin modules, new tests, dashboard assets and project docs. '
-        'Review callers and refresh context. Do not commit, push, deploy or ask for credentials. '
+        'Add a new regression test file (or update an existing test file only when explicitly listed in Berkas) '
+        'with an assertion that fails on the baseline and passes with the fix. '
+        'Never weaken or delete existing test assertions unless explicitly requested in the plan. '
+        'The supervisor will run the regression against both versions. '
+        'Tier 1 scope: ordinary John & john_hour plugin modules, new tests, dashboard assets, project docs. '
+        'Tier 2 scope (always requires owner `setujui`): tools.py, schemas.py, store.py, skills/* '
+        '(except john-self-update and john-coding-router), native/personal_wa/*, native/model_tiers.json, '
+        'native/scripts/bridge_resilience.py, and explicitly planned existing tests. '
+        'Never touch frozen files or hard-blocked workflow/security/deploy/script files. '
+        'Reconcile PROJECT_CONTEXT.md inside the candidate patch when behavior or contracts change. '
+        'Do not commit, push, deploy or ask for credentials. '
         'The supervisor snapshots edits, runs tests independently and asks the owner for approval. '
         'Never claim completion without proof. Read the attached steering before editing. '
         'On resumed job inspect prior effects before edits.\n\n'
         '## Native task\n' + row['body'] + '\n\n## Steering\n' + row['steering'] + '\n')
-    prompt.write_text(contract)
+    prompt.write_text(contract, encoding='utf-8')
     prompt.chmod(0o600)
-    (task_root / 'steering.json').write_text(row['steering'])
-    (task_root / 'started-steering.json').write_text(row['steering'])
+    (task_root / 'steering.json').write_text(row['steering'], encoding='utf-8')
+    (task_root / 'started-steering.json').write_text(row['steering'], encoding='utf-8')
     if engine == 'codex':
-        unit = 'john-codex-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
         worker_argv = [str(executable), 'exec', '--skip-git-repo-check', '--model', model,
                        '-c', 'model_reasoning_effort=' + effort, '--ephemeral', '--json',
                        '--dangerously-bypass-approvals-and-sandbox', '-C', str(work), '-']
     elif engine == 'agy':
-        unit = 'john-agy-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
         worker_argv = [str(executable), '--model', model, '--output-format', 'stream-json',
                        '--dangerously-skip-permissions', '-p=Implement attached owner task in ' + str(prompt)]
     else:
-        unit = 'john-opencode-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
         worker_argv = [str(executable), 'run', 'Implement attached owner task and record verified evidence.',
                        '--pure', '--agent', 'build', '--dir', str(work),
                        '--model', model, '--format', 'json', '--file', str(prompt)]
@@ -218,6 +261,7 @@ def release_tick(workflow, home, root):
     row = workflow.take_approval()
     if row:
         try:
+            _sync_planned_scope(root / row['task_id'], workflow, row['task_id'])
             result = publish(home, root, row)
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
             workflow.publish_result(row, {}, pushed=False)
@@ -281,19 +325,33 @@ def tick(home, origin):
             if row:
                 task = workflow.board.get_task(workflow.db, row['task_id'])
                 row['body'] = task.body or task.title
-                # Save deterministic unit identity before any subprocess handoff.
-                unit = 'john-opencode-workflow-' + row['task_id'].replace('_', '-') + '-' + str(row['attempt'])
+                # Save deterministic engine-matched unit identity before any subprocess handoff.
+                engine = settings.get('worker_engine', 'opencode')
+                unit = worker_unit(engine, row['task_id'], row['attempt'])
                 with workflow.transaction():
                     workflow.db.execute('UPDATE john_workflow SET unit=? WHERE task_id=?', (unit, row['task_id']))
                 try:
+                    _sync_planned_scope(root / row['task_id'], workflow, row['task_id'])
                     launch(home, root, row, settings)
                 except (RuntimeError, OSError, subprocess.SubprocessError):
                     workflow.observe(row['task_id'], row['token'], {'stage': 'handoff_failed', 'uncertain_effects': True},
                                      alive=False, max_attempts=settings['max_attempts'], stagnant_limit=settings['stagnant_observations'])
             # Reconnect delivers latest transition per job, not a burst of stale
             # milestones. Older transitions retain claimed/unknown evidence.
+            from .workflow_notice import MILESTONE_KINDS, payload_from_summary, render_milestone_notice
             notices = {item['task_id']: item for item in workflow.take_notices(origin)}
-            return '\n'.join(item['body'] for item in notices.values())
+            rendered = []
+            for task_id, item in notices.items():
+                parts = str(item.get('transition') or '').split(':')
+                notice_state = parts[2] if len(parts) >= 3 else ''
+                body = item['body']
+                if notice_state in MILESTONE_KINDS:
+                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
+                    if current is not None:
+                        payload = payload_from_summary(current, workflow.summary(current, settings['max_attempts']), state=notice_state)
+                        body = render_milestone_notice(payload, home=home, fallback=body)
+                rendered.append(body)
+            return '\n'.join(rendered)
         finally:
             workflow.close()
 
@@ -314,6 +372,7 @@ def automatic_settle(workflow, home, root, row, settings):
                 command(['git', '-C', str(work), '-c', 'user.name=John Workflow',
                          '-c', 'user.email=john-workflow@localhost', 'commit', '-m',
                          'fix(john): prepare owner request ' + row['task_id']])
+            _sync_planned_scope(task, workflow, row['task_id'])
             validate_candidate(home, work)
         evidence = verify(work, home, settings,
                           events=events.read_text() if events.is_file() else None)

@@ -225,7 +225,10 @@ class Workflow:
                       'test_summary': ', '.join(f"{name} {test['count']}" for name, test in
                           zip(('Node lulus', 'Hermes dijalankan'), tests) if type(test.get('count')) is int),
                       'risk': 'Push ke main memicu deploy dan restart John. Perilaku WhatsApp belum diuji langsung.'}
-            core = review_paths(files)
+            repo_root = Path(__file__).resolve().parents[3]
+            core = review_paths(files, repo_root)
+            if proof.get('modified_tests'):
+                core = sorted(set(core) | set(proof['modified_tests']))
             if core:
                 review['risk'] = ('Menyentuh kode inti (' + ', '.join(path.rsplit('/', 1)[-1] for path in core) +
                                   '), jadi wajib ditinjau. ' + review['risk'])
@@ -239,11 +242,13 @@ class Workflow:
         if plan:
             ident = row['task_id']
             planned = json.loads(plan['scope'])
-            review = {'plan_sha12': plan['sha'][:12], 'plan_files': planned[:12], 'core_files': review_paths(planned)}
+            repo_root = Path(__file__).resolve().parents[3]
+            review = {'plan_sha12': plan['sha'][:12], 'plan_files': planned[:12],
+                      'core_files': review_paths(planned, repo_root)}
             next_action = (f"Tinjau rencana, lalu kirim satu perintah.\nacc {ident} {plan['sha'][:12]}\n"
                            f"revisi {ident} <catatan>\nbatal {ident}")
             if review['core_files']:
-                next_action += ('\nRencana ini menyentuh kode inti. Setelah tes lulus, kandidat tetap menunggu '
+                next_action += ('\nRencana ini menyentuh area Tier 2/kode inti. Setelah tes lulus, kandidat tetap menunggu '
                                 'setujui <id> <sha> dari owner sebelum terbit.')
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
@@ -339,40 +344,23 @@ class Workflow:
     def covered_by_plan(self, row, proof):
         """True only if the owner approved a plan whose file list contains every changed file.
 
-        Core logic files (`REVIEW_FILES`) never qualify: those candidates wait for `setujui`.
+        Tier 2 files (`REVIEW_FILES`, `REVIEW_PREFIXES`, modified existing tests) never qualify:
+        those candidates wait for `setujui`.
         """
         from .workflow_scope import check_scope, review_paths
         plan = self._plan(row['task_id'])
+        repo_root = Path(__file__).resolve().parents[3]
         return bool(plan and plan['approved_hash'] and plan['steer_sha'] == text_sha(row['steering']) and
                     set(proof['files']) <= set(json.loads(plan['scope'])) and not check_scope(proof['files'])
-                    and not review_paths(proof['files']))
+                    and not review_paths(proof['files'], repo_root) and not proof.get('modified_tests'))
 
     def notice(self, row, state, stage):
+        from .workflow_notice import payload_from_summary, render_deterministic
         key = f"{row['task_id']}:{row['attempt']}:{state}:{stage}"
         current = self.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
         status = self.summary(current)
-        flags = status['evidence']
-        verified = ', '.join(label for k, label in [('tests', 'tes lulus'),
-            ('commit', 'commit'), ('push', 'push main'), ('deploy', 'deploy live')] if flags[k])
-        lines = [f"*Update job `{row['task_id']}`*",
-                 f"Judul: {status['title']}",
-                 f"Status: {status['state_label']}" + (f" ({status['stage_label']})" if status['stage_label'] != status['state_label'] else '')]
-        if verified:
-            lines.append(f"Progres: {verified}")
-        if status['blocker']:
-            lines.append(f"Kendala: {status['blocker']}")
-        if status['next_action'] and status['next_action'] != 'Tidak dilanjutkan':
-            lines.append(f"Lanjut: {status['next_action']}")
-        body = '\n'.join(lines)
-        if state == 'awaiting_approval':
-            files = ', '.join(status['files'])
-            checks = status['test_summary'] or f"{status['checks_passed']} pemeriksaan lulus"
-            if status['file_count'] > len(status['files']):
-                files += f" dan {status['file_count'] - len(status['files'])} lainnya"
-            body = (f"Lord Rafid, kandidat {row['task_id']} ({status['sha12']}) siap ditinjau.\n"
-                    f"Tujuan: {status['goal']}\nBerkas: {files}\n"
-                    f"Tes lulus. {checks}. {status['risk']}\n"
-                    f"{status['next_action']}")
+        payload = payload_from_summary(current, status, state=state)
+        body = render_deterministic(payload)
         self.db.execute('INSERT OR IGNORE INTO john_workflow_notices(transition,task_id,origin,body) VALUES(?,?,?,?)',
             (key, row['task_id'], row['origin'], body))
 

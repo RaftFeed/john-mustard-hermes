@@ -42,13 +42,16 @@ results below are not a current live-state check.
   identity; display names, mentions and quoted authors grant no permissions.
 - John self-updates from WhatsApp require one original owner DM approval
   before push: `acc <task_id> <sha12>` on a plan whose scope passed pre-flight
-  (covers a verified candidate touching only planned files, owner request
-  2026-12-21), otherwise `setujui <task_id> <sha12>` per tested candidate.
-  Candidates touching `tools.py`, `schemas.py` or `store.py` always need
-  `setujui` (`REVIEW_FILES`); gate, workflow, identity, inbound, `wa_hooks.py`,
-  `native/scripts/`, CI and frozen files stay closed to workers. OpenCode edits a disposable checkout.
-  Only the supervisor publishes. Actions owns routine activation. Never
-  enable unrestricted DMs to repair an open-group startup failure.
+  (covers Tier 1 in-plan candidates), otherwise `setujui <task_id> <sha12>` per
+  tested candidate. Tier 2 (`tools.py`, `schemas.py`, `store.py`, non-router/
+  non-self-update `skills/*`, `native/personal_wa/*`, `native/model_tiers.json`,
+  `native/scripts/bridge_resilience.py`, and explicitly planned existing test
+  edits) always needs `setujui`. Gate, workflow, identity, inbound, `wa_hooks.py`,
+  other `native/scripts/`, `native/worker_skills/`, `skills/john-self-update/`,
+  `skills/john-coding-router/`, CI and frozen files stay closed. Workers run in
+  `bwrap` (`codex` default, `agy`/`opencode` supported) with read-only `.git`
+  and read-only `native/worker_skills/`. Only the supervisor publishes; Actions
+  owns routine activation. Never enable unrestricted DMs to repair open groups.
 - DMs have private business scope; each admitted group has shared group scope.
   Restricted callers receive no generic cron or host capability.
 - Native cron owns reminders, independent mandatory event H-1 alerts,
@@ -207,72 +210,37 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- **2026-12-21, Logic open to John in two tiers.** Owner asked that John change
-  logic, not only personality. `workflow_scope.py` now allows
-  `native/plugins/john_hour/*.py` (publishes after `acc`) and lets plans name
-  `tools.py`, `schemas.py`, `store.py`; `workflow.covered_by_plan` sends those
-  candidates to `awaiting_approval` so the owner still sends `setujui`. All of
-  `native/scripts/` stays closed (config writers, secrets, deploy path, verifier).
-  One existing example changed in `test_workflow_plan.py` (`tools.py` to
-  `identity.py`, still blocked); new `test_workflow_core_review.py`. Locally:
-  affected suites pass; `test_workflow*.py` needs the pinned Hermes source and
-  runs on the VPS gate. Frozen `agenda.py`, `jobs.py`, `quick_lists.py` unchanged.
+- **2026-12-21, Workflow multi-engine fix, sandbox hardening, Tier-2 scope,
+  worker skill parity & hybrid notice relay (local, pre-deploy).**
+  `workflow_supervisor.py` persists engine-matched `worker_unit()` names
+  (`codex`/`agy`/`opencode`) before `launch()`. `workflow_sandbox.py` resolves
+  Node dynamically, uses non-`/tmp` `CODEX_HOME` (`/var/tmp/john-codex-home`),
+  adds `agy` sandbox support (`~/.gemini` RO + task state/cache), and mounts
+  `native/worker_skills/` read-only. `bridge_resilience.py` idempotently
+  patches `MIME_MAP` (`xls`/`ppt`/`pptx`/`csv`/`txt`/`zip`) with exact rollback.
+  `workflow_scope.py` & `self_update_gate.py` open Tier 2 (`setujui`-gated) for
+  `skills/*` (excluding `john-self-update`/`john-coding-router`),
+  `native/personal_wa/*`, `native/model_tiers.json`, `bridge_resilience.py`,
+  and planned existing tests. Added `skills/john-coding-router/SKILL.md`
+  (managed symlink in deploy/provision), trimmed legacy `john-delegate-opencode`,
+  tightened `john-self-update` read-evidence and anti-premature-cancel rules,
+  and added `workflow_notice.py` loopback LLM relay with deterministic command
+  footers, dynamic `bridge_port`, and owner DM mirroring (`shared_delivery.py`
+  / `john.sent.*`). Locally verified: `npm test` + native suites including 4
+  new test modules; VPS `test_runtime.py --source`, live `bwrap` `codex`/`agy`
+  smoke tests, unmanaged skill cleanup, and live WA receipt remain pending.
 
-- **2026-12-21, Plan-first jobs and pre-flight scope.** `john_workflow plan`
-  stores a Markdown plan and exact file list in `awaiting_plan` (not a queue
-  barrier). `workflow_scope.py` is the single allowlist for the push gate and
-  the pre-flight check. DM `acc <task_id> <sha12>` approves once, then the job
-  runs to the end; an in-scope verified candidate skips `setujui`. Skill
-  `john-self-update` now holds intake, plan template and run-to-end rules.
-  Same night John pushed four commits straight to `main` outside the workflow
-  (`2f98375` Codex/agy engines, `8c54ece` bwrap symlink, `2c2483c` deploy
-  notice, `788e530` `approvals.mode: off`). Current state: default worker engine
-  Codex `gpt-6.3-astra` medium (agy `gemini-helium-high` selectable), official
-  CLI auth mounted read-only in the sandbox, owner `approvals.mode` is `off`.
-  This supersedes the OpenCode `cx/gpt-6-luna` note below for the default.
-  Verification: `npm test` 42 passed, 1 skipped. Full native suite 788 passed
-  on the VPS in a disposable checkout (pinned Hermes, Node 22.23.3). Live
-  WhatsApp behavior and the next real plan job are unverified. Run Python tests
-  locally with `PYTHONUTF8=1` on Windows.
+- **2026-12-21, Two-tier logic & plan-first jobs.** `john_workflow plan` +
+  DM `acc <id> <sha12>`; Tier 1 auto-publishes in-plan, Tier 2 (`tools.py`,
+  `schemas.py`, `store.py`) waits for `setujui`. Default engine Codex
+  `gpt-6.3-astra` medium (`agy` selectable), `approvals.mode: off`. VPS 788
+  passed; live WA unverified.
 
-- **2026-12-20, Helium Medium for chat and video.** Fresh provisioning reads
-  `native/model_tiers.json`. Deployment applies `default_model.py` before
-  `media_models.py` for both profiles. Delegated workers retain Flash High.
-  Node tests passed 42 with one runtime-only skip. All 49 targeted native
-  tests passed on the VPS in an isolated checkout with Node 22.23.3.
-  The full native gate and activation run after push.
+- **2026-12-20, Helium Medium for chat and video.** Provisioning and deploy
+  sync `ag/gemini-helium-medium` for chat/video (`cx/gpt-6-luna` for vision/
+  approval) via `default_model.py` and `media_models.py`.
 
-- **2026-12-19, Owner-approved self-updates and gateway recovery.** See
-  `.plans/john-self-update-spec.md`. A simulated worker patch went through
-  pinned Kanban, offline tests, one approval, the real hook, a disposable
-  local Git remote and simulated health readback. Both OpenCode attempt
-  slots use `9router/cx/gpt-6-luna` intentionally. It edited a disposable
-  file through the actual VPS sandbox. The earlier models failed despite
-  appearing in the catalog. The chat model and two-attempt cap are unchanged.
-  Actions #86 and #87 each passed 742 VPS tests. Gateway startup refused
-  open groups without explicit opt-in. Rollback left the service inactive
-  with both release records and code pointing at `3830112`. The owner wants
-  open groups and restricted DMs. Never silently change that policy.
-  Default-profile WhatsApp preflight blocks an invalid open-group rollout
-  before switching releases. It accepts international numbers with a leading
-  plus. Pinned bridge fixtures accepted a new group and listed DM and rejected
-  an unlisted DM. After owner approval the default profile received only the
-  WhatsApp-specific opt-in. Recovery on `3830112` passed three consecutive
-  health checks. One bot bridge reported open groups and the unchanged DM
-  allowlist. Isolated admission/workflow checks on the VPS passed 53 tests.
-  Verify the subsequent release separately. Phone receipt untested.
-  Local npm 41 passed, 1 skipped. Windows CI selection 275 passed, 27 skipped.
-  Linux with pinned Hermes passed 110 targeted tests and the 60-test
-  workflow/model selection after changing the OpenCode route.
-
-- **2026-12-19, Owner DM alert context:** Shared delivery captures Hermes'
-  final notification text and mirrors confirmed sends after restoring owner
-  scope. Native John todo, reminder and agenda scripts use the same context.
-  On mirror failure the next authenticated DM can use up to four messages
-  once within 30 minutes and the same WIB day. Quotes and resets discard
-  pending references. Context failures never trigger delivery retries.
-  The first VPS gate exposed mismatched test clocks after plugin discovery.
-  The fixture now reinstalls all four hooks and restores them after each test.
-  Pinned Hermes with simulated transport, 250 local Python tests passed. npm
-  41 passed, 1 skipped. Live WhatsApp and model behavior unverified.
-  See `.plans/owner-dm-alert-spec.md`.
+- **2026-12-19, Self-updates, gateway recovery & owner DM alert context.**
+  Owner-approved self-update pipeline verified on isolated VPS sandbox;
+  open-group WhatsApp preflight and recovery on `3830112`; shared delivery
+  mirrors outbound owner notifications into session/pending context.

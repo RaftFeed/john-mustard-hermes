@@ -254,8 +254,41 @@ def seed_knowledge_from_sqlite(release, root, kroot):
     )
 
 
+def _bridge_port(root):
+    """Resolve local WhatsApp bridge port from default profile config.yaml."""
+    config_path = Path(root) / 'home/config.yaml'
+    if config_path.is_file():
+        try:
+            text = config_path.read_text(encoding='utf-8')
+            try:
+                from ruamel.yaml import YAML
+                config = YAML(typ='safe').load(text) or {}
+                port = ((config.get('platforms') or {}).get('whatsapp') or {}).get('extra', {}).get('bridge_port')
+                if isinstance(port, int) and 1 <= port <= 65535:
+                    return port
+            except Exception:
+                match = re.search(r'(?m)^\s*bridge_port\s*:\s*(\d+)\s*$', text)
+                if match:
+                    port = int(match.group(1))
+                    if 1 <= port <= 65535:
+                        return port
+        except Exception:
+            pass
+    return 3010
+
+
+def _load_workflow_notice(root):
+    for candidate in (Path(root) / 'code/native/plugins', Path(__file__).resolve().parents[1] / 'plugins'):
+        if (candidate / 'john/workflow_notice.py').is_file():
+            if str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+            from john import workflow_notice
+            return workflow_notice
+    return None
+
+
 def notify_owner(root, sha, *, success):
-    """Best-effort WhatsApp completion notice via the local bridge. Never raises."""
+    """Best-effort WhatsApp completion notice via local bridge + DM context mirror. Never raises."""
     try:
         root = Path(root)
         chat_id = ''
@@ -271,19 +304,32 @@ def notify_owner(root, sha, *, success):
         if not chat_id:
             return False
         sha12 = str(sha)[:12]
-        if success:
-            message = f"Deploy selesai ✅ rilis `{sha12}` udah live & connected."
+        notice_mod = None
+        try:
+            notice_mod = _load_workflow_notice(root)
+        except Exception:
+            notice_mod = None
+        if notice_mod is not None:
+            message = notice_mod.render_deploy_notice(
+                sha, success=success, home=root / 'home/profiles/owner',
+            )
+        elif success:
+            message = f"Lord Rafid, deploy rilis `{sha12}` beres, layanan udah live dan connected."
         else:
-            message = f"Deploy gagal ❌ rilis `{sha12}` di-rollback ke versi sebelumnya."
+            message = f"Lord Rafid, deploy rilis `{sha12}` gagal dan udah di-rollback ke versi sebelumnya."
+        port = _bridge_port(root)
         payload = json.dumps({'chatId': chat_id, 'message': message}).encode('utf-8')
         req = urllib.request.Request(
-            'http://127.0.0.1:3010/send',
+            f'http://127.0.0.1:{port}/send',
             data=payload,
             headers={'Content-Type': 'application/json'},
             method='POST',
         )
         with urllib.request.urlopen(req, timeout=5) as resp:
-            return 200 <= getattr(resp, 'status', 500) < 300
+            ok = 200 <= getattr(resp, 'status', 500) < 300
+        if ok and notice_mod is not None:
+            notice_mod.mirror_owner_delivery(root, chat_id, message)
+        return ok
     except Exception:
         return False
 
@@ -409,6 +455,10 @@ def activate_release(repo, sha, root):
         if self_update_skill.is_dir():
             install_managed_link(root / 'home/profiles/owner/skills/john-self-update',
                                  self_update_skill, root, 'owner-self-update-skill', plugin_backups)
+        coding_router_skill = current / 'skills/john-coding-router'
+        if coding_router_skill.is_dir():
+            install_managed_link(root / 'home/profiles/owner/skills/john-coding-router',
+                                 coding_router_skill, root, 'owner-coding-router-skill', plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         if dashboard_active:
             soul_backups.append((dashboard_unit, dashboard_unit.read_bytes()))

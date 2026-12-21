@@ -1,4 +1,4 @@
-"""Linux isolation for the OpenCode editor and the separate, offline test run."""
+"""Linux isolation for workflow workers (Codex, Agy, OpenCode) and offline test runs."""
 
 import json
 from pathlib import Path
@@ -8,6 +8,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+
+
+SANDBOX_SKILLS_AGENTS = '/tmp/home/.agents/skills'
+SANDBOX_SKILLS_CODEX = '/tmp/home/.codex/skills/john-worker'
+SANDBOX_CODEX_HOME = '/var/tmp/john-codex-home'
+SANDBOX_AGY_STATE = '/var/tmp/john-agy-state'
 
 
 def sandbox():
@@ -21,43 +27,125 @@ def sandbox():
     return argv
 
 
-def worker(work, argv):
+def _worker_skills_dir():
+    return Path(__file__).resolve().parents[1] / 'worker_skills'
+
+
+def resolve_node_dir(exe_path, install_root=None):
+    """Derive Node prefix dynamically from executable path, PATH, or install root."""
+    candidates = []
+    try:
+        resolved = Path(exe_path).resolve()
+        candidates.extend(resolved.parents)
+    except OSError:
+        pass
+    which_node = shutil.which('node')
+    if which_node:
+        try:
+            candidates.append(Path(which_node).resolve().parents[1])
+        except (OSError, IndexError):
+            pass
+    if install_root is not None:
+        install_node = Path(install_root) / 'bin/node'
+        if install_node.exists():
+            try:
+                candidates.append(install_node.resolve().parents[1])
+            except (OSError, IndexError):
+                pass
+    seen = set()
+    for directory in candidates:
+        key = str(directory)
+        if key in seen:
+            continue
+        seen.add(key)
+        if (directory / 'bin/node').is_file() or (directory / 'node.exe').is_file():
+            return directory
+    return None
+
+
+def _append_skills_mounts(args, *, include_codex=False):
+    skills_dir = _worker_skills_dir()
+    if not skills_dir.is_dir():
+        return
+    args.extend(['--ro-bind', str(skills_dir), SANDBOX_SKILLS_AGENTS])
+    if include_codex:
+        args.extend(['--ro-bind', str(skills_dir), SANDBOX_SKILLS_CODEX])
+        args.extend(['--ro-bind', str(skills_dir), f'{SANDBOX_CODEX_HOME}/skills/john-worker'])
+
+
+def build_worker_args(work, argv, *, home_dir=None, install_root=None):
+    """Build deterministic bwrap command for Codex, Agy, or OpenCode workers."""
+    work = Path(work)
     task = work.parent
+    host_home = Path(home_dir) if home_dir is not None else Path.home()
     exe_name = Path(argv[0]).name
     if exe_name == 'codex':
-        auth = Path.home() / '.codex/auth.json'
+        auth = host_home / '.codex/auth.json'
         if not auth.is_file():
             raise RuntimeError('Codex official auth.json unavailable.')
         resolved_exe = str(Path(argv[0]).resolve())
-        node_dir = Path('/home/ubuntu/.nvm/versions/node/v22.23.3')
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        codex_home = task / 'codex-home'
+        codex_home.mkdir(parents=True, mode=0o700, exist_ok=True)
+        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin',
-            '--setenv', 'CODEX_HOME', '/tmp/home/.codex',
-            '--dir', '/tmp/home/.codex',
-            '--ro-bind', str(auth), '/tmp/home/.codex/auth.json',
-            '--ro-bind', str(node_dir), str(node_dir),
-            '--bind', str(work), str(work),
-            '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)]
+            '--setenv', 'PATH', path_env,
+            '--setenv', 'CODEX_HOME', SANDBOX_CODEX_HOME,
+            '--bind', str(codex_home), SANDBOX_CODEX_HOME,
+            '--ro-bind', str(auth), f'{SANDBOX_CODEX_HOME}/auth.json']
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=True)
+        args.extend(['--bind', str(work), str(work),
+                     '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)])
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
-        with (task / 'task.md').open('rb') as prompt_file:
-            subprocess.run([*args, resolved_exe, *argv[1:]], stdin=prompt_file, check=True)
-        return
+        return args, [resolved_exe, *argv[1:]], task / 'task.md'
     if exe_name == 'agy':
-        gemini_dir = Path.home() / '.gemini'
+        gemini_dir = host_home / '.gemini'
         if not gemini_dir.is_dir():
             raise RuntimeError('Antigravity official ~/.gemini directory unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        agy_state = task / 'agy-state'
+        (agy_state / 'cache').mkdir(parents=True, mode=0o700, exist_ok=True)
+        (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
+        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
-            '--ro-bind', str(gemini_dir), '/tmp/home/.gemini',
-            '--ro-bind', argv[0], argv[0],
-            '--bind', str(work), str(work),
-            '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)]
+            '--setenv', 'PATH', path_env,
+            '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
+            '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
+            '--bind', str(agy_state), SANDBOX_AGY_STATE,
+            '--ro-bind', str(gemini_dir), '/tmp/home/.gemini']
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=False)
+        args.extend(['--bind', str(work), str(work),
+                     '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)])
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
-        subprocess.run([*args, *argv], check=True)
+        return args, [resolved_exe, *argv[1:]], None
+    return None, None, None
+
+
+def worker(work, argv):
+    task = work.parent
+    exe_name = Path(argv[0]).name
+    if exe_name in {'codex', 'agy'}:
+        script_path = Path(__file__).resolve()
+        install_root = next((p for p in script_path.parents if (p / 'bin/node').exists()), None)
+        args, exec_argv, stdin_path = build_worker_args(work, argv, install_root=install_root)
+        if stdin_path is not None:
+            with stdin_path.open('rb') as prompt_file:
+                subprocess.run([*args, *exec_argv], stdin=prompt_file, check=True)
+        else:
+            subprocess.run([*args, *exec_argv], check=True)
         return
     # Only provider configuration goes into the private namespace. No host
     # plugins, sessions, SSH agent, systemd socket, workflow DB or Git writes.
@@ -71,8 +159,10 @@ def worker(work, argv):
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts', '--setenv', 'PATH', '/usr/bin:/bin',
             '--ro-bind-data', str(stream.fileno()), '/tmp/home/.config/opencode/opencode.json',
-            '--ro-bind', argv[0], argv[0], '--bind', str(work), str(work),
-            '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)]
+            '--ro-bind', argv[0], argv[0]]
+        _append_skills_mounts(args, include_codex=False)
+        args.extend(['--bind', str(work), str(work),
+                     '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)])
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         subprocess.run([*args, *argv], pass_fds=(stream.fileno(),), check=True)
@@ -105,7 +195,8 @@ def test_args(root, work, home, command):
     # Mocked launch fixtures check that these paths exist. Never mount live keys.
     fixture = home / 'empty-fixture'
     fixture.touch()
-    for name in ('.local/bin/opencode', '.ssh/john-native-github'):
+    for name in ('.local/bin/opencode', '.local/bin/codex', '.local/bin/agy',
+                 '.codex/auth.json', '.ssh/john-native-github'):
         args.extend(['--ro-bind', str(fixture), '/tmp/home/' + name])
     return [*args, str(python), *command[1:]]
 
@@ -149,9 +240,9 @@ def checks(work, root, timeout, runtime, run):
     base = (work.parent / 'baseline.sha').read_text().strip()
     if not re.fullmatch('[a-f0-9]{40}', base):
         raise RuntimeError('Missing test baseline.')
-    new_tests = subprocess.check_output(['git', '-C', str(work), 'diff', '--diff-filter=A',
+    changed_tests = subprocess.check_output(['git', '-C', str(work), 'diff', '--diff-filter=AM',
         '--name-only', '-z', base, 'HEAD', '--', 'native/tests/', 'tests/'], timeout=30).decode().split('\0')
-    for path in filter(None, new_tests):
+    for path in filter(None, changed_tests):
         regression(work, root, timeout, runtime, run, base, path)
     for cmd in (['npm', 'test'], runtime.test_command(source)):
         with tempfile.TemporaryDirectory(prefix='john-verify-tests-') as directory:
