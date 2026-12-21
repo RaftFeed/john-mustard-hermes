@@ -76,8 +76,11 @@ def launch(home, root, row, settings):
         model = settings.get('worker_codex_model', 'gpt-6.3-astra')
         effort = settings.get('worker_codex_effort', 'medium')
         cache = Path.home() / '.codex/models_cache.json'
-        if cache.is_file():
-            data = json.loads(cache.read_text())
+        try:
+            data = json.loads(cache.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            data = None  # An absent or unreadable catalog is skipped, as before.
+        if data is not None:
             items = data.get('models', data) if isinstance(data, dict) else data
             slugs = {item.get('slug') for item in items if isinstance(item, dict) and item.get('slug')}
             if slugs and model not in slugs:
