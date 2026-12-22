@@ -45,7 +45,8 @@ results below are not a current live-state check.
   (covers Tier 1 in-plan candidates), otherwise `setujui <task_id> <sha12>` per
   tested candidate. Tier 2 (`tools.py`, `schemas.py`, `store.py`, non-router/
   non-self-update `skills/*`, `native/personal_wa/*`, `native/model_tiers.json`,
-  `native/scripts/bridge_resilience.py`, and explicitly planned existing test
+  `native/scripts/bridge_resilience.py`, `native/host/HEARTBEAT.md`,
+  `native/scripts/pair_*.py`, and explicitly planned existing test
   edits) always needs `setujui`. Gate, workflow, identity, inbound, `wa_hooks.py`,
   other `native/scripts/`, `native/worker_skills/`, `skills/john-self-update/`,
   `skills/john-coding-router/`, CI and frozen files stay closed. Workers run in
@@ -236,6 +237,27 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+
+- **2026-12-22, Dev workflow upgrade Approach 3 (opt-in Route A/B loop-judge,
+  expanded worker_skills, WA pre-plan discovery & Tier-2 scope; loop-judge
+  approved in 2 rounds).** Added strictly opt-in Fresh Zero-Memory Judge
+  (`judge=false` default, triggered only on explicit owner request) for Route A
+  (`workflow_tool.py`, `workflow.py` defensive `ALTER TABLE` migrations,
+  `workflow_sandbox.py` `build_judge_args` with `--ro-bind` worktree and
+  per-round ephemeral state dir, `workflow_supervisor.py`
+  `judging`/`revise`/`exhaust` loop with `judge_max_rounds=4`,
+  `judge_runtime_seconds=900` in `model_tiers.json`) and Route B (standalone
+  stdlib `native/scripts/vps_judge_loop.py` with Linux `bwrap --ro-bind` and
+  post-Judge `git status --porcelain` mutation guard). Expanded
+  `native/worker_skills/` with `safe-refactoring.md`,
+  `api-and-interface-design.md`, `judge-rubric.md`, `build-error-resolver.md`,
+  and `frontend-design.md` (registered in `using-skill.md`). Updated
+  `skills/john-self-update/SKILL.md` and `skills/john-coding-router/SKILL.md`
+  with lightweight WA pre-plan discovery and explicit-only `loop-judge`
+  triggers. Extended Tier 2 (`workflow_scope.py`, always `setujui`-gated) to
+  `native/host/HEARTBEAT.md` and `native/scripts/pair_*.py`. Design saved at
+  `.plans/john-dev-workflow-upgrade-design.md`. Zero npm deps, Python stdlib
+  only, frozen files untouched.
 
 - **2026-12-22, Multi-account read-only Email listener & high-touch JARVIS
   proactive engine (loop-judge approved in 3 rounds, local-verified).**

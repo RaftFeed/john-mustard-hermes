@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -27,6 +28,132 @@ def worker_unit(engine, task_id, attempt):
     if not prefix:
         raise RuntimeError('Unsupported worker engine: ' + str(engine))
     return prefix + str(task_id).replace('_', '-') + '-' + str(attempt)
+
+
+def judge_unit(engine, task_id, attempt, round_num):
+    """Deterministic systemd unit name for a Fresh Zero-Memory Judge worker."""
+    if engine not in {'codex', 'agy'}:
+        raise RuntimeError('Unsupported judge engine: ' + str(engine))
+    return f"john-judge-{engine}-{str(task_id).replace('_', '-')}-{int(attempt)}-r{int(round_num)}"
+
+
+def _read_judge_rubric():
+    rubric = Path(__file__).resolve().parents[2] / 'worker_skills/judge-rubric.md'
+    if rubric.is_file():
+        return rubric.read_text(encoding='utf-8')
+    return (
+        'Audit the checkout read-only against the accepted plan. '
+        'Return only JSON with approved, summary, findings, revision_instructions.'
+    )
+
+
+def build_judge_task(plan_text, rubric_text=None):
+    """Build strictly isolated Judge prompt with zero round/history/implementer leakage."""
+    rubric = rubric_text if rubric_text is not None else _read_judge_rubric()
+    return (
+        '# Independent Read-Only Audit\n\n'
+        '## Rubric\n' + rubric.strip() + '\n\n'
+        '## Accepted Plan\n' + str(plan_text or '').strip() + '\n\n'
+        '## Required JSON Output Schema\n'
+        'Return ONLY one valid JSON object:\n'
+        '{"approved": true|false, "summary": "...", '
+        '"findings": [{"severity": "blocker|major|minor", "file": "...", "line": 0, '
+        '"issue": "...", "fix": "..."}], "revision_instructions": "..."}\n'
+    )
+
+
+def _extract_json_object(text):
+    raw = str(text or '').strip()
+    if not raw:
+        raise ValueError('Empty judge output.')
+    fenced = re.search(r'```(?:json)?\s*(\{.*\})\s*```', raw, re.S)
+    if fenced:
+        return json.loads(fenced.group(1))
+    try:
+        return json.loads(raw)
+    except ValueError:
+        start, end = raw.find('{'), raw.rfind('}')
+        if start != -1 and end > start:
+            return json.loads(raw[start:end + 1])
+        raise ValueError('No JSON object found in judge output.')
+
+
+def parse_judge_verdict(raw_text):
+    """Parse strict JSON verdict from raw text or Codex/Agy JSONL event stream."""
+    text = str(raw_text or '').strip()
+    if not text:
+        raise ValueError('Empty judge output.')
+    candidates = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith('{'):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            if 'approved' in event and 'findings' in event:
+                candidates.append(json.dumps(event))
+            elif isinstance(event.get('result'), str):
+                candidates.append(event['result'])
+            elif isinstance(event.get('item'), dict):
+                item = event['item']
+                if isinstance(item.get('text'), str) and item.get('text').strip():
+                    candidates.append(item['text'])
+            elif isinstance(event.get('message'), dict):
+                content = event['message'].get('content')
+                if isinstance(content, str):
+                    candidates.append(content)
+    for candidate in reversed(candidates):
+        try:
+            data = _extract_json_object(candidate)
+            if isinstance(data, dict) and 'approved' in data:
+                return _validate_verdict(data)
+        except ValueError:
+            continue
+    return _validate_verdict(_extract_json_object(text))
+
+
+def _validate_verdict(data):
+    if (not isinstance(data, dict) or not isinstance(data.get('approved'), bool)
+            or not isinstance(data.get('summary'), str)
+            or not isinstance(data.get('findings'), list)
+            or not isinstance(data.get('revision_instructions'), str)):
+        raise ValueError('Malformed judge verdict schema.')
+    normalized = []
+    for item in data['findings']:
+        if not isinstance(item, dict):
+            raise ValueError('Malformed judge finding entry.')
+        severity = str(item.get('severity', '')).strip().lower()
+        if severity not in {'blocker', 'major', 'minor'}:
+            raise ValueError('Invalid judge finding severity.')
+        normalized.append({
+            'severity': severity,
+            'file': str(item.get('file', ''))[:240],
+            'line': int(item['line']) if isinstance(item.get('line'), int) else 0,
+            'issue': str(item.get('issue', ''))[:500],
+            'fix': str(item.get('fix', ''))[:500],
+        })
+    return {
+        'approved': data['approved'],
+        'summary': data['summary'][:500],
+        'findings': normalized,
+        'revision_instructions': data['revision_instructions'][:4000],
+    }
+
+
+def verdict_approved(verdict):
+    """True only when approved is True and zero blocker/major findings exist."""
+    if not isinstance(verdict, dict) or verdict.get('approved') is not True:
+        return False
+    findings = verdict.get('findings')
+    if not isinstance(findings, list):
+        return False
+    return not any(
+        isinstance(f, dict) and str(f.get('severity', '')).lower() in {'blocker', 'major'}
+        for f in findings
+    )
 
 
 def _sync_planned_scope(task_root, workflow, task_id):
@@ -100,7 +227,14 @@ def launch(home, root, row, settings):
     engine = settings.get('worker_engine', 'opencode')
     effort = 'medium'
     attempt = row['attempt'] - 1
-    if attempt >= settings['max_attempts']:
+    judge_enabled = bool(row.get('judge')) if isinstance(row, dict) else (
+        bool(row['judge']) if 'judge' in row.keys() else False
+    )
+    effective_max = (
+        max(settings['max_attempts'], int(settings.get('judge_max_rounds', 4)))
+        if judge_enabled else settings['max_attempts']
+    )
+    if attempt >= effective_max:
         raise RuntimeError('Bounded worker attempts exhausted.')
     if engine == 'codex':
         executable = Path.home() / '.local/bin/codex'
@@ -159,6 +293,13 @@ def launch(home, root, row, settings):
     gate = install / 'code/native/scripts/self_update_gate.py'
     command([str(install / 'python'), '-I', str(gate), 'install', str(work)])
     prompt = task_root / 'task.md'
+    revision_file = task_root / 'revision.md'
+    revision_section = ''
+    try:
+        if revision_file.is_file():
+            revision_section = '\n\n## Revision Feedback\n' + revision_file.read_text(encoding='utf-8') + '\n'
+    except OSError:
+        revision_section = ''
     contract = (
         '# Owner-authorized engineering job\n'
         'Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
@@ -186,7 +327,7 @@ def launch(home, root, row, settings):
         'The supervisor snapshots edits, runs tests independently and asks the owner for approval. '
         'Never claim completion without proof. Read the attached steering before editing. '
         'On resumed job inspect prior effects before edits.\n\n'
-        '## Native task\n' + row['body'] + '\n\n## Steering\n' + row['steering'] + '\n')
+        '## Native task\n' + row['body'] + '\n\n## Steering\n' + row['steering'] + revision_section + '\n')
     prompt.write_text(contract, encoding='utf-8')
     prompt.chmod(0o600)
     (task_root / 'steering.json').write_text(row['steering'], encoding='utf-8')
@@ -269,6 +410,159 @@ def release_tick(workflow, home, root):
             workflow.publish_result(row, result, pushed=True)
 
 
+def launch_judge(home, root, row, settings, round_num):
+    """Launch a Fresh Zero-Memory read-only Judge unit against the verified worktree."""
+    engine = settings.get('worker_engine', 'codex')
+    if engine not in {'codex', 'agy'}:
+        engine = 'codex'
+    task_root = root / row['task_id']
+    work = task_root / 'worktree'
+    if not (work / '.git').exists():
+        raise RuntimeError('Judge worktree unavailable.')
+    judge_task = task_root / 'judge-task.md'
+    judge_task.write_text(build_judge_task(row['body']), encoding='utf-8')
+    judge_task.chmod(0o600)
+    install = home.parents[2] if home.name == 'owner' else home.parent
+    gate = install / 'code/native/scripts/self_update_gate.py'
+    unit = judge_unit(engine, row['task_id'], row['attempt'], round_num)
+    if engine == 'codex':
+        executable = Path.home() / '.local/bin/codex'
+        if not executable.is_file():
+            raise RuntimeError('Codex executable unavailable.')
+        if not (Path.home() / '.codex/auth.json').is_file():
+            raise RuntimeError('Codex official auth.json unavailable.')
+        model = settings.get('worker_codex_model', 'gpt-6.3-astra')
+        effort = settings.get('worker_codex_effort', 'medium')
+        worker_argv = [str(executable), 'exec', '--skip-git-repo-check', '--model', model,
+                       '-c', 'model_reasoning_effort=' + effort, '--ephemeral', '--json',
+                       '--dangerously-bypass-approvals-and-sandbox', '-C', str(work), '-']
+    else:
+        executable = Path.home() / '.local/bin/agy'
+        if not executable.is_file():
+            raise RuntimeError('Antigravity executable unavailable.')
+        model = settings.get('worker_agy_model', 'gemini-helium-high')
+        worker_argv = [str(executable), '--model', model, '--output-format', 'stream-json',
+                       '--dangerously-skip-permissions', '-p=Audit attached plan read-only in ' + str(judge_task)]
+    runtime_sec = int(settings.get('judge_runtime_seconds', 900))
+    events_path = task_root / f"judge-events-{row['attempt']}-r{round_num}.jsonl"
+    command(['systemd-run', '--user', '--collect', '--unit=' + unit,
+             '--property=RuntimeMaxSec=' + str(runtime_sec),
+             '--property=UMask=0077', '--property=NoNewPrivileges=true',
+             '--property=StandardOutput=append:' + str(events_path),
+             '--setenv=GIT_TERMINAL_PROMPT=0', str(install / 'python'), '-I',
+             str(gate.with_name('workflow_sandbox.py')), '--judge', str(work),
+             str(row['attempt']), str(round_num), *worker_argv])
+    return unit
+
+
+def _format_revision_feedback(verdict):
+    lines = ['Judge requested revisions before approval.', '', f"Summary: {verdict['summary']}", '']
+    if verdict['findings']:
+        lines.append('Findings:')
+        for item in verdict['findings']:
+            loc = f"{item['file']}:{item['line']}" if item['line'] else item['file']
+            lines.append(f"- [{item['severity']}] {loc}: {item['issue']} (fix: {item['fix']})")
+        lines.append('')
+    if verdict['revision_instructions']:
+        lines.append('Instructions:')
+        lines.append(verdict['revision_instructions'])
+    return '\n'.join(lines).strip() + '\n'
+
+
+def settle_judge(workflow, home, root, row, settings):
+    """Evaluate a completed Fresh Zero-Memory Judge run and route next state."""
+    task_root = root / row['task_id']
+    round_num = int(row['judge_round'])
+    max_rounds = int(settings.get('judge_max_rounds', 4))
+    events_path = task_root / f"judge-events-{row['attempt']}-r{round_num}.jsonl"
+    evidence = json.loads(row['evidence'])
+    raw_output = events_path.read_text(encoding='utf-8') if events_path.is_file() else ''
+    try:
+        verdict = parse_judge_verdict(raw_output)
+    except (ValueError, json.JSONDecodeError):
+        if not evidence.get('judge_malformed_retried') and round_num < max_rounds:
+            next_round = round_num + 1
+            evidence['judge_malformed_retried'] = True
+            task = workflow.board.get_task(workflow.db, row['task_id'])
+            launch_row = {**dict(row), 'body': task.body or task.title}
+            engine = settings.get('worker_engine', 'codex')
+            unit = judge_unit(engine if engine in {'codex', 'agy'} else 'codex',
+                              row['task_id'], row['attempt'], next_round)
+            with workflow.transaction():
+                workflow.db.execute(
+                    'UPDATE john_workflow SET unit=?, judge_round=?, evidence=? WHERE task_id=?',
+                    (unit, next_round, json.dumps(evidence), row['task_id']),
+                )
+            try:
+                launch_judge(home, root, launch_row, settings, next_round)
+            except (RuntimeError, OSError, subprocess.SubprocessError):
+                with workflow.transaction():
+                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                                  (row['task_id'],)).fetchone()
+                    workflow.transition(current, 'blocked', 'judge_exhausted')
+            return
+        with workflow.transaction():
+            evidence['blocker'] = 'judge_malformed_verdict'
+            workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                                (json.dumps(evidence), row['task_id']))
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                          (row['task_id'],)).fetchone()
+            workflow.transition(current, 'blocked', 'judge_exhausted')
+        return
+
+    findings_json = json.dumps(verdict['findings'])
+    if verdict_approved(verdict):
+        evidence['judge_approved'] = True
+        evidence['judge_summary'] = verdict['summary']
+        evidence.pop('judge_malformed_retried', None)
+        with workflow.transaction():
+            workflow.db.execute(
+                'UPDATE john_workflow SET judge_findings=?, evidence=? WHERE task_id=?',
+                (findings_json, json.dumps(evidence), row['task_id']),
+            )
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                          (row['task_id'],)).fetchone()
+            workflow.transition(current, 'blocked', 'judge_approved')
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                      (row['task_id'],)).fetchone()
+        if not workflow.offer(current, evidence):
+            with workflow.transaction():
+                current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                              (row['task_id'],)).fetchone()
+                if current['state'] == 'blocked':
+                    workflow.transition(current, 'blocked', 'approval_invalid')
+        return
+
+    evidence['judge_approved'] = False
+    evidence['judge_summary'] = verdict['summary']
+    evidence.pop('judge_malformed_retried', None)
+    if round_num < max_rounds:
+        revision_file = task_root / 'revision.md'
+        revision_file.write_text(_format_revision_feedback(verdict), encoding='utf-8')
+        try:
+            revision_file.chmod(0o600)
+        except OSError:
+            pass
+        with workflow.transaction():
+            workflow.db.execute(
+                'UPDATE john_workflow SET judge_findings=?, evidence=? WHERE task_id=?',
+                (findings_json, json.dumps(evidence), row['task_id']),
+            )
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                          (row['task_id'],)).fetchone()
+            workflow.transition(current, 'queued', 'judge_revision')
+        return
+
+    with workflow.transaction():
+        workflow.db.execute(
+            'UPDATE john_workflow SET judge_findings=?, evidence=? WHERE task_id=?',
+            (findings_json, json.dumps(evidence), row['task_id']),
+        )
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                      (row['task_id'],)).fetchone()
+        workflow.transition(current, 'blocked', 'judge_exhausted')
+
+
 def tick(home, origin):
     from agent.secret_scope import get_secret
     home = Path(home).resolve()
@@ -280,12 +574,16 @@ def tick(home, origin):
     with exclusive_lock(home / 'runtime/workflow-supervisor.lock'):
         workflow = Workflow(home / 'runtime/john-workflow.db')
         try:
-            rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state IN ('starting','running')").fetchall()
+            rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state IN ('starting','running','judging')").fetchall()
             for row in rows:
                 # No unit after handoff intent means outcome uncertain; do not
                 # create another process. Check persisted expected unit as well.
                 unit = row['unit']
                 alive = bool(unit) and unit_alive(unit)
+                if row['state'] == 'judging':
+                    if not alive:
+                        settle_judge(workflow, home, root, row, settings)
+                    continue
                 evidence = workspace_evidence(root, row)
                 if not alive:
                     automatic_settle(workflow, home, root, row, settings)
@@ -384,6 +682,37 @@ def automatic_settle(workflow, home, root, row, settings):
             workflow.transition(current, 'blocked', 'worker_exit_verifying')
     workflow.reconcile(row['task_id'], evidence)
     if evidence.get('candidate_verified'):
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                      (row['task_id'],)).fetchone()
+        use_judge = bool(current['judge']) if 'judge' in current.keys() else False
+        if use_judge:
+            max_rounds = int(settings.get('judge_max_rounds', 4))
+            next_round = int(current['judge_round']) + 1 if 'judge_round' in current.keys() else 1
+            if next_round > max_rounds:
+                with workflow.transaction():
+                    workflow.transition(current, 'blocked', 'judge_exhausted')
+                return
+            engine = settings.get('worker_engine', 'codex')
+            unit = judge_unit(engine if engine in {'codex', 'agy'} else 'codex',
+                              row['task_id'], row['attempt'], next_round)
+            task = workflow.board.get_task(workflow.db, row['task_id'])
+            launch_row = {**dict(current), 'body': task.body or task.title}
+            with workflow.transaction():
+                workflow.db.execute(
+                    'UPDATE john_workflow SET unit=?, judge_round=? WHERE task_id=?',
+                    (unit, next_round, row['task_id']),
+                )
+                current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                              (row['task_id'],)).fetchone()
+                workflow.transition(current, 'judging', 'judge_review')
+            try:
+                launch_judge(home, root, launch_row, settings, next_round)
+            except (RuntimeError, OSError, subprocess.SubprocessError):
+                with workflow.transaction():
+                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                                  (row['task_id'],)).fetchone()
+                    workflow.transition(current, 'blocked', 'handoff_failed')
+            return
         if not workflow.offer(row, evidence):
             with workflow.transaction():
                 current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
@@ -410,7 +739,7 @@ def recover(home):
     with exclusive_lock(home / 'runtime/workflow-supervisor.lock'):
         workflow = Workflow(database)
         try:
-            rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state IN ('starting','running')").fetchall()
+            rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state IN ('starting','running','judging')").fetchall()
             for row in rows:
                 unit = row['unit']
                 if unit and unit_alive(unit):

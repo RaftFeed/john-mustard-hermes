@@ -26,6 +26,7 @@ SCHEMA = {
                            'description': 'For plan: the full Markdown plan. Required sections: Tujuan, Contoh gagal, '
                                           'Hasil yang diharapkan, Dipertahankan, Berkas, Langkah, Tes penerimaan, Risiko.'},
                        'scope': {'type': 'string', 'description': 'For plan: every file the job may change, one repo path per line.'},
+                       'judge': {'type': 'boolean', 'description': 'Opt-in Fresh Zero-Memory Judge loop (default false). Set true only when owner explicitly asks for loop-judge.'},
                        'recent': {'type': 'boolean', 'description': 'Include up to 20 recent jobs, including terminal jobs, for continuity.'}},
         'required': ['action']}}
 
@@ -44,7 +45,9 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
         caller.require_owner()
         if not isinstance(args, dict) or args.keys() - SCHEMA['parameters']['properties'].keys():
             raise ValueError('Argumen workflow tidak valid.')
-        if any(not isinstance(value, str) for key, value in args.items() if key != 'recent') or ('recent' in args and not isinstance(args['recent'], bool)):
+        bool_keys = {'recent', 'judge'}
+        if (any(not isinstance(value, str) for key, value in args.items() if key not in bool_keys) or
+                any(key in args and not isinstance(args[key], bool) for key in bool_keys)):
             raise ValueError('Field workflow harus berupa teks.')
         action = args.get('action')
         if action not in SCHEMA['parameters']['properties']['action']['enum']:
@@ -71,7 +74,8 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                     raise PermissionError('ID pesan transport diperlukan untuk deduplikasi.')
                 try:
                     result = workflow.plan(caller, caller.chat_id + ':' + message, args.get('title', ''),
-                        args.get('instructions', ''), args.get('scope', ''), args.get('id', ''))
+                        args.get('instructions', ''), args.get('scope', ''), args.get('id', ''),
+                        judge=bool(args.get('judge', False)))
                 except PlanRejected as rejected:
                     return json.dumps({'ok': False, 'rejected': True, 'problems': rejected.problems,
                         'message': 'Rencana ditolak sebelum worker jalan. Perbaiki rencana, atau laporkan ke owner '
@@ -86,7 +90,8 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                 if not message:
                     raise PermissionError('ID pesan transport diperlukan untuk deduplikasi.')
                 result = workflow.enqueue(caller, caller.chat_id + ':' + message,
-                    args.get('title', ''), args.get('instructions', ''))
+                    args.get('title', ''), args.get('instructions', ''),
+                    judge=bool(args.get('judge', False)))
                 # Persist queue before schedule: a scheduling failure must not
                 # lose work or turn a retry into a second job.
                 from .identity import Caller

@@ -46,6 +46,8 @@
     "analysis_idle_seconds": 600,
     "max_active_seconds": 1800,
     "test_timeout_seconds": 180,
+    "judge_max_rounds": 4,
+    "judge_runtime_seconds": 900,
     "supervisor_schedule": "* * * * *"
   },
   "providers.custom.models": {

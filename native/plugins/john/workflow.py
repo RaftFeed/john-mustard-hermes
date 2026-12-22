@@ -24,6 +24,7 @@ def display(value, limit=240):
 
 
 STATE_LABELS = {'queued': 'Mengantre', 'starting': 'Menyiapkan worker', 'running': 'Dikerjakan',
+                'judging': 'Diaudit judge',
                 'interrupted': 'Menunggu lanjut eksplisit', 'blocked': 'Menunggu rekonsiliasi',
                 'awaiting_plan': 'Menunggu persetujuan rencana',
                 'awaiting_approval': 'Menunggu persetujuan', 'approved': 'Disetujui',
@@ -36,6 +37,8 @@ STAGE_LABELS = {'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker
                 'publish_failed': 'Push belum terverifikasi', 'deploy_failed': 'Deploy belum terverifikasi',
                 'revision': 'Revisi diminta', 'plan_review': 'Rencana siap ditinjau',
                 'plan_approved': 'Rencana disetujui', 'auto_approved': 'Sesuai rencana yang disetujui',
+                'judge_review': 'Audit independen', 'judge_revision': 'Revisi dari judge',
+                'judge_approved': 'Lulus audit judge', 'judge_exhausted': 'Batas ronde judge tercapai',
                 'engineering': 'Implementasi', 'preparing': 'Persiapan',
                 'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
                 'resume_authorized': 'Lanjut diizinkan', 'cancelled': 'Dibatalkan',
@@ -119,7 +122,10 @@ class Workflow:
                 token TEXT, unit TEXT, evidence TEXT NOT NULL DEFAULT '{}',
                 steering TEXT NOT NULL DEFAULT '[]', attempt INTEGER NOT NULL DEFAULT 0,
                 fingerprint TEXT, stagnant INTEGER NOT NULL DEFAULT 0,
-                updated REAL NOT NULL);
+                updated REAL NOT NULL,
+                judge INTEGER NOT NULL DEFAULT 0,
+                judge_round INTEGER NOT NULL DEFAULT 0,
+                judge_findings TEXT NOT NULL DEFAULT '[]');
             CREATE TABLE IF NOT EXISTS john_workflow_notices (
                 transition TEXT PRIMARY KEY, task_id TEXT NOT NULL,
                 origin TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', body TEXT NOT NULL);
@@ -128,8 +134,24 @@ class Workflow:
             CREATE TABLE IF NOT EXISTS john_workflow_plans (
                 task_id TEXT PRIMARY KEY REFERENCES tasks(id), plan TEXT NOT NULL, scope TEXT NOT NULL,
                 sha TEXT NOT NULL, steer_sha TEXT NOT NULL, approved_hash TEXT UNIQUE,
-                created REAL NOT NULL);
+                created REAL NOT NULL,
+                judge INTEGER NOT NULL DEFAULT 0);
         ''')
+        self._migrate_judge_columns()
+
+    def _migrate_judge_columns(self):
+        existing_wf = {row['name'] for row in self.db.execute('PRAGMA table_info(john_workflow)')}
+        for name, ddl in (
+            ('judge', 'INTEGER NOT NULL DEFAULT 0'),
+            ('judge_round', 'INTEGER NOT NULL DEFAULT 0'),
+            ('judge_findings', "TEXT NOT NULL DEFAULT '[]'"),
+        ):
+            if name not in existing_wf:
+                self.db.execute(f'ALTER TABLE john_workflow ADD COLUMN {name} {ddl}')
+        existing_plans = {row['name'] for row in self.db.execute('PRAGMA table_info(john_workflow_plans)')}
+        if 'judge' not in existing_plans:
+            self.db.execute('ALTER TABLE john_workflow_plans ADD COLUMN judge INTEGER NOT NULL DEFAULT 0')
+        self.db.commit()
 
     def close(self):
         self.db.close()
@@ -192,7 +214,10 @@ class Workflow:
         state = row['state']
         if max_attempts is None:
             from .workflow_supervisor import policy
-            max_attempts = policy(self.home)['max_attempts']
+            settings = policy(self.home)
+            max_attempts = settings['max_attempts']
+            if 'judge' in row.keys() and row['judge']:
+                max_attempts = max(max_attempts, int(settings.get('judge_max_rounds', 4)))
         capped = row['attempt'] >= max_attempts
         uncertain = proof.get('uncertain_effects', True)
         blockers = {'uncommitted_changes': 'Perubahan belum di-commit',
@@ -209,6 +234,7 @@ class Workflow:
             blocker = 'Batas percobaan tercapai; owner perlu memutuskan scope baru'
         next_action = ('Operator periksa efek dan pastikan worker berhenti' if uncertain else 'Owner dapat meminta resume') if state in {'blocked', 'interrupted'} else {
             'queued': 'Tunggu supervisor; antrean serial', 'starting': 'Tunggu handoff worker',
+            'judging': 'Tunggu hasil audit independen judge',
             'approved': 'Menunggu pemeriksaan ulang SHA sebelum push',
             'publishing': 'Tunggu verifikasi main, jangan ulangi push',
             'deploying': 'Tunggu GitHub Actions dan pemeriksaan layanan',
@@ -253,6 +279,12 @@ class Workflow:
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
             next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
+        keys = row.keys()
+        raw_findings = row['judge_findings'] if 'judge_findings' in keys else '[]'
+        try:
+            findings = json.loads(raw_findings) if raw_findings else []
+        except (ValueError, TypeError):
+            findings = []
         return {**review, 'task_id': row['task_id'], 'title': display(task.title), 'goal': display(task.body, 600),
                 'state': state, 'state_label': STATE_LABELS.get(state, 'Perlu diperiksa'),
                 'stage': row['stage'] if row['stage'] in STAGE_LABELS else 'engineering',
@@ -260,6 +292,9 @@ class Workflow:
                 'evidence': flags, 'blocker': blocker, 'next_action': next_action,
                 'attempts': row['attempt'], 'max_attempts': max_attempts,
                 'supervisor_active': proof.get('supervisor_active'),
+                'judge': bool(row['judge']) if 'judge' in keys else False,
+                'judge_round': int(row['judge_round']) if 'judge_round' in keys else 0,
+                'judge_findings': findings,
                 'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
@@ -271,11 +306,12 @@ class Workflow:
             (' ORDER BY sequence DESC LIMIT 20' if recent else ' ORDER BY sequence LIMIT 20'), caller.aliases).fetchall()
         return [self.summary(row, max_attempts) for row in (reversed(rows) if recent else rows)]
 
-    def enqueue(self, caller, request_key, title, body):
+    def enqueue(self, caller, request_key, title, body, *, judge=False):
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, body)) or
                 not request_key or len(request_key) > 256 or not title.strip() or
-                len(title) > 240 or not body.strip() or len(body) > 24000):
+                len(title) > 240 or not body.strip() or len(body) > 24000 or
+                not isinstance(judge, bool)):
             raise ValueError('Permintaan pekerjaan tidak valid.')
         # Native create_task has a pre-transaction idempotency lookup; serialize
         # that lookup and our extension insert under its supported outer txn.
@@ -287,26 +323,29 @@ class Workflow:
             ident = self.board.create_task(self.db, title=title, body=body,
                 initial_status='blocked', created_by='john-owner-workflow',
                 idempotency_key='john:' + request_key, workspace_kind='scratch')
-            self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,updated) VALUES(?,?,?,?,?)',
-                            (ident, caller.chat_id, request_key, 'queued', self.clock()))
+            self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,updated,judge) VALUES(?,?,?,?,?,?)',
+                            (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0))
         return self.decode(self.owned(caller, ident))
 
-    def plan(self, caller, request_key, title, text, scope, ident=''):
+    def plan(self, caller, request_key, title, text, scope, ident='', *, judge=False):
         """Store a plan for owner review. Nothing runs until `approve_plan`."""
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, text, scope)) or
-                not title.strip() or len(title) > 240 or not text.strip()):
+                not title.strip() or len(title) > 240 or not text.strip() or
+                not isinstance(judge, bool)):
             raise ValueError('Rencana tidak valid.')
         paths = scope_paths(scope)
         problems = plan_problems(text, paths, Path(__file__).resolve().parents[3])
         if problems:
             raise PlanRejected(problems)
+        judge_flag = 1 if judge else 0
         with self.transaction():
             if ident:
                 row = self.owned(caller, ident)
                 if row['state'] != 'awaiting_plan':
                     raise ValueError('Rencana hanya bisa diganti sebelum disetujui.')
                 self.db.execute('UPDATE tasks SET title=?, body=? WHERE id=?', (title, text, ident))
+                self.db.execute('UPDATE john_workflow SET judge=? WHERE task_id=?', (judge_flag, ident))
             else:
                 existing = self.db.execute('SELECT task_id FROM john_workflow WHERE request_key=?',
                                            (request_key,)).fetchone()
@@ -315,13 +354,15 @@ class Workflow:
                 ident = self.board.create_task(self.db, title=title, body=text,
                     initial_status='blocked', created_by='john-owner-workflow',
                     idempotency_key='john:' + request_key, workspace_kind='scratch')
-                self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,stage,updated) '
-                                'VALUES(?,?,?,?,?,?)',
-                                (ident, caller.chat_id, request_key, 'awaiting_plan', 'plan_review', self.clock()))
+                self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,stage,updated,judge) '
+                                'VALUES(?,?,?,?,?,?,?)',
+                                (ident, caller.chat_id, request_key, 'awaiting_plan', 'plan_review',
+                                 self.clock(), judge_flag))
             row = self.owned(caller, ident)
             self.db.execute('INSERT OR REPLACE INTO john_workflow_plans'
-                            '(task_id,plan,scope,sha,steer_sha,approved_hash,created) VALUES(?,?,?,?,?,NULL,?)',
-                            (ident, text, json.dumps(paths), text_sha(text), text_sha(row['steering']), self.clock()))
+                            '(task_id,plan,scope,sha,steer_sha,approved_hash,created,judge) VALUES(?,?,?,?,?,NULL,?,?)',
+                            (ident, text, json.dumps(paths), text_sha(text), text_sha(row['steering']),
+                             self.clock(), judge_flag))
         return self.decode(self.owned(caller, ident))
 
     def approve_plan(self, caller, ident, sha12, message_id):
@@ -394,7 +435,7 @@ class Workflow:
                     raise ValueError('Efek belum direkonsiliasi; jangan ulangi mutasi.')
                 self.transition(row, 'queued', 'resume_authorized')
             elif action == 'cancel':
-                if row['state'] in {'starting', 'running'}:
+                if row['state'] in {'starting', 'running', 'judging'}:
                     raise ValueError('Hentikan dan rekonsiliasi worker sebelum batal.')
                 if row['unit'] and not json.loads(row['evidence']).get('worker_stopped'):
                     raise ValueError('Buktikan worker berhenti sebelum membatalkan antrean.')
@@ -522,7 +563,7 @@ class Workflow:
         """Evidence is operator-read receipt, never a chat-supplied success flag."""
         with self.transaction():
             row = self.db.execute('SELECT * FROM john_workflow WHERE task_id=? AND token=?', (ident, token)).fetchone()
-            if not row or row['state'] not in {'starting', 'running'}:
+            if not row or row['state'] not in {'starting', 'running', 'judging'}:
                 raise ValueError('Worker capability stale.')
             fingerprint = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
             stale = row['stagnant'] + 1 if fingerprint == row['fingerprint'] else 0
@@ -531,7 +572,8 @@ class Workflow:
             if not alive:
                 # Even a receipt after commit/push cannot restart itself. A later
                 # explicit resume sees reconciled effects and preserves SHA proof.
-                self.transition(row, 'interrupted', 'worker_stopped_wait_resume')
+                stopped_stage = 'gateway_restarted' if evidence.get('stage') == 'gateway_restarted' else 'worker_stopped_wait_resume'
+                self.transition(row, 'interrupted', stopped_stage)
             elif stale >= stagnant_limit:
                 self.transition(row, 'blocked', 'stagnant_stop_reconcile')
             else:

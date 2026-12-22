@@ -16,7 +16,9 @@ ALLOWED = (r'(?:native/plugins/john(?:_hour)?/[a-z][a-z0-9_]*\.py|'
            r'skills/(?:[a-z0-9][a-z0-9_-]*\.md|[a-z0-9][a-z0-9_-]*/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+)|'
            r'native/personal_wa/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+|'
            r'native/model_tiers\.json|'
-           r'native/scripts/bridge_resilience\.py)')
+           r'native/scripts/bridge_resilience\.py|'
+           r'native/host/HEARTBEAT\.md|'
+           r'native/scripts/pair_[a-z0-9_]+\.py)')
 
 # Gate and workflow engine, owner identity and approval, ingress, locks, router/
 # self-update skills and release tooling stay closed: a worker that could edit
@@ -37,9 +39,10 @@ REVIEW_FILES = frozenset({
     'native/plugins/john/store.py',
     'native/model_tiers.json',
     'native/scripts/bridge_resilience.py',
+    'native/host/HEARTBEAT.md',
 })
 
-REVIEW_PREFIXES = ('skills/', 'native/personal_wa/')
+REVIEW_PREFIXES = ('skills/', 'native/personal_wa/', 'native/scripts/pair_')
 
 NEW_TEST = re.compile(r'native/tests/test_\w+\.py|tests/[\w.-]+\.test\.js')
 

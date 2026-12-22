@@ -143,6 +143,87 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
     return None, None, None
 
 
+def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=1):
+    """Build read-only bwrap command for a Fresh Zero-Memory Judge worker."""
+    round_num = int(round_num)
+    if round_num < 1:
+        raise ValueError('round_num must be >= 1')
+    work = Path(work)
+    task = work.parent
+    host_home = Path(home_dir) if home_dir is not None else Path.home()
+    exe_name = Path(argv[0]).name
+    judge_task = task / 'judge-task.md'
+    if exe_name == 'codex':
+        auth = host_home / '.codex/auth.json'
+        if not auth.is_file():
+            raise RuntimeError('Codex official auth.json unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        codex_home = task / f'codex-home-judge-{round_num}'
+        codex_home.mkdir(parents=True, mode=0o700, exist_ok=True)
+        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', path_env,
+            '--setenv', 'CODEX_HOME', SANDBOX_CODEX_HOME,
+            '--bind', str(codex_home), SANDBOX_CODEX_HOME,
+            '--ro-bind', str(auth), f'{SANDBOX_CODEX_HOME}/auth.json']
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=True)
+        args.extend(['--ro-bind', str(work), str(work), '--chdir', str(work),
+                     '--ro-bind', str(judge_task), str(judge_task)])
+        return args, [resolved_exe, *argv[1:]], judge_task
+    if exe_name == 'agy':
+        gemini_dir = host_home / '.gemini'
+        if not gemini_dir.is_dir():
+            raise RuntimeError('Antigravity official ~/.gemini directory unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        agy_state = task / f'agy-state-judge-{round_num}'
+        (agy_state / 'cache').mkdir(parents=True, mode=0o700, exist_ok=True)
+        (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
+        agy_gemini = task / f'agy-gemini-judge-{round_num}'
+        (agy_gemini / 'antigravity-cli').mkdir(parents=True, mode=0o700, exist_ok=True)
+        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', path_env,
+            '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
+            '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
+            '--bind', str(agy_state), SANDBOX_AGY_STATE,
+            '--bind', str(agy_gemini), '/tmp/home/.gemini']
+        for rel in ('antigravity-cli/antigravity-oauth-token-unified', 'antigravity-unified-session',
+                    'antigravity-cli/installation_id', 'oauth_creds.json', 'settings.json'):
+            src = gemini_dir / rel
+            if src.is_file():
+                args.extend(['--ro-bind', str(src), f'/tmp/home/.gemini/{rel}'])
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=False)
+        args.extend(['--ro-bind', str(work), str(work), '--chdir', str(work),
+                     '--ro-bind', str(judge_task), str(judge_task)])
+        return args, [resolved_exe, *argv[1:]], None
+    raise RuntimeError('Unsupported judge engine: ' + exe_name)
+
+
+def judge_worker(work, round_num, argv):
+    script_path = Path(__file__).resolve()
+    install_root = next((p for p in script_path.parents if (p / 'bin/node').exists()), None)
+    args, exec_argv, stdin_path = build_judge_args(
+        work, argv, install_root=install_root, round_num=round_num,
+    )
+    if stdin_path is not None:
+        with stdin_path.open('rb') as prompt_file:
+            subprocess.run([*args, *exec_argv], stdin=prompt_file, check=True)
+    else:
+        subprocess.run([*args, *exec_argv], check=True)
+
+
 def worker(work, argv):
     task = work.parent
     exe_name = Path(argv[0]).name
@@ -273,6 +354,13 @@ def checks(work, root, timeout, runtime, run):
 
 
 if __name__ == '__main__':
-    work = Path(sys.argv[1]).resolve(strict=True)
-    worker(work, sys.argv[3:])
-    (work.parent / ('worker-ok-' + str(int(sys.argv[2])))).touch(exist_ok=False)
+    if len(sys.argv) >= 5 and sys.argv[1] == '--judge':
+        work = Path(sys.argv[2]).resolve(strict=True)
+        attempt = int(sys.argv[3])
+        round_num = int(sys.argv[4])
+        judge_worker(work, round_num, sys.argv[5:])
+        (work.parent / f'judge-ok-{attempt}-r{round_num}').touch(exist_ok=False)
+    else:
+        work = Path(sys.argv[1]).resolve(strict=True)
+        worker(work, sys.argv[3:])
+        (work.parent / ('worker-ok-' + str(int(sys.argv[2])))).touch(exist_ok=False)

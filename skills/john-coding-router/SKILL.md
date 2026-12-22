@@ -25,6 +25,9 @@ Run these four steps before planning, editing, or delegating:
    guess, never `sed` deploy-managed configs, and never patch `hermes-source`
    directly.
 3. **Route cleanly by target repository** (Route A vs Route B below).
+   - **Lightweight WA pre-plan discovery:** For multi-file or ambiguous
+     features, ask 1-2 short batches of focused questions in owner DM before
+     planning or delegating. Small clear bugfixes skip straight to plan/execution.
 4. **Verify real behavior before reporting done.** Never claim success from
    worker prose alone; report verified test exit status, diff/SHA, and any
    unverified live checks separately.
@@ -40,9 +43,13 @@ Hand off **exclusively** to `john-self-update`:
 - Wait for owner `acc <task_id> <sha12>`. Tier 1 in-plan candidates publish
   after verification; Tier 2 changes (`tools.py`, `schemas.py`, `store.py`,
   non-router/non-self-update `skills/`, `native/personal_wa/`,
-  `native/model_tiers.json`, `native/scripts/bridge_resilience.py`, or
+  `native/model_tiers.json`, `native/scripts/bridge_resilience.py`,
+  `native/scripts/pair_*.py`, `native/host/HEARTBEAT.md`, or
   explicitly planned existing test files) always require owner
   `setujui <task_id> <sha12>`.
+- **Opt-in Fresh Zero-Memory Judge:** Pass `judge=true` to `john_workflow plan` /
+  `start` **ONLY** when Lord Rafid explicitly asks for `loop-judge` (e.g.,
+  `"pake loop judge ya"` / `"/loop-judge"`). Default is always `false`.
 - Never edit John's repo, `hermes-source`, live `config.yaml`, or managed
   skills directly from chat/terminal. Never push directly to `main` or run
   manual `deploy_host.py` units.
@@ -64,5 +71,9 @@ For coding tasks on non-John repositories in the VPS workspace:
   in the worker brief.
 - Keep arguments safely quoted (never interpolate raw WhatsApp text into shell
   commands; pass task text via a private prompt file or stdin).
+- **Opt-in Fresh Zero-Memory Judge (Route B):** Invoke
+  `python3 <release>/native/scripts/vps_judge_loop.py --repo <path> --plan-file <path> --engine codex|agy`
+  **ONLY** when Lord Rafid explicitly asks for `loop-judge` on that VPS repo
+  (e.g., `"pake loop judge ya"` / `"/loop-judge"`). Default is single-pass.
 - After the worker finishes, inspect `git status --short`, `git diff --stat`,
   and real test outputs before reporting back to Lord Rafid.

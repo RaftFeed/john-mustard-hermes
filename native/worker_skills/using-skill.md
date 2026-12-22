@@ -9,8 +9,13 @@ Apply this 4-step gate on every coding task before editing a single file.
 3. **Select only relevant worker skills:**
    - Default for all code edits: `ponytail.md` (lite: minimal complete diff).
    - Bug, regression, or unexpected failure: `systematic-debugging.md` before proposing any fix.
+   - Revision rounds or broken builds/tests: `build-error-resolver.md`.
+   - Heavy/existing module cleanup without behavior drift: `safe-refactoring.md`.
+   - New tools, schemas, adapters, or module boundaries: `api-and-interface-design.md`.
    - New helper, integration, or dependency check: `search-first.md` first.
    - Auth, inputs, SQL, shell commands, paths, secrets, or trust boundaries: `security-review.md`.
+   - Web UI / `dashboard/` changes (conditional): `frontend-design.md`.
+   - Independent read-only audit (`loop-judge`): `judge-rubric.md`.
    - Docs, comments, or summaries: `noslop.md`.
    - Behavior or contract changes: `project-context.md`.
 4. **Verify before finishing.** Follow `verification-before-completion.md`. Run fresh tests and inspect `git diff` / `git status` before concluding.

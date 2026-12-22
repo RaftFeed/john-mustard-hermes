@@ -28,26 +28,36 @@ Never route a technical task through personal todos or the agenda. For any John 
      from assumptions about code you did not read.
    - Tell the owner the route in one line: *plan, `acc`, worker, tests, publish,
      deploy; I will report when it is done.*
+   - **Lightweight WA pre-plan discovery (`interview` / `brainstorming` light mode):**
+     For multi-file or ambiguous features, ask 1-2 short batches of focused
+     clarifying questions in owner DM before drafting `john_workflow plan`.
+     Small clear bugfixes skip straight to plan.
 2. **Plan.** Write the plan from [the template](references/plan-template.md) with
    all eight sections (including concrete `file:line`/symbol evidence in
    `Contoh gagal` and `Langkah`), then call `john_workflow plan` with `title`,
    `instructions` (the Markdown) and `scope` (every file the job may change,
    one repo path per line, exact paths only). Name new regression test files
    (or existing test files only when an existing assertion genuinely changes).
+   - **Opt-in Fresh Zero-Memory Judge (`judge=true`):** Pass `judge=true` to
+     `john_workflow plan` / `start` **ONLY** when Lord Rafid explicitly asks
+     for `loop-judge` (e.g., `"pake loop judge ya"` / `"/loop-judge"`). Default
+     is always `judge=false`. Never auto-enable it on complex builds without
+     an explicit request.
    - The tool checks the scope against the same rules as the push gate. If it
      answers `rejected`, report each problem in plain words and stop. Offer to
      split off the part a worker may do. Hard-blocked paths (six frozen files,
      `workflow*.py`, `identity.py`, `inbound.py`, `wa_hooks.py`, `locks.py`,
-     `local_machine.py`, `docs/AI_RULES.md`, `native/host/`, `native/worker_skills/`,
-     `skills/john-self-update/`, `skills/john-coding-router/`, `native/scripts/`
-     other than `bridge_resilience.py`, `.github/`, `package.json`) go to the
+     `local_machine.py`, `docs/AI_RULES.md`, `native/host/` other than `HEARTBEAT.md`,
+     `native/worker_skills/`, `skills/john-self-update/`, `skills/john-coding-router/`,
+     `native/scripts/` other than `bridge_resilience.py` and `pair_*.py`, `.github/`, `package.json`) go to the
      owner's own coding agent. Never patch them from chat or terminal, never
      push, never edit live config or `hermes-source`. A casual "gas" after a
      rejection does not change the policy.
    - If the plan includes any **Tier 2** path (`tools.py`, `schemas.py`,
      `store.py`, `skills/<name>/**` excluding `john-self-update` and
      `john-coding-router`, `native/personal_wa/**`, `native/model_tiers.json`,
-     `native/scripts/bridge_resilience.py`, or an existing test file), inform
+     `native/scripts/bridge_resilience.py`, `native/scripts/pair_*.py`,
+     `native/host/HEARTBEAT.md`, or an existing test file), inform
      the owner upfront when presenting the plan that `setujui <task_id> <sha12>`
      will still be required after verification.
    - Send the owner the plan: a short summary (goal, files, Tier 2 review note
