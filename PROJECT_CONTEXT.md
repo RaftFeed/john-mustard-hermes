@@ -238,6 +238,17 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-22, Heartbeat proactive signal dedup & existing-todo reminder
+  phrasing fix (loop-judge approved in 1 round).** Deduplicated overlapping
+  `proactive_*` signals in `heartbeat.py` (`collect_signals`) against
+  `todo_overdue`, `commitment_due`, `personal_wa_pending`, and `email_pending`
+  (fixing `test_recent_activity_defers_before_llm_claim_or_cooldown` so VPS
+  deploy gate passes) while preserving `proactive_prompts` recording for
+  delivered `todo_overdue` signals. Clarified `native/host/HEARTBEAT.md` so
+  `todo_urgent`/`todo_overdue` reminders explicitly frame already-saved todos
+  instead of ambiguous "perlu dicatet" phrasing. Added regression test in
+  `native/tests/test_proactive.py`. Frozen files untouched.
+
 - **2026-12-22, Dev workflow upgrade Approach 3 (opt-in Route A/B loop-judge,
   expanded worker_skills, WA pre-plan discovery & Tier-2 scope; loop-judge
   approved in 2 rounds).** Added strictly opt-in Fresh Zero-Memory Judge

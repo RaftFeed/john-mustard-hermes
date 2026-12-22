@@ -606,12 +606,40 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     try:
         from .email_store import EmailStore, resolve_email_config
         from .proactive import collect_proactive_signals
+        existing_overdue_todo_ids = {
+            int(s['id']) for s in signals if s.get('kind') == 'todo_overdue' and s.get('id') is not None
+        }
+        existing_commitment_ids = {
+            str(s['id']) for s in signals if s.get('kind') == 'commitment_due' and s.get('id') is not None
+        }
+        has_wa_pending = any(s.get('kind') == 'personal_wa_pending' for s in signals)
+        has_email_pending = any(s.get('kind') == 'email_pending' for s in signals)
         ecfg = resolve_email_config(install_root=install_root, knowledge_root=knowledge_root)
         estore = EmailStore(ecfg['db_path']) if ecfg['db_path'].is_file() else None
         try:
-            signals.extend(collect_proactive_signals(
+            for item in collect_proactive_signals(
                 store, aliases, email_store=estore, knowledge_root=knowledge_root, now_ts=now_ts
-            ))
+            ):
+                kind = item.get('kind')
+                ref_ids = item.get('ref_ids') or {}
+                if (
+                    kind == 'proactive_checkin'
+                    and item.get('source_kind') == 'overdue_check'
+                    and ref_ids.get('todo_id') in existing_overdue_todo_ids
+                ):
+                    continue
+                if (
+                    kind == 'proactive_open_loop'
+                    and ref_ids.get('commitment_id') is not None
+                    and str(ref_ids.get('commitment_id')) in existing_commitment_ids
+                ):
+                    continue
+                if kind == 'proactive_pending' and (
+                    (has_wa_pending and 'personal_wa_pending_id' in ref_ids)
+                    or (has_email_pending and 'email_pending_id' in ref_ids)
+                ):
+                    continue
+                signals.append(item)
         finally:
             if estore is not None:
                 estore.close()
@@ -1229,6 +1257,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             proactive_items = [
                 item for item in fresh
                 if str(item.get('kind') or '').startswith('proactive_')
+                or (item.get('kind') == 'todo_overdue' and item.get('id') is not None)
             ]
             if proactive_items:
                 try:
@@ -1236,6 +1265,15 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     for item in proactive_items:
                         if item.get('kind') == 'proactive_followup' and item.get('prompt_id'):
                             bump_followup(store, int(item['prompt_id']), now_ts=now_ts)
+                        elif item.get('kind') == 'todo_overdue':
+                            record_prompt(
+                                store,
+                                source_kind='overdue_check',
+                                ref_ids={'todo_id': int(item['id'])},
+                                summary=f"tugas '{item.get('title') or ''}' (lewat deadline)",
+                                fingerprint=f"proactive:overdue:{item['id']}",
+                                now_ts=now_ts,
+                            )
                         else:
                             record_prompt(
                                 store,

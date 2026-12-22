@@ -280,6 +280,46 @@ class ProactiveEngineTests(unittest.TestCase):
         self.assertTrue(len(open_prompts) >= 1)
         self.assertTrue(any('Revisi Bab 2' in p['summary'] for p in open_prompts))
 
+    def test_collect_signals_deduplicates_overdue_todo_while_keeping_net_new_proactive(self):
+        from john.heartbeat import collect_signals
+
+        base = now_ms()
+        with self.store.db:
+            cur = self.store.db.execute(
+                "INSERT INTO todos (chat_id, task, done, created_at, deadline) VALUES (?, 'Overdue A', 0, ?, ?)",
+                (self.owner_id, base - 2 * 86400 * 1000, base - 3600 * 1000),
+            )
+            overdue_id = int(cur.lastrowid)
+            cur = self.store.db.execute(
+                "INSERT INTO todos (chat_id, task, done, created_at, deadline) VALUES (?, 'Undated B', 0, ?, NULL)",
+                (self.owner_id, base - 2 * 86400 * 1000),
+            )
+            undated_id = int(cur.lastrowid)
+
+        sigs = collect_signals(
+            self.store,
+            (self.owner_id,),
+            now=base,
+            home=self.root / 'home',
+            knowledge_root=self.root / 'knowledge',
+        )
+        overdue_primary = [s for s in sigs if s.get('kind') == 'todo_overdue' and s.get('id') == overdue_id]
+        overdue_dup = [
+            s for s in sigs
+            if s.get('kind') == 'proactive_checkin'
+            and s.get('source_kind') == 'overdue_check'
+            and (s.get('ref_ids') or {}).get('todo_id') == overdue_id
+        ]
+        undated_proactive = [
+            s for s in sigs
+            if s.get('kind') == 'proactive_checkin'
+            and s.get('source_kind') == 'undated_todo'
+            and (s.get('ref_ids') or {}).get('todo_id') == undated_id
+        ]
+        self.assertEqual(len(overdue_primary), 1)
+        self.assertEqual(overdue_dup, [])
+        self.assertEqual(len(undated_proactive), 1)
+
 
 if __name__ == '__main__':
     unittest.main()
