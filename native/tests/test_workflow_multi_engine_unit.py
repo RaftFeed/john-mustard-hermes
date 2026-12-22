@@ -147,9 +147,56 @@ class MultiEngineUnitTests(unittest.TestCase):
             prompt = (task / 'task.md').read_text(encoding='utf-8')
             self.assertIn('/tmp/home/.agents/skills/', prompt)
             self.assertIn('ponytail.md', prompt)
+            for skill in (
+                'build-error-resolver.md',
+                'safe-refactoring.md',
+                'api-and-interface-design.md',
+                'frontend-design.md',
+            ):
+                self.assertIn(skill, prompt)
+            self.assertIn('HERMES_SOURCE', prompt)
             self.assertIn('git log -n 5 -p', prompt)
             self.assertIn('PROJECT_CONTEXT.md', prompt)
             self.assertIn('Tier 2', prompt)
+
+    def test_automatic_settle_writes_sanitized_revision_feedback_on_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'home/profiles/owner'
+            home.mkdir(parents=True)
+            owner = Caller('12345', ('12345',), True)
+            with patch.dict(sys.modules, BOARD):
+                w = Workflow(home / 'runtime/john-workflow.db')
+                try:
+                    job = w.enqueue(owner, 'retry-1', 'Fix test', 'Body')
+                    row = w.claim()
+                    task_dir = root / job['task_id']
+                    task_dir.mkdir(parents=True, exist_ok=True)
+                    (task_dir / 'verify-failure.log').write_text(
+                        '[Hermes unittest] exit 1\n'
+                        'Error at /home/secret/foo.py token=supersecret123\n'
+                        'AssertionError: expected 1 got 2\n',
+                        encoding='utf-8',
+                    )
+                    proof = {
+                        'acceptance_verified': False,
+                        'uncertain_effects': False,
+                        'safe_local_retry': True,
+                        'blocker': 'verification_tests_failed',
+                        'tests': [{'argv': ['Hermes unittest'], 'exit': 1}],
+                    }
+                    with patch('john.workflow_verify.verify', return_value=proof):
+                        supervisor.automatic_settle(w, home, root, row, {'max_attempts': 2})
+                    state = w.owned(owner, job['task_id'])['state']
+                    self.assertEqual(state, 'queued')
+                    rev = (task_dir / 'revision.md').read_text(encoding='utf-8')
+                    self.assertIn('verification_tests_failed', rev)
+                    self.assertIn('Hermes unittest', rev)
+                    self.assertIn('AssertionError: expected 1 got 2', rev)
+                    self.assertNotIn('/home/secret', rev)
+                    self.assertNotIn('supersecret123', rev)
+                finally:
+                    w.close()
 
 
 class SandboxHardeningTests(unittest.TestCase):
@@ -315,6 +362,59 @@ class SandboxHardeningTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, sources)
             self.assertNotIn('--share-net', args)
+
+    def test_build_worker_args_mounts_pinned_python_workspace_and_hermes_source_ro(self):
+        for exe_name in ('codex', 'agy'):
+            with self.subTest(engine=exe_name), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                fake_home = base / 'host-home'
+                if exe_name == 'codex':
+                    auth = fake_home / '.codex/auth.json'
+                    auth.parent.mkdir(parents=True)
+                    auth.write_text('{"token":"fixture"}')
+                else:
+                    tok = fake_home / '.gemini/antigravity-cli/antigravity-oauth-token-unified'
+                    tok.parent.mkdir(parents=True)
+                    tok.write_text('fixture')
+                node_prefix = base / 'node-runtime/v24.0.0'
+                (node_prefix / 'bin').mkdir(parents=True)
+                (node_prefix / 'bin/node').write_text('node')
+                exe = node_prefix / f'bin/{exe_name}'
+                exe.write_text(exe_name)
+
+                install_root = base / 'install'
+                py_env = install_root / 'gen/venv'
+                py_exe = py_env / 'bin/python'
+                py_exe.parent.mkdir(parents=True)
+                py_exe.write_text('python')
+                workspace = install_root / 'gen/workspace'
+                (workspace / 'agent').mkdir(parents=True)
+                (workspace / 'agent/__init__.py').write_text('')
+                (install_root / 'launchers').mkdir(parents=True)
+                (install_root / 'launchers/receive-deploy-python').write_text(str(py_exe))
+                hermes_source = install_root / 'hermes-source'
+                hermes_source.mkdir(parents=True)
+
+                task = base / 't_w'
+                work = task / 'worktree'
+                (work / '.git').mkdir(parents=True)
+                (task / 'task.md').write_text('prompt')
+                (task / 'steering.json').write_text('[]')
+
+                args, _, _ = sandbox.build_worker_args(
+                    work, [str(exe), 'exec', '-'], home_dir=fake_home, install_root=install_root,
+                )
+                ro_binds = [(args[i + 1], args[i + 2]) for i, a in enumerate(args) if a == '--ro-bind']
+                rw_binds = [(args[i + 1], args[i + 2]) for i, a in enumerate(args) if a == '--bind']
+                self.assertIn((str(work), str(work)), rw_binds)
+                self.assertIn((str(work / '.git'), str(work / '.git')), ro_binds)
+                self.assertIn((str(py_env), str(py_env)), ro_binds)
+                self.assertIn((str(workspace), str(workspace)), ro_binds)
+                self.assertIn((str(hermes_source), str(hermes_source)), ro_binds)
+                path_val = args[args.index('PATH') + 1]
+                self.assertTrue(path_val.startswith(f'{py_exe.parent}:{node_prefix.resolve()}/bin:'))
+                self.assertEqual(args[args.index('HERMES_SOURCE') + 1], str(hermes_source))
+                self.assertEqual(args[args.index('PYTHONDONTWRITEBYTECODE') + 1], '1')
 
 
 if __name__ == '__main__':

@@ -81,6 +81,7 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
     task = work.parent
     host_home = Path(home_dir) if home_dir is not None else Path.home()
     exe_name = Path(argv[0]).name
+    python, extra_ro_dirs, hermes_source = _resolve_judge_python_env(install_root)
     if exe_name == 'codex':
         auth = host_home / '.codex/auth.json'
         if not auth.is_file():
@@ -89,15 +90,20 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         node_dir = resolve_node_dir(argv[0], install_root=install_root)
         codex_home = task / 'codex-home'
         codex_home.mkdir(parents=True, mode=0o700, exist_ok=True)
-        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', path_env,
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
             '--setenv', 'CODEX_HOME', SANDBOX_CODEX_HOME,
             '--bind', str(codex_home), SANDBOX_CODEX_HOME,
             '--ro-bind', str(auth), f'{SANDBOX_CODEX_HOME}/auth.json']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
         if node_dir is not None:
             args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=True)
@@ -117,14 +123,16 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
         agy_gemini = task / 'agy-gemini'
         (agy_gemini / 'antigravity-cli').mkdir(parents=True, mode=0o700, exist_ok=True)
-        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', path_env,
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
             '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
             '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
             '--bind', str(agy_state), SANDBOX_AGY_STATE,
             '--bind', str(agy_gemini), '/tmp/home/.gemini']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
         for rel in ('antigravity-cli/antigravity-oauth-token-unified', 'antigravity-unified-session',
                     'antigravity-cli/installation_id', 'oauth_creds.json', 'settings.json'):
             src = gemini_dir / rel
@@ -132,6 +140,9 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
                 args.extend(['--ro-bind', str(src), f'/tmp/home/.gemini/{rel}'])
         if node_dir is not None:
             args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=False)
@@ -176,8 +187,14 @@ def _resolve_judge_python_env(install_root):
             pass
 
     if python is not None:
-        for candidate in (python.parents[1], python.resolve().parents[1]):
-            _add_dir(candidate)
+        if len(python.parents) > 1:
+            _add_dir(python.parents[1])
+        try:
+            resolved_python = python.resolve()
+            if len(resolved_python.parents) > 1:
+                _add_dir(resolved_python.parents[1])
+        except OSError:
+            pass
         try:
             workspace = python.parents[2] / 'workspace'
             if python.parents[1].name == 'venv' and (workspace / 'agent/__init__.py').is_file():
@@ -308,7 +325,13 @@ def worker(work, argv):
     exe_name = Path(argv[0]).name
     if exe_name in {'codex', 'agy'}:
         script_path = Path(__file__).resolve()
-        install_root = next((p for p in script_path.parents if (p / 'bin/node').exists()), None)
+        install_root = next(
+            (p for p in script_path.parents
+             if (p / 'bin/node').exists()
+             or (p / 'hermes-source').is_dir()
+             or (p / 'launchers/receive-deploy-python').is_file()),
+            None,
+        )
         args, exec_argv, stdin_path = build_worker_args(work, argv, install_root=install_root)
         if stdin_path is not None:
             with stdin_path.open('rb') as prompt_file:
@@ -379,6 +402,19 @@ def export(work, revision, copy):
             files.extractall(copy, filter='data')
 
 
+def _write_verify_failure(task_root, header, output, *, append=False, limit=2500):
+    failure_log = Path(task_root) / 'verify-failure.log'
+    tail = str(output or '')[-limit:].strip()
+    chunk = f'{header}\n{tail}\n' if tail else f'{header}\n'
+    try:
+        mode = 'a' if append else 'w'
+        with failure_log.open(mode, encoding='utf-8') as stream:
+            stream.write(chunk)
+        failure_log.chmod(0o600)
+    except OSError:
+        pass
+
+
 def regression(work, root, timeout, runtime, run, base, path):
     """The new test must distinguish the old behavior from the proposed fix."""
     source = root / 'hermes-source'
@@ -396,15 +432,21 @@ def regression(work, root, timeout, runtime, run, base, path):
             if revision == base:
                 failed = r'^FAIL: test' if native else r'^not ok \d+ '
                 if receipt['exit'] != 1 or not re.search(failed, output, re.M):
-                    raise RuntimeError('New test did not reproduce a failure on the baseline.')
+                    msg = 'New test did not reproduce a failure on the baseline.'
+                    _write_verify_failure(work.parent, f'[regression baseline] {path}: {msg}', output)
+                    raise RuntimeError(msg)
             else:
                 passed = r'^test.* \.\.\. ok$' if native else r'^# pass [1-9]\d*$'
                 if receipt['exit'] or not re.search(passed, output, re.M):
-                    raise RuntimeError('New regression test did not pass on the candidate.')
+                    msg = 'New regression test did not pass on the candidate.'
+                    _write_verify_failure(work.parent, f'[regression candidate] {path}: {msg}', output)
+                    raise RuntimeError(msg)
 
 
 def checks(work, root, timeout, runtime, run):
     results = []
+    failure_log = work.parent / 'verify-failure.log'
+    failure_log.unlink(missing_ok=True)
     source = root / 'hermes-source'
     base = (work.parent / 'baseline.sha').read_text().strip()
     if not re.fullmatch('[a-f0-9]{40}', base):
@@ -426,8 +468,11 @@ def checks(work, root, timeout, runtime, run):
                 receipt['exit'] = 1
             else:
                 receipt['count'] = int(count[1])
+            label = 'npm test' if cmd[0] == 'npm' else 'Hermes unittest'
+            if receipt['exit']:
+                _write_verify_failure(work.parent, f'[{label}] exit {receipt["exit"]}', output, append=True)
             # Store the command label only, never local paths or raw output.
-            receipt['argv'] = ['npm test' if cmd[0] == 'npm' else 'Hermes unittest']
+            receipt['argv'] = [label]
             results.append(receipt)
     return results
 

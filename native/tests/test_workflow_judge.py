@@ -533,6 +533,17 @@ class RouteAJudgeSupervisorTests(unittest.TestCase):
         self.assertIn('timeout waiting for model', notices[-1]['body'])
         self.assertNotIn('supersecret123', notices[-1]['body'])
 
+    def test_resolve_judge_python_env_handles_root_level_python_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            install_root = Path(tmp) / 'install'
+            (install_root / 'launchers').mkdir(parents=True)
+            (install_root / 'launchers/receive-deploy-python').write_text('/python\n', encoding='utf-8')
+            with patch.object(Path, 'is_file', return_value=True):
+                python, ro_dirs, hermes_source = sandbox._resolve_judge_python_env(install_root)
+            self.assertEqual(python, Path('/python'))
+            self.assertEqual(ro_dirs, [])
+            self.assertIsNone(hermes_source)
+
 
 if __name__ == '__main__':
     unittest.main()

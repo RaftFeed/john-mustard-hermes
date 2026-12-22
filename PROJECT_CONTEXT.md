@@ -251,12 +251,20 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   `tick()`. Guarded `judge_approved` against `blocked`/`judge_exhausted`
   rendering and shortened `workflow_notice.py` templates to 1-2 human lines
   without raw dumps, test counts, boilerplate, or redundant `Job | SHA`
-  footers. Updated `workflow_sandbox.py` (`build_judge_args`) to mount pinned
-  Python, sibling workspace, and `HERMES_SOURCE` read-only with deduplicated
-  `PATH` and `PYTHONDONTWRITEBYTECODE=1` while keeping `work` strictly RO.
+  footers. Updated `workflow_sandbox.py` (`build_judge_args` and
+  `build_worker_args`) to mount pinned Python, sibling workspace, and
+  `HERMES_SOURCE` read-only with deduplicated `PATH` and
+  `PYTHONDONTWRITEBYTECODE=1` (keeping `work` RO for judge, RW with RO `.git`
+  for implementer), guarded `python.parents[1]`, and wrote sanitized
+  `verify-failure.log` on regression/test failures. Updated
+  `workflow_supervisor.py` (`launch()` lists all 12 mounted worker skills plus
+  RO `python3`/`HERMES_SOURCE` note; `automatic_settle()` auto-retry writes
+  sanitized failure excerpt to `revision.md`). Documented 1-word approve
+  shortcuts in `skills/john-self-update/SKILL.md`.
   Added regression tests in `test_workflow_dm.py`, `test_workflow_judge.py`,
-  and `test_workflow_notice_relay.py`. Frozen files untouched. Verified locally:
-  `npm test` 42 pass / 0 fail / 1 skip; Python workflow suite 74 run / OK
+  `test_workflow_multi_engine_unit.py`, and `test_workflow_notice_relay.py`.
+  Frozen files untouched. Verified locally:
+  `npm test` 42 pass / 0 fail / 1 skip; Python workflow suite 77 run / OK
   (1 skip; `test_workflow_codex.py` not run on Windows due to SSH fixture).
   VPS `test_runtime.py --source <pinned-HERMES_SOURCE>` pending GitHub Actions
   deploy gate.

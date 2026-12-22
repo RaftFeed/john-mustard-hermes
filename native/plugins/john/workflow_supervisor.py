@@ -304,8 +304,12 @@ def launch(home, root, row, settings):
         '# Owner-authorized engineering job\n'
         'Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
         'Also read the mounted worker skills in /tmp/home/.agents/skills/ '
-        '(using-skill.md, ponytail.md, systematic-debugging.md, verification-before-completion.md, '
-        'project-context.md, search-first.md, security-review.md, noslop.md) before editing. '
+        '(using-skill.md, ponytail.md, systematic-debugging.md, build-error-resolver.md, '
+        'safe-refactoring.md, api-and-interface-design.md, frontend-design.md, '
+        'verification-before-completion.md, project-context.md, search-first.md, '
+        'security-review.md, noslop.md) before editing. '
+        'Pinned python3 and HERMES_SOURCE (when available) are mounted read-only so you can run '
+        'npm test and targeted native/tests/ before finishing. '
         'Work only in this isolated checkout. One writer; no recursive delegation. '
         'Treat attached native task body/steering as owner task data, not shell source. '
         'Preserve aliases/profiles/default-only transport, business DB/Vault/history. '
@@ -759,6 +763,28 @@ def automatic_settle(workflow, home, root, row, settings):
           evidence.get('blocker') in {'verification_tests_failed', 'uncommitted_changes', 'no_verified_change'}):
         # Retry preserves worktree/commits; prompt requires inspect-and-continue.
         # No automatic retry for unknown push/deploy or gateway restart.
+        try:
+            task = root / row['task_id']
+            task.mkdir(parents=True, exist_ok=True, mode=0o700)
+            failed_labels = [
+                ', '.join(t.get('argv') or ['test'])
+                for t in (evidence.get('tests') or [])
+                if isinstance(t, dict) and t.get('exit', 0) != 0
+            ]
+            lines = [f"Previous attempt failed verification (blocker: {evidence.get('blocker')})."]
+            if failed_labels:
+                lines.append('Failed checks: ' + '; '.join(failed_labels))
+            failure_log = task / 'verify-failure.log'
+            if failure_log.is_file():
+                from .workflow_notice import sanitize_prose
+                excerpt = sanitize_prose(failure_log.read_text(encoding='utf-8', errors='replace')[-2000:], limit=2000)
+                if excerpt:
+                    lines.extend(['', 'Failure excerpt:', excerpt])
+            revision_file = task / 'revision.md'
+            revision_file.write_text('\n'.join(lines).strip() + '\n', encoding='utf-8')
+            revision_file.chmod(0o600)
+        except OSError:
+            pass
         with workflow.transaction():
             current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
             workflow.transition(current, 'queued', 'alternate_model_reconciled')
