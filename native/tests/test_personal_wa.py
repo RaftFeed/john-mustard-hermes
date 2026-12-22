@@ -658,11 +658,20 @@ class PersonalWaPluginTests(unittest.TestCase):
             self.assertIn('personal_wa_pending', kinds)
             self.assertIn('personal_wa_audit', kinds)
 
-            # Owner briefing includes WA #1 footer; non-owner briefing NEVER includes it
+            # Owner briefing includes WA #1 pending-only footer (no redundant "- Auto:" rows);
+            # non-owner briefing NEVER includes it.
             _, owner_events = render_digest(bot, caller, current=1200 * 1000)
             self.assertIn('Catatan WA Pribadi (#1)', owner_events)
-            self.assertIn('Hadir Rapat Urgent Jam 14', owner_events)
+            self.assertIn('Menunggu konfirmasi: 1 item', owner_events)
+            self.assertNotIn('- Auto:', owner_events)
+            self.assertNotIn('Hadir Rapat Urgent Jam 14', owner_events)
             self.assertNotIn('\u2014', owner_events)
+
+            # Once pending queue is empty, even recent auto-applied actions emit no footer.
+            bot.db.execute("UPDATE personal_wa_pending SET status = 'rejected'")
+            bot.db.commit()
+            _, owner_events_no_pending = render_digest(bot, caller, current=1200 * 1000)
+            self.assertNotIn('Catatan WA Pribadi', owner_events_no_pending)
 
             other_caller = Caller('628999000111@s.whatsapp.net', ('628999000111@s.whatsapp.net',), owner=False)
             _, other_events = render_digest(bot, other_caller, current=1200 * 1000)

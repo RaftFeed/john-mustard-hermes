@@ -148,8 +148,10 @@ results below are not a current live-state check.
   deterministically using a separate weekly claim. An uncertain weekly send
   never replays or blocks unrelated fresh notices. Urgent ticks exclude reviews.
 - Daily briefing defaults to 07:00 WIB, two bubbles (todos then events).
-  Authorized whitelisted DMs have scoped schedules; empty scopes stay silent.
-  Both profiles use `cron.wrap_response=false`.
+  Owner WA #1 briefing footer shows only pending confirmations (`Menunggu
+  konfirmasi`), omitting auto-applied lines. Authorized whitelisted DMs have
+  scoped schedules; empty scopes stay silent. Both profiles use
+  `cron.wrap_response=false`.
 - Owner native execution uses 96 steps, disabled delegation toolset and
   `agent.auto_recovery_cycles=0`. John code requests use `john_workflow`.
   The direct DM commands are `perbaiki john`, `update john`, `revisi`, `batal`

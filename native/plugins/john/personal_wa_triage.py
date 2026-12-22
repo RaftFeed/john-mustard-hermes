@@ -1474,35 +1474,14 @@ def mark_personal_wa_alerts_sent(store, alert_ids):
 
 
 def render_briefing_personal_wa_footer(store, *, now_ts=None, window_hours=24):
-    if not _has_tables(store.db, ('personal_wa_actions', 'personal_wa_pending')):
+    if not _has_tables(store.db, ('personal_wa_pending',)):
         return ''
-    ts_val = now_ms() if now_ts is None else int(now_ts)
-    cutoff = ts_val - int(window_hours) * 3600 * 1000
-
-    recent_rows = store.db.execute(
-        '''SELECT id, action_type, source_chat_name, after_json
-           FROM personal_wa_actions
-           WHERE status = 'applied' AND created_at >= ?
-           ORDER BY created_at DESC, id DESC
-           LIMIT 5''',
-        (cutoff,),
-    ).fetchall()
     pending_count = store.db.execute(
         "SELECT COUNT(*) FROM personal_wa_pending WHERE status = 'pending'"
     ).fetchone()[0]
-
-    if not recent_rows and not pending_count:
+    if not pending_count:
         return ''
-
-    lines = ['\n\n*Catatan WA Pribadi (#1):*']
-    for r in recent_rows[:3]:
-        try:
-            after = json.loads(r['after_json'] or '{}')
-        except ValueError:
-            after = {}
-        title = _clean_text(after.get('task') or after.get('message') or after.get('text') or '', 55)
-        chat = _clean_text(r['source_chat_name'] or 'WA #1', 30)
-        lines.append(f"- Auto: {title} (dari {chat}, undo #{r['id']})")
-    if pending_count:
-        lines.append(f'- Menunggu konfirmasi: {int(pending_count)} item (cek via pending WA #1).')
-    return '\n'.join(lines)
+    return (
+        '\n\n*Catatan WA Pribadi (#1):*\n'
+        f'- Menunggu konfirmasi: {int(pending_count)} item (cek via pending WA #1).'
+    )
