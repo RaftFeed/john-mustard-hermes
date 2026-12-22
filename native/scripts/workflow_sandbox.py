@@ -301,15 +301,231 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
     raise RuntimeError('Unsupported judge engine: ' + exe_name)
 
 
-def judge_worker(work, round_num, argv):
+def _discover_install_root():
     script_path = Path(__file__).resolve()
-    install_root = next(
+    return next(
         (p for p in script_path.parents
          if (p / 'bin/node').exists()
          or (p / 'hermes-source').is_dir()
          or (p / 'launchers/receive-deploy-python').is_file()),
         None,
     )
+
+
+def build_vps_worker_args(repo, task_root, argv, *, home_dir=None, install_root=None):
+    """Build bwrap command for an external VPS repository implementer worker."""
+    repo = Path(repo).resolve()
+    task = Path(task_root).resolve()
+    host_home = Path(home_dir) if home_dir is not None else Path.home()
+    exe_name = Path(argv[0]).name
+    python, extra_ro_dirs, hermes_source = _resolve_judge_python_env(install_root)
+    if exe_name == 'codex':
+        auth = host_home / '.codex/auth.json'
+        if not auth.is_file():
+            raise RuntimeError('Codex official auth.json unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        codex_home = task / 'codex-home'
+        codex_home.mkdir(parents=True, mode=0o700, exist_ok=True)
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
+            '--setenv', 'CODEX_HOME', SANDBOX_CODEX_HOME,
+            '--bind', str(codex_home), SANDBOX_CODEX_HOME,
+            '--ro-bind', str(auth), f'{SANDBOX_CODEX_HOME}/auth.json']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=True)
+        args.extend(['--bind', str(repo), str(repo)])
+        if (repo / '.git').exists():
+            args.extend(['--ro-bind', str(repo / '.git'), str(repo / '.git')])
+        args.extend(['--chdir', str(repo)])
+        for name in ('task.md', 'steering.json'):
+            args.extend(['--ro-bind', str(task / name), str(task / name)])
+        return args, [resolved_exe, *argv[1:]], task / 'task.md'
+    if exe_name == 'agy':
+        gemini_dir = host_home / '.gemini'
+        if not gemini_dir.is_dir():
+            raise RuntimeError('Antigravity official ~/.gemini directory unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        agy_state = task / 'agy-state'
+        (agy_state / 'cache').mkdir(parents=True, mode=0o700, exist_ok=True)
+        (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
+        agy_gemini = task / 'agy-gemini'
+        (agy_gemini / 'antigravity-cli').mkdir(parents=True, mode=0o700, exist_ok=True)
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
+            '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
+            '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
+            '--bind', str(agy_state), SANDBOX_AGY_STATE,
+            '--bind', str(agy_gemini), '/tmp/home/.gemini']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
+        for rel in ('antigravity-cli/antigravity-oauth-token-unified', 'antigravity-unified-session',
+                    'antigravity-cli/installation_id', 'oauth_creds.json', 'settings.json'):
+            src = gemini_dir / rel
+            if src.is_file():
+                args.extend(['--ro-bind', str(src), f'/tmp/home/.gemini/{rel}'])
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=False)
+        args.extend(['--bind', str(repo), str(repo)])
+        if (repo / '.git').exists():
+            args.extend(['--ro-bind', str(repo / '.git'), str(repo / '.git')])
+        args.extend(['--chdir', str(repo)])
+        for name in ('task.md', 'steering.json'):
+            args.extend(['--ro-bind', str(task / name), str(task / name)])
+        return args, [resolved_exe, *argv[1:]], None
+    raise RuntimeError('Unsupported VPS worker engine: ' + exe_name)
+
+
+def build_vps_judge_args(repo, task_root, argv, *, home_dir=None, install_root=None, round_num=1):
+    """Build read-only bwrap command for a Fresh Zero-Memory Judge on a VPS repo."""
+    round_num = int(round_num)
+    if round_num < 1:
+        raise ValueError('round_num must be >= 1')
+    repo = Path(repo).resolve()
+    task = Path(task_root).resolve()
+    host_home = Path(home_dir) if home_dir is not None else Path.home()
+    exe_name = Path(argv[0]).name
+    judge_task = task / 'judge-task.md'
+    python, extra_ro_dirs, hermes_source = _resolve_judge_python_env(install_root)
+    if exe_name == 'codex':
+        auth = host_home / '.codex/auth.json'
+        if not auth.is_file():
+            raise RuntimeError('Codex official auth.json unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        codex_home = task / f'codex-home-judge-{round_num}'
+        codex_home.mkdir(parents=True, mode=0o700, exist_ok=True)
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
+            '--setenv', 'CODEX_HOME', SANDBOX_CODEX_HOME,
+            '--bind', str(codex_home), SANDBOX_CODEX_HOME,
+            '--ro-bind', str(auth), f'{SANDBOX_CODEX_HOME}/auth.json']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=True)
+        args.extend(['--ro-bind', str(repo), str(repo), '--chdir', str(repo),
+                     '--ro-bind', str(judge_task), str(judge_task)])
+        return args, [resolved_exe, *argv[1:]], judge_task
+    if exe_name == 'agy':
+        gemini_dir = host_home / '.gemini'
+        if not gemini_dir.is_dir():
+            raise RuntimeError('Antigravity official ~/.gemini directory unavailable.')
+        resolved_exe = str(Path(argv[0]).resolve())
+        node_dir = resolve_node_dir(argv[0], install_root=install_root)
+        agy_state = task / f'agy-state-judge-{round_num}'
+        (agy_state / 'cache').mkdir(parents=True, mode=0o700, exist_ok=True)
+        (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
+        agy_gemini = task / f'agy-gemini-judge-{round_num}'
+        (agy_gemini / 'antigravity-cli').mkdir(parents=True, mode=0o700, exist_ok=True)
+        args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
+            '--ro-bind', '/etc/hosts', '/etc/hosts',
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
+            '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
+            '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
+            '--bind', str(agy_state), SANDBOX_AGY_STATE,
+            '--bind', str(agy_gemini), '/tmp/home/.gemini']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
+        for rel in ('antigravity-cli/antigravity-oauth-token-unified', 'antigravity-unified-session',
+                    'antigravity-cli/installation_id', 'oauth_creds.json', 'settings.json'):
+            src = gemini_dir / rel
+            if src.is_file():
+                args.extend(['--ro-bind', str(src), f'/tmp/home/.gemini/{rel}'])
+        if node_dir is not None:
+            args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
+        if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
+            args.extend(['--ro-bind', resolved_exe, resolved_exe])
+        _append_skills_mounts(args, include_codex=False)
+        args.extend(['--ro-bind', str(repo), str(repo), '--chdir', str(repo),
+                     '--ro-bind', str(judge_task), str(judge_task)])
+        return args, [resolved_exe, *argv[1:]], None
+    raise RuntimeError('Unsupported VPS judge engine: ' + exe_name)
+
+
+def build_vps_test_args(repo, home, test_cmd, *, install_root=None):
+    """Build offline bwrap command to run a bounded test_cmd inside a VPS repo."""
+    repo = Path(repo).resolve()
+    home = Path(home).resolve()
+    python, extra_ro_dirs, hermes_source = _resolve_judge_python_env(install_root)
+    node_dir = resolve_node_dir(shutil.which('node') or 'node', install_root=install_root)
+    args = sandbox()
+    if node_dir is not None:
+        args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+    for directory in extra_ro_dirs:
+        if node_dir is None or directory != node_dir:
+            args.extend(['--ro-bind', str(directory), str(directory)])
+    args.extend(['--bind', str(home), str(home), '--bind', str(repo), str(repo)])
+    if (repo / '.git').exists():
+        args.extend(['--ro-bind', str(repo / '.git'), str(repo / '.git')])
+    args.extend([
+        '--chdir', str(repo),
+        '--setenv', 'PATH', _build_judge_path(python, node_dir),
+        '--setenv', 'TMPDIR', str(home),
+        '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
+    ])
+    if hermes_source is not None:
+        args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
+    return [*args, '/bin/sh', '-c', str(test_cmd)]
+
+
+def vps_worker(repo, task_root, argv):
+    install_root = _discover_install_root()
+    args, exec_argv, stdin_path = build_vps_worker_args(
+        repo, task_root, argv, install_root=install_root,
+    )
+    if stdin_path is not None:
+        with stdin_path.open('rb') as prompt_file:
+            subprocess.run([*args, *exec_argv], stdin=prompt_file, check=True)
+    else:
+        subprocess.run([*args, *exec_argv], check=True)
+
+
+def vps_judge_worker(repo, task_root, round_num, argv):
+    install_root = _discover_install_root()
+    args, exec_argv, stdin_path = build_vps_judge_args(
+        repo, task_root, argv, install_root=install_root, round_num=round_num,
+    )
+    if stdin_path is not None:
+        with stdin_path.open('rb') as prompt_file:
+            subprocess.run([*args, *exec_argv], stdin=prompt_file, check=True)
+    else:
+        subprocess.run([*args, *exec_argv], check=True)
+
+
+def judge_worker(work, round_num, argv):
+    install_root = _discover_install_root()
     args, exec_argv, stdin_path = build_judge_args(
         work, argv, install_root=install_root, round_num=round_num,
     )
@@ -430,11 +646,20 @@ def regression(work, root, timeout, runtime, run, base, path):
             args = test_args(root, copy, home, cmd)
             receipt, output = run(args, env=runtime.test_environment(home, source), timeout=timeout)
             if revision == base:
-                failed = r'^FAIL: test' if native else r'^not ok \d+ '
-                if receipt['exit'] != 1 or not re.search(failed, output, re.M):
-                    msg = 'New test did not reproduce a failure on the baseline.'
-                    _write_verify_failure(work.parent, f'[regression baseline] {path}: {msg}', output)
-                    raise RuntimeError(msg)
+                if native:
+                    if re.search(r'\b(?:SyntaxError|IndentationError):', output):
+                        msg = 'New test has SyntaxError or IndentationError on the baseline.'
+                        _write_verify_failure(work.parent, f'[regression baseline] {path}: {msg}', output)
+                        raise RuntimeError(msg)
+                    if receipt['exit'] == 0 or not re.search(r'^(?:FAIL|ERROR): ', output, re.M):
+                        msg = 'New test did not reproduce a failure on the baseline.'
+                        _write_verify_failure(work.parent, f'[regression baseline] {path}: {msg}', output)
+                        raise RuntimeError(msg)
+                else:
+                    if receipt['exit'] != 1 or not re.search(r'^not ok \d+ ', output, re.M):
+                        msg = 'New test did not reproduce a failure on the baseline.'
+                        _write_verify_failure(work.parent, f'[regression baseline] {path}: {msg}', output)
+                        raise RuntimeError(msg)
             else:
                 passed = r'^test.* \.\.\. ok$' if native else r'^# pass [1-9]\d*$'
                 if receipt['exit'] or not re.search(passed, output, re.M):
@@ -478,7 +703,20 @@ def checks(work, root, timeout, runtime, run):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) >= 5 and sys.argv[1] == '--judge':
+    if len(sys.argv) >= 6 and sys.argv[1] == '--vps-judge':
+        repo = Path(sys.argv[2]).resolve(strict=True)
+        task_root = Path(sys.argv[3]).resolve(strict=True)
+        attempt = int(sys.argv[4])
+        round_num = int(sys.argv[5])
+        vps_judge_worker(repo, task_root, round_num, sys.argv[6:])
+        (task_root / f'judge-ok-{attempt}-r{round_num}').touch(exist_ok=False)
+    elif len(sys.argv) >= 5 and sys.argv[1] == '--vps-worker':
+        repo = Path(sys.argv[2]).resolve(strict=True)
+        task_root = Path(sys.argv[3]).resolve(strict=True)
+        attempt = int(sys.argv[4])
+        vps_worker(repo, task_root, sys.argv[5:])
+        (task_root / f'worker-ok-{attempt}').touch(exist_ok=False)
+    elif len(sys.argv) >= 5 and sys.argv[1] == '--judge':
         work = Path(sys.argv[2]).resolve(strict=True)
         attempt = int(sys.argv[3])
         round_num = int(sys.argv[4])

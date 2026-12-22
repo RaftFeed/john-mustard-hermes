@@ -106,7 +106,8 @@ class Workflow:
         from hermes_cli import kanban_db as board
         from hermes_cli.kanban_db_connect import connect
         self.board, self.clock = board, clock
-        self.home = Path(path).parent.parent
+        db_path = Path(path)
+        self.home = db_path.parent.parent if db_path.parent.name == 'runtime' else db_path.parent
         if readonly:
             self.db = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
             self.db.row_factory = sqlite3.Row
@@ -125,7 +126,12 @@ class Workflow:
                 updated REAL NOT NULL,
                 judge INTEGER NOT NULL DEFAULT 0,
                 judge_round INTEGER NOT NULL DEFAULT 0,
-                judge_findings TEXT NOT NULL DEFAULT '[]');
+                judge_findings TEXT NOT NULL DEFAULT '[]',
+                repo_mode TEXT NOT NULL DEFAULT 'john_self',
+                repo_path TEXT NOT NULL DEFAULT '',
+                repo_key TEXT NOT NULL DEFAULT 'john_self',
+                test_cmd TEXT NOT NULL DEFAULT '',
+                engine TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS john_workflow_notices (
                 transition TEXT PRIMARY KEY, task_id TEXT NOT NULL,
                 origin TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', body TEXT NOT NULL);
@@ -137,14 +143,22 @@ class Workflow:
                 created REAL NOT NULL,
                 judge INTEGER NOT NULL DEFAULT 0);
         ''')
-        self._migrate_judge_columns()
+        self._migrate_workflow_columns()
 
     def _migrate_judge_columns(self):
+        self._migrate_workflow_columns()
+
+    def _migrate_workflow_columns(self):
         existing_wf = {row['name'] for row in self.db.execute('PRAGMA table_info(john_workflow)')}
         for name, ddl in (
             ('judge', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_round', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_findings', "TEXT NOT NULL DEFAULT '[]'"),
+            ('repo_mode', "TEXT NOT NULL DEFAULT 'john_self'"),
+            ('repo_path', "TEXT NOT NULL DEFAULT ''"),
+            ('repo_key', "TEXT NOT NULL DEFAULT 'john_self'"),
+            ('test_cmd', "TEXT NOT NULL DEFAULT ''"),
+            ('engine', "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in existing_wf:
                 self.db.execute(f'ALTER TABLE john_workflow ADD COLUMN {name} {ddl}')
@@ -265,21 +279,55 @@ class Workflow:
                 next_action = 'Minta verifikasi ulang'
             next_action += f"\nrevisi {ident} <catatan>\nbatal {ident}"
         plan = self._plan(row['task_id']) if state == 'awaiting_plan' else None
+        keys = row.keys()
+        repo_mode = row['repo_mode'] if 'repo_mode' in keys else 'john_self'
+        repo_path = row['repo_path'] if 'repo_path' in keys else ''
+        repo_key = row['repo_key'] if 'repo_key' in keys else 'john_self'
+        test_cmd = row['test_cmd'] if 'test_cmd' in keys else ''
+        engine = row['engine'] if 'engine' in keys else ''
+        repo_name = Path(repo_path).name if (repo_mode == 'vps_repo' and repo_path) else 'john-mustard-hermes'
         if plan:
             ident = row['task_id']
             planned = json.loads(plan['scope'])
             repo_root = Path(__file__).resolve().parents[3]
+            core_files = [] if repo_mode == 'vps_repo' else review_paths(planned, repo_root)
             review = {'plan_sha12': plan['sha'][:12], 'plan_files': planned[:12],
-                      'core_files': review_paths(planned, repo_root)}
+                      'core_files': core_files}
             next_action = (f"Tinjau rencana, lalu kirim satu perintah.\nacc {ident} {plan['sha'][:12]}\n"
                            f"revisi {ident} <catatan>\nbatal {ident}")
             if review['core_files']:
                 next_action += ('\nRencana ini menyentuh area Tier 2/kode inti. Setelah tes lulus, kandidat tetap menunggu '
                                 'setujui <id> <sha> dari owner sebelum terbit.')
+        if state == 'queued':
+            try:
+                if 'repo_key' in keys:
+                    earlier = self.db.execute(
+                        "SELECT task_id, state FROM john_workflow "
+                        "WHERE repo_key=? AND sequence<? AND state IN ('blocked','interrupted') "
+                        "ORDER BY sequence LIMIT 1",
+                        (repo_key, row['sequence']),
+                    ).fetchone()
+                else:
+                    earlier = self.db.execute(
+                        "SELECT task_id, state FROM john_workflow "
+                        "WHERE sequence<? AND state IN ('blocked','interrupted') "
+                        "ORDER BY sequence LIMIT 1",
+                        (row['sequence'],),
+                    ).fetchone()
+            except sqlite3.OperationalError:
+                earlier = None
+            if earlier:
+                blocker = (
+                    f"Antrean tertahan di belakang {earlier['task_id']} "
+                    f"({STATE_LABELS.get(earlier['state'], earlier['state'])})"
+                )
+                next_action = (
+                    f"Selesaikan/batalkan {earlier['task_id']} dulu "
+                    f"(batal {earlier['task_id']} atau resume {earlier['task_id']})"
+                )
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
             next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
-        keys = row.keys()
         raw_findings = row['judge_findings'] if 'judge_findings' in keys else '[]'
         try:
             findings = json.loads(raw_findings) if raw_findings else []
@@ -292,6 +340,8 @@ class Workflow:
                 'evidence': flags, 'blocker': blocker, 'next_action': next_action,
                 'attempts': row['attempt'], 'max_attempts': max_attempts,
                 'supervisor_active': proof.get('supervisor_active'),
+                'repo_mode': repo_mode, 'repo_path': repo_path, 'repo_name': repo_name,
+                'test_cmd': test_cmd, 'engine': engine,
                 'judge': bool(row['judge']) if 'judge' in keys else False,
                 'judge_round': int(row['judge_round']) if 'judge_round' in keys else 0,
                 'judge_findings': findings,
@@ -306,13 +356,39 @@ class Workflow:
             (' ORDER BY sequence DESC LIMIT 20' if recent else ' ORDER BY sequence LIMIT 20'), caller.aliases).fetchall()
         return [self.summary(row, max_attempts) for row in (reversed(rows) if recent else rows)]
 
-    def enqueue(self, caller, request_key, title, body, *, judge=False):
+    def _install_root(self):
+        try:
+            resolved = self.home.resolve()
+        except OSError:
+            return None
+        if resolved.name == 'owner' and resolved.parent.name == 'profiles' and len(resolved.parents) >= 3:
+            return resolved.parents[2]
+        return None
+
+    def enqueue(self, caller, request_key, title, body, *, judge=False,
+                repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None):
+        from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
-        if (not all(isinstance(item, str) for item in (request_key, title, body)) or
+        if (not all(isinstance(item, str) for item in (request_key, title, body, repo_mode, repo_path, test_cmd, engine)) or
                 not request_key or len(request_key) > 256 or not title.strip() or
                 len(title) > 240 or not body.strip() or len(body) > 24000 or
-                not isinstance(judge, bool)):
+                not isinstance(judge, bool) or
+                repo_mode not in {'john_self', 'vps_repo'} or
+                engine not in {'', 'codex', 'agy', 'opencode'}):
             raise ValueError('Permintaan pekerjaan tidak valid.')
+        if repo_mode == 'vps_repo':
+            resolved_path = str(validate_vps_repo(
+                repo_path, home=self.home, allowed_roots=allowed_roots,
+                install_root=self._install_root(),
+            ))
+            clean_test_cmd = validate_test_cmd(test_cmd)
+            repo_key = repo_key_for('vps_repo', resolved_path)
+        else:
+            if repo_path.strip():
+                raise ValueError("repo_path hanya untuk repo_mode='vps_repo'.")
+            resolved_path = ''
+            clean_test_cmd = ''
+            repo_key = 'john_self'
         # Native create_task has a pre-transaction idempotency lookup; serialize
         # that lookup and our extension insert under its supported outer txn.
         with self.transaction():
@@ -323,21 +399,46 @@ class Workflow:
             ident = self.board.create_task(self.db, title=title, body=body,
                 initial_status='blocked', created_by='john-owner-workflow',
                 idempotency_key='john:' + request_key, workspace_kind='scratch')
-            self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,updated,judge) VALUES(?,?,?,?,?,?)',
-                            (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0))
+            self.db.execute(
+                'INSERT INTO john_workflow'
+                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0,
+                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine),
+            )
         return self.decode(self.owned(caller, ident))
 
-    def plan(self, caller, request_key, title, text, scope, ident='', *, judge=False):
+    def plan(self, caller, request_key, title, text, scope, ident='', *, judge=False,
+             repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None):
         """Store a plan for owner review. Nothing runs until `approve_plan`."""
+        from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
-        if (not all(isinstance(item, str) for item in (request_key, title, text, scope)) or
+        if (not all(isinstance(item, str) for item in (request_key, title, text, scope, repo_mode, repo_path, test_cmd, engine)) or
                 not title.strip() or len(title) > 240 or not text.strip() or
-                not isinstance(judge, bool)):
+                not isinstance(judge, bool) or
+                repo_mode not in {'john_self', 'vps_repo'} or
+                engine not in {'', 'codex', 'agy', 'opencode'}):
             raise ValueError('Rencana tidak valid.')
-        paths = scope_paths(scope)
-        problems = plan_problems(text, paths, Path(__file__).resolve().parents[3])
-        if problems:
-            raise PlanRejected(problems)
+        if repo_mode == 'vps_repo':
+            resolved_path = str(validate_vps_repo(
+                repo_path, home=self.home, allowed_roots=allowed_roots,
+                install_root=self._install_root(),
+            ))
+            clean_test_cmd = validate_test_cmd(test_cmd)
+            repo_key = repo_key_for('vps_repo', resolved_path)
+            if not 40 <= len(text) <= 12000:
+                raise PlanRejected([{'path': '', 'reason': 'panjang rencana harus 40-12000 karakter'}])
+            paths = scope_paths(scope) if scope.strip() else []
+        else:
+            if repo_path.strip():
+                raise ValueError("repo_path hanya untuk repo_mode='vps_repo'.")
+            resolved_path = ''
+            clean_test_cmd = ''
+            repo_key = 'john_self'
+            paths = scope_paths(scope)
+            problems = plan_problems(text, paths, Path(__file__).resolve().parents[3])
+            if problems:
+                raise PlanRejected(problems)
         judge_flag = 1 if judge else 0
         with self.transaction():
             if ident:
@@ -345,7 +446,11 @@ class Workflow:
                 if row['state'] != 'awaiting_plan':
                     raise ValueError('Rencana hanya bisa diganti sebelum disetujui.')
                 self.db.execute('UPDATE tasks SET title=?, body=? WHERE id=?', (title, text, ident))
-                self.db.execute('UPDATE john_workflow SET judge=? WHERE task_id=?', (judge_flag, ident))
+                self.db.execute(
+                    'UPDATE john_workflow SET judge=?, repo_mode=?, repo_path=?, repo_key=?, test_cmd=?, engine=? '
+                    'WHERE task_id=?',
+                    (judge_flag, repo_mode, resolved_path, repo_key, clean_test_cmd, engine, ident),
+                )
             else:
                 existing = self.db.execute('SELECT task_id FROM john_workflow WHERE request_key=?',
                                            (request_key,)).fetchone()
@@ -354,10 +459,13 @@ class Workflow:
                 ident = self.board.create_task(self.db, title=title, body=text,
                     initial_status='blocked', created_by='john-owner-workflow',
                     idempotency_key='john:' + request_key, workspace_kind='scratch')
-                self.db.execute('INSERT INTO john_workflow(task_id,origin,request_key,state,stage,updated,judge) '
-                                'VALUES(?,?,?,?,?,?,?)',
-                                (ident, caller.chat_id, request_key, 'awaiting_plan', 'plan_review',
-                                 self.clock(), judge_flag))
+                self.db.execute(
+                    'INSERT INTO john_workflow'
+                    '(task_id,origin,request_key,state,stage,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine) '
+                    'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (ident, caller.chat_id, request_key, 'awaiting_plan', 'plan_review',
+                     self.clock(), judge_flag, repo_mode, resolved_path, repo_key, clean_test_cmd, engine),
+                )
             row = self.owned(caller, ident)
             self.db.execute('INSERT OR REPLACE INTO john_workflow_plans'
                             '(task_id,plan,scope,sha,steer_sha,approved_hash,created,judge) VALUES(?,?,?,?,?,NULL,?,?)',
@@ -449,7 +557,8 @@ class Workflow:
         with self.transaction():
             current = self.db.execute('SELECT * FROM john_workflow WHERE task_id=? AND token=?',
                                       (row['task_id'], row['token'])).fetchone()
-            if (not current or current['state'] != 'blocked' or current['steering'] != row['steering']
+            if (not current or current['repo_mode'] != 'john_self'
+                    or current['state'] != 'blocked' or current['steering'] != row['steering']
                     or not candidate_ready(evidence) or json.loads(current['evidence']) != evidence):
                 return False
             created = self.db.execute('INSERT OR IGNORE INTO john_workflow_approvals(binding,expires) VALUES(?,?)',
@@ -485,10 +594,14 @@ class Workflow:
             self.transition(row, 'approved', 'approved')
             return self.decode(self.owned(caller, ident))
 
-    def _head(self):
+    def _head(self, repo_mode='john_self'):
         # A plan waiting for the owner must not fence the queue.
-        return self.db.execute("SELECT * FROM john_workflow WHERE state NOT IN "
-                               "('completed','cancelled','awaiting_plan') ORDER BY sequence LIMIT 1").fetchone()
+        # Scoped to repo_mode='john_self' by default so vps_repo never enters publish/deploy.
+        return self.db.execute(
+            "SELECT * FROM john_workflow WHERE repo_mode=? AND state NOT IN "
+            "('completed','cancelled','awaiting_plan') ORDER BY sequence LIMIT 1",
+            (repo_mode,),
+        ).fetchone()
 
     def _plan(self, ident):
         try:
@@ -547,16 +660,39 @@ class Workflow:
     def deploy_result(self, row, evidence, *, success):
         return self._record_result(row, evidence, 'deploying', success)
 
-    def claim(self):
-        """Head is barrier, including interrupted/blocked. Never skip it."""
+    def claim(self, *, max_concurrent=None):
+        """Per-repo_key head is a serial barrier; distinct repo_keys run concurrently up to max_concurrent."""
         with self.transaction():
-            row = self._head()
-            if row is None or row['state'] != 'queued':
+            if max_concurrent is not None:
+                active = self.db.execute(
+                    "SELECT COUNT(*) FROM john_workflow "
+                    "WHERE state IN ('starting','running','judging','publishing','deploying')"
+                ).fetchone()[0]
+                if active >= int(max_concurrent):
+                    return None
+            rows = self.db.execute(
+                "SELECT * FROM john_workflow "
+                "WHERE state NOT IN ('completed','cancelled','awaiting_plan') "
+                "ORDER BY sequence ASC"
+            ).fetchall()
+            seen_keys = set()
+            chosen = None
+            for candidate in rows:
+                rkey = candidate['repo_key']
+                if rkey in seen_keys:
+                    continue
+                seen_keys.add(rkey)
+                if candidate['state'] == 'queued':
+                    chosen = candidate
+                    break
+            if chosen is None:
                 return None
             token = uuid.uuid4().hex
-            self.db.execute('UPDATE john_workflow SET token=?,attempt=attempt+1 WHERE task_id=?', (token, row['task_id']))
-            self.transition(row, 'starting', 'handoff')
-            claimed = dict(self.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone())
+            self.db.execute('UPDATE john_workflow SET token=?,attempt=attempt+1 WHERE task_id=?',
+                            (token, chosen['task_id']))
+            self.transition(chosen, 'starting', 'handoff')
+            claimed = dict(self.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                           (chosen['task_id'],)).fetchone())
             return claimed
 
     def observe(self, ident, token, evidence, *, alive, max_attempts, stagnant_limit):

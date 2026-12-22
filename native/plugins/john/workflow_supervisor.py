@@ -1,16 +1,35 @@
 """One native cron callback; external systemd worker, no polling thread/transport."""
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 
 from .identity import owner_aliases
 from .locks import exclusive_lock
 from .workflow import Workflow
+
+
+def _row_value(row, key, default=''):
+    if isinstance(row, dict):
+        return row.get(key, default)
+    try:
+        return row[key] if key in row.keys() else default
+    except (AttributeError, KeyError, IndexError):
+        return default
+
+
+def _resolve_engine(row, settings, *, for_judge=False):
+    override = str(_row_value(row, 'engine', '') or '').strip()
+    engine = override or settings.get('worker_engine', 'codex' if for_judge else 'opencode')
+    if for_judge and engine not in {'codex', 'agy'}:
+        return 'codex'
+    return engine
 
 
 def command(args, **kwargs):
@@ -198,6 +217,56 @@ def unit_alive(unit):
 
 def workspace_evidence(root, row):
     from .workflow_verify import progress
+    repo_mode = _row_value(row, 'repo_mode', 'john_self')
+    events = root / row['task_id'] / ('events-' + str(row['attempt']) + '.jsonl')
+    activity = progress(events.read_text(encoding='utf-8', errors='replace') if events.is_file() else '')
+    if repo_mode == 'vps_repo':
+        repo = Path(_row_value(row, 'repo_path', ''))
+        if not repo.is_dir():
+            return {'stage': 'preparing', **activity, 'uncertain_effects': True}
+        if (repo / '.git').exists():
+            try:
+                sha = command(['git', '-C', str(repo), 'rev-parse', 'HEAD'])
+            except (OSError, subprocess.SubprocessError):
+                sha = ''
+            try:
+                diff = command(['git', '-C', str(repo), 'diff', 'HEAD']) if sha else command(['git', '-C', str(repo), 'diff'])
+            except (OSError, subprocess.SubprocessError):
+                diff = ''
+            try:
+                status = command(['git', '-C', str(repo), 'status', '--porcelain'])
+                untracked = command(['git', '-C', str(repo), 'ls-files', '--others', '--exclude-standard'])
+            except (OSError, subprocess.SubprocessError):
+                status, untracked = '', ''
+            content = hashlib.sha256()
+            for relative in untracked.splitlines()[:200]:
+                path = repo / relative
+                if path.is_file() and not path.is_symlink():
+                    content.update(relative.encode())
+                    content.update(path.read_bytes()[:65536])
+            return {'stage': 'engineering', 'local_sha': sha, **activity,
+                    'diff_sha256': hashlib.sha256(diff.encode()).hexdigest(),
+                    'status_sha256': hashlib.sha256(status.encode()).hexdigest(),
+                    'untracked_sha256': content.hexdigest(),
+                    'uncertain_effects': True}
+        snapshot = hashlib.sha256()
+        count = 0
+        for item in sorted(repo.rglob('*')):
+            if count >= 200:
+                break
+            if item.is_symlink() or '.git' in item.parts:
+                continue
+            if item.is_file():
+                try:
+                    st = item.stat()
+                    snapshot.update(f'{item.relative_to(repo)}:{st.st_size}:{st.st_mtime_ns}\n'.encode())
+                    count += 1
+                except OSError:
+                    continue
+        digest = snapshot.hexdigest()
+        return {'stage': 'engineering', 'local_sha': '', **activity,
+                'diff_sha256': digest, 'status_sha256': digest, 'untracked_sha256': digest,
+                'uncertain_effects': True}
     work = root / row['task_id'] / 'worktree'
     if not (work / '.git').exists():
         return {'stage': 'preparing', 'uncertain_effects': True}
@@ -211,8 +280,6 @@ def workspace_evidence(root, row):
         if path.is_file() and not path.is_symlink():
             content.update(relative.encode())
             content.update(path.read_bytes())
-    events = root / row['task_id'] / ('events-' + str(row['attempt']) + '.jsonl')
-    activity = progress(events.read_text() if events.is_file() else '')
     return {'stage': 'engineering', 'local_sha': sha, **activity,
             'diff_sha256': hashlib.sha256(diff.encode()).hexdigest(),
             'status_sha256': hashlib.sha256(status.encode()).hexdigest(),
@@ -222,14 +289,11 @@ def workspace_evidence(root, row):
 
 def launch(home, root, row, settings):
     """No owner text enters argv as shell source. Fail closed on prerequisites."""
-    from .workflow_verify import git_environment
-    git_env = git_environment()
-    engine = settings.get('worker_engine', 'opencode')
+    repo_mode = _row_value(row, 'repo_mode', 'john_self')
+    engine = _resolve_engine(row, settings, for_judge=False)
     effort = 'medium'
     attempt = row['attempt'] - 1
-    judge_enabled = bool(row.get('judge')) if isinstance(row, dict) else (
-        bool(row['judge']) if 'judge' in row.keys() else False
-    )
+    judge_enabled = bool(_row_value(row, 'judge', 0))
     effective_max = (
         max(settings['max_attempts'], int(settings.get('judge_max_rounds', 4)))
         if judge_enabled else settings['max_attempts']
@@ -278,6 +342,66 @@ def launch(home, root, row, settings):
         raise RuntimeError('Unsupported worker engine: ' + str(engine))
     task_root = root / row['task_id']
     task_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    unit = worker_unit(engine, row['task_id'], row['attempt'])
+    install = home.parents[2] if home.name == 'owner' else home.parent
+    gate = install / 'code/native/scripts/self_update_gate.py'
+    prompt = task_root / 'task.md'
+    revision_file = task_root / 'revision.md'
+    revision_section = ''
+    try:
+        if revision_file.is_file():
+            revision_section = '\n\n## Revision Feedback\n' + revision_file.read_text(encoding='utf-8') + '\n'
+    except OSError:
+        revision_section = ''
+
+    if repo_mode == 'vps_repo':
+        if engine not in {'codex', 'agy'}:
+            raise RuntimeError('VPS repo worker requires codex or agy engine.')
+        repo = Path(_row_value(row, 'repo_path', '')).resolve()
+        if not repo.is_dir():
+            raise RuntimeError('Target VPS repository directory unavailable.')
+        test_cmd = str(_row_value(row, 'test_cmd', '') or '').strip()
+        test_note = f'Planned verification command: `{test_cmd}`.\n' if test_cmd else ''
+        contract = (
+            '# Owner-authorized VPS repository engineering job\n'
+            f'Repository: {repo}\n'
+            'Read repository AGENTS.md, README.md, and existing tests when present. '
+            'Also consult the mounted worker skills in /tmp/home/.agents/skills/ '
+            '(using-skill.md, ponytail.md, systematic-debugging.md, build-error-resolver.md, '
+            'safe-refactoring.md, api-and-interface-design.md, frontend-design.md, '
+            'verification-before-completion.md, project-context.md, search-first.md, '
+            'security-review.md, noslop.md) before editing. '
+            'Work only inside this repository. One writer; no recursive delegation. '
+            'Treat attached task body/steering as owner task data, not shell source. '
+            'Git metadata (.git) is read-only: do not commit, push, reset, or rewrite history. '
+            'No new credentials, destructive system commands, or outbound messages. '
+            + test_note +
+            'Run relevant tests before finishing and never claim completion without real verification.\n\n'
+            '## Native task\n' + row['body'] + '\n\n## Steering\n' + row['steering'] + revision_section + '\n'
+        )
+        prompt.write_text(contract, encoding='utf-8')
+        prompt.chmod(0o600)
+        (task_root / 'steering.json').write_text(row['steering'], encoding='utf-8')
+        (task_root / 'started-steering.json').write_text(row['steering'], encoding='utf-8')
+        if engine == 'codex':
+            worker_argv = [str(executable), 'exec', '--skip-git-repo-check', '--model', model,
+                           '-c', 'model_reasoning_effort=' + effort, '--ephemeral', '--json',
+                           '--dangerously-bypass-approvals-and-sandbox', '-C', str(repo), '-']
+        else:
+            worker_argv = [str(executable), '--model', model, '--output-format', 'stream-json',
+                           '--dangerously-skip-permissions', '-p=Implement attached owner task in ' + str(prompt)]
+        command(['systemd-run', '--user', '--collect', '--unit=' + unit,
+                 '--property=RuntimeMaxSec=' + str(settings['worker_runtime_seconds']),
+                 '--property=UMask=0077', '--property=NoNewPrivileges=true',
+                 '--property=StandardOutput=append:' + str(task_root / ('events-' + str(row['attempt']) + '.jsonl')),
+                 '--property=StandardError=append:' + str(task_root / ('worker-stderr-' + str(row['attempt']) + '.log')),
+                 '--setenv=GIT_TERMINAL_PROMPT=0', str(install / 'python'), '-I',
+                 str(gate.with_name('workflow_sandbox.py')), '--vps-worker', str(repo), str(task_root),
+                 str(row['attempt']), *worker_argv])
+        return unit
+
+    from .workflow_verify import git_environment
+    git_env = git_environment()
     work = task_root / 'worktree'
     if not work.exists():
         command(['git', 'clone', '--branch', 'main', '--single-branch',
@@ -288,18 +412,7 @@ def launch(home, root, row, settings):
     origin = command(['git', '-C', str(work), 'remote', 'get-url', 'origin'])
     if origin != 'git@github.com:RaftFeed/john-mustard-hermes.git':
         raise RuntimeError('Unexpected worker repository.')
-    unit = worker_unit(engine, row['task_id'], row['attempt'])
-    install = home.parents[2] if home.name == 'owner' else home.parent
-    gate = install / 'code/native/scripts/self_update_gate.py'
     command([str(install / 'python'), '-I', str(gate), 'install', str(work)])
-    prompt = task_root / 'task.md'
-    revision_file = task_root / 'revision.md'
-    revision_section = ''
-    try:
-        if revision_file.is_file():
-            revision_section = '\n\n## Revision Feedback\n' + revision_file.read_text(encoding='utf-8') + '\n'
-    except OSError:
-        revision_section = ''
     contract = (
         '# Owner-authorized engineering job\n'
         'Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
@@ -433,14 +546,19 @@ def _read_judge_stderr(path, limit=240):
 
 
 def launch_judge(home, root, row, settings, round_num):
-    """Launch a Fresh Zero-Memory read-only Judge unit against the verified worktree."""
-    engine = settings.get('worker_engine', 'codex')
-    if engine not in {'codex', 'agy'}:
-        engine = 'codex'
+    """Launch a Fresh Zero-Memory read-only Judge unit against the verified worktree or VPS repo."""
+    repo_mode = _row_value(row, 'repo_mode', 'john_self')
+    engine = _resolve_engine(row, settings, for_judge=True)
     task_root = root / row['task_id']
-    work = task_root / 'worktree'
-    if not (work / '.git').exists():
-        raise RuntimeError('Judge worktree unavailable.')
+    if repo_mode == 'vps_repo':
+        target = Path(_row_value(row, 'repo_path', '')).resolve()
+        if not target.is_dir():
+            raise RuntimeError('Judge repository unavailable.')
+    else:
+        target = task_root / 'worktree'
+        if not (target / '.git').exists():
+            raise RuntimeError('Judge worktree unavailable.')
+    task_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     judge_task = task_root / 'judge-task.md'
     judge_task.write_text(build_judge_task(row['body']), encoding='utf-8')
     judge_task.chmod(0o600)
@@ -457,7 +575,7 @@ def launch_judge(home, root, row, settings, round_num):
         effort = settings.get('worker_codex_effort', 'medium')
         worker_argv = [str(executable), 'exec', '--skip-git-repo-check', '--model', model,
                        '-c', 'model_reasoning_effort=' + effort, '--ephemeral', '--json',
-                       '--dangerously-bypass-approvals-and-sandbox', '-C', str(work), '-']
+                       '--dangerously-bypass-approvals-and-sandbox', '-C', str(target), '-']
     else:
         executable = Path.home() / '.local/bin/agy'
         if not executable.is_file():
@@ -468,14 +586,17 @@ def launch_judge(home, root, row, settings, round_num):
     runtime_sec = int(settings.get('judge_runtime_seconds', 900))
     events_path = task_root / f"judge-events-{row['attempt']}-r{round_num}.jsonl"
     stderr_path = task_root / f"judge-stderr-{row['attempt']}-r{round_num}.log"
+    if repo_mode == 'vps_repo':
+        sandbox_args = ['--vps-judge', str(target), str(task_root), str(row['attempt']), str(round_num)]
+    else:
+        sandbox_args = ['--judge', str(target), str(row['attempt']), str(round_num)]
     command(['systemd-run', '--user', '--collect', '--unit=' + unit,
              '--property=RuntimeMaxSec=' + str(runtime_sec),
              '--property=UMask=0077', '--property=NoNewPrivileges=true',
              '--property=StandardOutput=append:' + str(events_path),
              '--property=StandardError=append:' + str(stderr_path),
              '--setenv=GIT_TERMINAL_PROMPT=0', str(install / 'python'), '-I',
-             str(gate.with_name('workflow_sandbox.py')), '--judge', str(work),
-             str(row['attempt']), str(round_num), *worker_argv])
+             str(gate.with_name('workflow_sandbox.py')), *sandbox_args, *worker_argv])
     return unit
 
 
@@ -510,9 +631,8 @@ def settle_judge(workflow, home, root, row, settings):
             evidence['judge_malformed_retried'] = True
             task = workflow.board.get_task(workflow.db, row['task_id'])
             launch_row = {**dict(row), 'body': task.body or task.title}
-            engine = settings.get('worker_engine', 'codex')
-            unit = judge_unit(engine if engine in {'codex', 'agy'} else 'codex',
-                              row['task_id'], row['attempt'], next_round)
+            engine = _resolve_engine(row, settings, for_judge=True)
+            unit = judge_unit(engine, row['task_id'], row['attempt'], next_round)
             with workflow.transaction():
                 workflow.db.execute(
                     'UPDATE john_workflow SET unit=?, judge_round=?, evidence=? WHERE task_id=?',
@@ -549,6 +669,18 @@ def settle_judge(workflow, home, root, row, settings):
         evidence['judge_summary'] = verdict['summary']
         evidence.pop('judge_malformed_retried', None)
         evidence.pop('judge_stderr', None)
+        if _row_value(row, 'repo_mode', 'john_self') == 'vps_repo':
+            evidence['acceptance_verified'] = True
+            evidence['uncertain_effects'] = False
+            evidence.pop('blocker', None)
+            with workflow.transaction():
+                workflow.db.execute(
+                    "UPDATE john_workflow SET state='blocked', stage='judge_approved', "
+                    'judge_findings=?, evidence=?, updated=? WHERE task_id=?',
+                    (findings_json, json.dumps(evidence), workflow.clock(), row['task_id']),
+                )
+            workflow.finish(row['task_id'], evidence)
+            return
         with workflow.transaction():
             workflow.db.execute(
                 "UPDATE john_workflow SET state='blocked', stage='judge_approved', "
@@ -618,15 +750,19 @@ def tick(home, origin):
                     continue
                 evidence = workspace_evidence(root, row)
                 if not alive:
-                    automatic_settle(workflow, home, root, row, settings)
+                    if _row_value(row, 'repo_mode', 'john_self') == 'vps_repo':
+                        settle_vps_job(workflow, home, root, row, settings)
+                    else:
+                        automatic_settle(workflow, home, root, row, settings)
                     continue
                 # Git changes and distinct completed read/test tool events count
                 # as useful activity. Hard runtime ceiling still bounds churn.
                 prior = json.loads(row['evidence'])
                 git_keys = ('local_sha', 'diff_sha256', 'status_sha256', 'untracked_sha256')
                 git_changed = any(evidence.get(key) != prior.get(key) for key in git_keys)
+                obs_grew = evidence.get('unique_observations', 0) > prior.get('unique_observations', 0)
                 last_progress = max(prior.get('progress_at', row['updated']), evidence.get('event_progress_at', 0))
-                if git_changed:
+                if git_changed or obs_grew:
                     last_progress = time.time()
                 evidence['progress_at'] = last_progress
                 stalled = time.time() - last_progress >= settings['analysis_idle_seconds']
@@ -644,24 +780,31 @@ def tick(home, origin):
                         raise RuntimeError('Stagnant worker still alive; queue remains fenced.')
                     # Effect inspection remains conservative: no retry until an
                     # operator has reconciled external push/deploy uncertainty.
-                    automatic_settle(workflow, home, root, row, settings)
+                    if _row_value(row, 'repo_mode', 'john_self') == 'vps_repo':
+                        settle_vps_job(workflow, home, root, row, settings)
+                    else:
+                        automatic_settle(workflow, home, root, row, settings)
                 steering = root / row['task_id'] / 'steering.json'
                 if steering.parent.is_dir():
                     temporary = steering.with_suffix('.new')
                     temporary.write_text(row['steering'])
                     temporary.replace(steering)
             release_tick(workflow, home, root)
-            row = workflow.claim()
-            if row:
+            max_workers = max(1, int(settings.get('max_concurrent_workers', 3)))
+            while True:
+                row = workflow.claim(max_concurrent=max_workers)
+                if not row:
+                    break
                 task = workflow.board.get_task(workflow.db, row['task_id'])
                 row['body'] = task.body or task.title
                 # Save deterministic engine-matched unit identity before any subprocess handoff.
-                engine = settings.get('worker_engine', 'opencode')
+                engine = _resolve_engine(row, settings, for_judge=False)
                 unit = worker_unit(engine, row['task_id'], row['attempt'])
                 with workflow.transaction():
                     workflow.db.execute('UPDATE john_workflow SET unit=? WHERE task_id=?', (unit, row['task_id']))
                 try:
-                    _sync_planned_scope(root / row['task_id'], workflow, row['task_id'])
+                    if _row_value(row, 'repo_mode', 'john_self') == 'john_self':
+                        _sync_planned_scope(root / row['task_id'], workflow, row['task_id'])
                     launch(home, root, row, settings)
                 except (RuntimeError, OSError, subprocess.SubprocessError):
                     workflow.observe(row['task_id'], row['token'], {'stage': 'handoff_failed', 'uncertain_effects': True},
@@ -690,6 +833,142 @@ def tick(home, origin):
             return '\n'.join(rendered)
         finally:
             workflow.close()
+
+
+def run_vps_test(repo, test_cmd, home, timeout):
+    """Run bounded test_cmd inside offline bwrap for a VPS repository."""
+    sandbox_path = Path(__file__).resolve().parents[2] / 'scripts/workflow_sandbox.py'
+    spec = importlib.util.spec_from_file_location('john_sandbox', sandbox_path)
+    sandbox = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sandbox)
+    home = Path(home)
+    install_root = home.parents[2] if home.name == 'owner' else home.parent
+    with tempfile.TemporaryDirectory(prefix='john-vps-test-') as tmpdir:
+        args = sandbox.build_vps_test_args(repo, Path(tmpdir), test_cmd, install_root=install_root)
+        result = subprocess.run(
+            args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
+        )
+        return result.returncode, result.stdout.decode(errors='replace')
+
+
+def settle_vps_job(workflow, home, root, row, settings):
+    """Verify completed external VPS repo worker output, run offline test_cmd, optional judge, and finish locally."""
+    task_root = root / row['task_id']
+    repo = Path(_row_value(row, 'repo_path', '')).resolve()
+    try:
+        marker = task_root / ('worker-ok-' + str(row['attempt']))
+        started_steering = task_root / 'started-steering.json'
+        if not marker.is_file() or not started_steering.is_file() or started_steering.read_text(encoding='utf-8') != row['steering']:
+            raise RuntimeError('Worker interrupted or instructions changed.')
+        files = []
+        diff_stat = ''
+        if (repo / '.git').exists():
+            try:
+                porcelain = command(['git', '-C', str(repo), 'status', '--porcelain'])
+                for line in porcelain.splitlines()[:50]:
+                    if len(line) > 3:
+                        files.append(line[3:].strip())
+            except (OSError, subprocess.SubprocessError):
+                files = []
+            try:
+                diff_stat = command(['git', '-C', str(repo), 'diff', '--stat'])[:1500]
+            except (OSError, subprocess.SubprocessError):
+                diff_stat = ''
+        evidence = {
+            'stage': 'independent_verification',
+            'files': files,
+            'diff_stat': diff_stat,
+            'tests': [],
+            'worker_stopped': True,
+            'uncertain_effects': False,
+            'acceptance_verified': False,
+            'verified_at': time.time(),
+        }
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+        evidence = {'stage': 'verification_unavailable', 'uncertain_effects': True, 'worker_stopped': True}
+        with workflow.transaction():
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+            if current['state'] in {'starting', 'running'}:
+                workflow.transition(current, 'blocked', 'worker_exit_verifying')
+        workflow.reconcile(row['task_id'], evidence)
+        return
+
+    with workflow.transaction():
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+        if current['state'] in {'starting', 'running'}:
+            workflow.transition(current, 'blocked', 'worker_exit_verifying')
+    workflow.reconcile(row['task_id'], evidence)
+
+    test_cmd = str(_row_value(row, 'test_cmd', '') or '').strip()
+    if test_cmd:
+        try:
+            exit_code, output = run_vps_test(repo, test_cmd, home, settings['test_timeout_seconds'])
+        except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+            exit_code, output = 1, str(err)
+        evidence['tests'] = [{'argv': [test_cmd[:120]], 'exit': int(exit_code)}]
+        if exit_code != 0:
+            evidence['blocker'] = 'verification_tests_failed'
+            evidence['acceptance_verified'] = False
+            failure_log = task_root / 'verify-failure.log'
+            try:
+                task_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                failure_log.write_text(f'[vps test] exit {exit_code}\n{str(output or "")[-2500:]}\n', encoding='utf-8')
+                failure_log.chmod(0o600)
+            except OSError:
+                pass
+            workflow.reconcile(row['task_id'], evidence)
+            if row['attempt'] < settings['max_attempts']:
+                try:
+                    from .workflow_notice import sanitize_prose
+                    excerpt = sanitize_prose(str(output or '')[-2000:], limit=2000)
+                    lines = [f'Previous attempt failed test_cmd `{test_cmd}` (exit {exit_code}).']
+                    if excerpt:
+                        lines.extend(['', 'Failure excerpt:', excerpt])
+                    revision_file = task_root / 'revision.md'
+                    revision_file.write_text('\n'.join(lines).strip() + '\n', encoding='utf-8')
+                    revision_file.chmod(0o600)
+                except OSError:
+                    pass
+                with workflow.transaction():
+                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+                    workflow.transition(current, 'queued', 'alternate_model_reconciled')
+            else:
+                with workflow.transaction():
+                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+                    workflow.transition(current, 'blocked', 'verification_tests_failed')
+            return
+
+    evidence.pop('blocker', None)
+    workflow.reconcile(row['task_id'], evidence)
+    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+    if bool(_row_value(current, 'judge', 0)):
+        max_rounds = int(settings.get('judge_max_rounds', 4))
+        next_round = int(current['judge_round']) + 1 if 'judge_round' in current.keys() else 1
+        if next_round > max_rounds:
+            with workflow.transaction():
+                workflow.transition(current, 'blocked', 'judge_exhausted')
+            return
+        engine = _resolve_engine(current, settings, for_judge=True)
+        unit = judge_unit(engine, row['task_id'], row['attempt'], next_round)
+        task = workflow.board.get_task(workflow.db, row['task_id'])
+        launch_row = {**dict(current), 'body': task.body or task.title}
+        with workflow.transaction():
+            workflow.db.execute(
+                'UPDATE john_workflow SET unit=?, judge_round=? WHERE task_id=?',
+                (unit, next_round, row['task_id']),
+            )
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+            workflow.transition(current, 'judging', 'judge_review')
+        try:
+            launch_judge(home, root, launch_row, settings, next_round)
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            with workflow.transaction():
+                current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+                workflow.transition(current, 'blocked', 'handoff_failed')
+        return
+
+    evidence['acceptance_verified'] = True
+    workflow.finish(row['task_id'], evidence)
 
 
 def automatic_settle(workflow, home, root, row, settings):
@@ -730,9 +1009,8 @@ def automatic_settle(workflow, home, root, row, settings):
                 with workflow.transaction():
                     workflow.transition(current, 'blocked', 'judge_exhausted')
                 return
-            engine = settings.get('worker_engine', 'codex')
-            unit = judge_unit(engine if engine in {'codex', 'agy'} else 'codex',
-                              row['task_id'], row['attempt'], next_round)
+            engine = _resolve_engine(current, settings, for_judge=True)
+            unit = judge_unit(engine, row['task_id'], row['attempt'], next_round)
             task = workflow.board.get_task(workflow.db, row['task_id'])
             launch_row = {**dict(current), 'body': task.body or task.title}
             with workflow.transaction():

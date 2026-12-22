@@ -238,6 +238,36 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-22, Option 3 Unified Async Coding Engine (Route A + Route B) &
+  core anti-loop hardening (loop-judge approved in 2 rounds).** Fixed 4 Route A
+  core bugs: `workflow_sandbox.py` `regression()` now accepts `^(?:FAIL|ERROR):`
+  on baseline (rejecting `SyntaxError`/`IndentationError`) so new-feature tests
+  work; `workflow_verify.py` enables `safe_local_retry` for sandboxed
+  local-commit test failures so attempt 2 self-heals with `revision.md`;
+  `workflow_supervisor.py` watchdog refreshes `last_progress` when
+  `unique_observations` increments (fixing Codex JSONL no-timestamp false
+  stalls); `workflow.py` `summary()` surfaces head-of-line blocked jobs on
+  queued rows. Unified Route A (`repo_mode='john_self'`) and Route B
+  (`repo_mode='vps_repo'`) inside `john_workflow` with defensive `ALTER TABLE`
+  migrations (`repo_mode`, `repo_path`, `repo_key`, `test_cmd`, `engine`),
+  fail-closed `workflow_repo.py` boundary validator (allowed VPS roots,
+  hard-blocks system/secret/John install roots and any `john-mustard-hermes`
+  clone/subdirectory), per-repo serial / cross-repo parallel claiming
+  (`max_concurrent_workers=3` in `model_tiers.json`), RO `.git` `bwrap`
+  sandboxes (`build_vps_worker_args`, `build_vps_judge_args`,
+  `build_vps_test_args`), `settle_vps_job` (no auto-push, never enters
+  `take_approval()`/`publish()`), fixed `vps_judge_loop.py` (`--full-auto`,
+  `--dangerously-bypass-approvals-and-sandbox` in bwrap judge,
+  `PYTHONDONTWRITEBYTECODE=1`), and concise `workflow_notice.py` `vps_repo`
+  notices. Added deterministic chat `loop_guard.py` circuit breaker (3x
+  identical errors / 4x identical repeats, preserving `agent.max_turns=96`)
+  wired in `__init__.py`, and aligned `john-coding-router`,
+  `john-delegate-opencode`, and `OPERATIONAL.md`. Spec saved at
+  `.plans/john-unified-coding-engine-spec.md`. Frozen files untouched. Verified
+  locally: `npm test` 42 pass / 0 fail / 1 skip; 10-module Python workflow
+  suite 102 run / OK (1 skip). VPS `test_runtime.py --source <pinned-HERMES_SOURCE>`
+  pending GitHub Actions deploy gate.
+
 - **2026-12-22, Workflow owner-DM approve shortcuts, judge notification/stderr
   fix, judge sandbox env & concise notices (loop-judge approved in 1 round).**
   Added case-insensitive single-word owner-DM shortcuts (`gas`/`acc`/`lanjut`/
@@ -320,24 +350,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   (1 skip) and 112/112 standalone Python unit tests pass; VPS pairing and
   `HERMES_SOURCE` integration suite (`test_briefing.py`, `test_plugin_tools.py`)
   pending deployment/push.
-
-- **2026-12-21, Workflow multi-engine fix, sandbox hardening, Tier-2 scope,
-  worker skill parity & hybrid notice relay (deployed & smoke-verified).**
-  `workflow_supervisor.py` persists engine-matched `worker_unit()` names
-  (`codex`/`agy`/`opencode`) before `launch()`. `workflow_sandbox.py` resolves
-  Node dynamically (never root `/` or `/usr`), uses non-`/tmp` `CODEX_HOME`
-  (`/var/tmp/john-codex-home`), isolates `agy` with writable per-task
-  `/tmp/home/.gemini` + RO auth token files, and mounts `native/worker_skills/`
-  read-only. `bridge_resilience.py` idempotently patches `MIME_MAP`
-  (`xls`/`ppt`/`pptx`/`csv`/`txt`/`zip`) with rollback. `workflow_scope.py` &
-  `self_update_gate.py` open Tier 2 (`setujui`-gated) for `skills/*` (minus
-  `john-self-update`/`john-coding-router`), `native/personal_wa/*`,
-  `native/model_tiers.json`, `bridge_resilience.py`, and planned existing tests.
-  Added `skills/john-coding-router/SKILL.md` (managed symlink), trimmed legacy
-  `john-delegate-opencode`, tightened `john-self-update`, and added
-  `workflow_notice.py` loopback LLM relay + dynamic `bridge_port` + DM mirror
-  (`shared_delivery.py` / `john.sent.*`). Verified on VPS: 819/819 isolated
-  native tests pass, live `codex` executes in `bwrap` (zero `/tmp` warning,
-  reads mounted `worker_skills`, `~/.ssh` hidden), live deploy notice mirrored
-  to `bot.db`, and 8 unmanaged VPS zombie skills retired outside `skills/`.
-  Pending: owner `agy login` re-auth on VPS and live WA E2E job acceptance.

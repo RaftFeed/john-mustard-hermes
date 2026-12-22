@@ -165,6 +165,57 @@ class VpsJudgeLoopTests(unittest.TestCase):
             self.assertIn((str(state_dir / 'agy-state-judge-1'), '/var/tmp/john-agy-state'), rw_binds)
             self.assertIn((str(state_dir / 'agy-gemini-judge-1'), '/tmp/home/.gemini'), rw_binds)
 
+    def test_codex_engine_argv_sandbox_modes_and_bwrap_bytecode_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / 'repo'
+            repo.mkdir()
+            prompt = base / 'prompt.md'
+            prompt.write_text('plan')
+
+            impl_argv = loop._engine_argv('codex', None, repo, prompt, sandbox_mode='implementer')
+            self.assertIn('--full-auto', impl_argv)
+            self.assertNotIn('--dangerously-bypass-approvals-and-sandbox', impl_argv)
+
+            bwrap_judge_argv = loop._engine_argv('codex', None, repo, prompt, sandbox_mode='judge_bwrap')
+            self.assertIn('--dangerously-bypass-approvals-and-sandbox', bwrap_judge_argv)
+            self.assertNotIn('--full-auto', bwrap_judge_argv)
+
+            plain_judge_argv = loop._engine_argv('codex', None, repo, prompt, sandbox_mode='judge')
+            self.assertNotIn('--full-auto', plain_judge_argv)
+            self.assertNotIn('--dangerously-bypass-approvals-and-sandbox', plain_judge_argv)
+
+            # Verify bwrap sets PYTHONDONTWRITEBYTECODE=1.
+            fake_home = base / 'host-home'
+            auth = fake_home / '.codex/auth.json'
+            auth.parent.mkdir(parents=True)
+            auth.write_text('{"token":"fixture"}')
+            codex_exe = base / 'bin/codex'
+            codex_exe.parent.mkdir(parents=True)
+            codex_exe.write_text('codex')
+            state_dir = base / 'state'
+            state_dir.mkdir()
+            bwrap_argv = loop.build_judge_bwrap_argv(
+                repo, [str(codex_exe), 'exec', '-'], prompt,
+                engine='codex', home_dir=fake_home, state_dir=state_dir, round_num=1,
+            )
+            envs = {bwrap_argv[i + 1]: bwrap_argv[i + 2] for i, a in enumerate(bwrap_argv) if a == '--setenv'}
+            self.assertEqual(envs.get('PYTHONDONTWRITEBYTECODE'), '1')
+
+    def test_run_loop_passes_full_auto_to_implementer(self):
+        approve = json.dumps({
+            'approved': True, 'summary': 'Clean.', 'findings': [], 'revision_instructions': '',
+        })
+        runner, calls = self._make_mock_runner([approve])
+        with tempfile.TemporaryDirectory() as tmp:
+            result = loop.run_loop(tmp, '## Plan\nBuild X.', engine='codex', runner=runner, is_linux=False)
+        self.assertTrue(result['ok'])
+        impl_argv = calls[0][0]
+        judge_argv = calls[2][0]
+        self.assertIn('--full-auto', impl_argv)
+        self.assertNotIn('--full-auto', judge_argv)
+        self.assertNotIn('--dangerously-bypass-approvals-and-sandbox', judge_argv)
+
 
 if __name__ == '__main__':
     unittest.main()

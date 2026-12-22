@@ -165,6 +165,11 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
         raise RuntimeError('Cannot verify final remote main.')
     receipt['remote_main_sha'] = final_remote[0]
     passed = tests and len(receipt['tests']) == 2 and all(item['exit'] == 0 for item in receipt['tests'])
+    if (branch == 'main' and not dirty and clean
+            and remote[0] == base == final_remote[0]
+            and not remote_branch and not receipt['uncertain_effects']
+            and (work / '.git/john-hooks').is_dir() and not passed):
+        receipt['safe_local_retry'] = True
     receipt['files'] = changed
     receipt['candidate_verified'] = bool(
         branch == 'main' and not dirty and clean and changed and passed and sha != base

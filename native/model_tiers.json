@@ -48,6 +48,7 @@
     "test_timeout_seconds": 180,
     "judge_max_rounds": 4,
     "judge_runtime_seconds": 900,
+    "max_concurrent_workers": 3,
     "supervisor_schedule": "* * * * *"
   },
   "providers.custom.models": {

@@ -157,14 +157,19 @@ def verdict_approved(verdict):
     )
 
 
-def _engine_argv(engine, model, repo, prompt_file):
+def _engine_argv(engine, model, repo, prompt_file, *, sandbox_mode='implementer'):
     if engine == 'codex':
         selected = model or DEFAULT_CODEX_MODEL
-        return [
+        argv = [
             'codex', 'exec', '--skip-git-repo-check', '--model', selected,
             '-c', 'model_reasoning_effort=medium', '--ephemeral', '--json',
-            '-C', str(repo), '-',
         ]
+        if sandbox_mode == 'implementer':
+            argv.append('--full-auto')
+        elif sandbox_mode == 'judge_bwrap':
+            argv.append('--dangerously-bypass-approvals-and-sandbox')
+        argv.extend(['-C', str(repo), '-'])
+        return argv
     if engine == 'agy':
         selected = model or DEFAULT_AGY_MODEL
         return [
@@ -197,6 +202,7 @@ def build_judge_bwrap_argv(repo, inner_argv, prompt_file, *, engine='codex',
         '--setenv', 'HOME', '/tmp/home',
         '--setenv', 'LANG', 'C.UTF-8',
         '--setenv', 'GIT_TERMINAL_PROMPT', '0',
+        '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
         '--setenv', 'PATH', path_env,
         '--share-net',
     ]
@@ -295,7 +301,9 @@ def run_loop(repo, plan_text, *, engine='codex', max_rounds=DEFAULT_MAX_ROUNDS,
             impl_prompt_file.write_text(
                 build_implementer_prompt(repo, plan_text, revision_feedback), encoding='utf-8',
             )
-            impl_argv = _engine_argv(engine, model, repo, impl_prompt_file)
+            impl_argv = _engine_argv(
+                engine, model, repo, impl_prompt_file, sandbox_mode='implementer',
+            )
             impl_stdin = impl_prompt_file.read_text(encoding='utf-8') if engine == 'codex' else None
             impl_res = runner(
                 impl_argv, input=impl_stdin, capture_output=True, text=True,
@@ -318,7 +326,10 @@ def run_loop(repo, plan_text, *, engine='codex', max_rounds=DEFAULT_MAX_ROUNDS,
             judge_prompt_file.write_text(
                 build_judge_prompt(repo, plan_text), encoding='utf-8',
             )
-            judge_inner = _engine_argv(engine, model, repo, judge_prompt_file)
+            judge_inner = _engine_argv(
+                engine, model, repo, judge_prompt_file,
+                sandbox_mode='judge_bwrap' if use_bwrap else 'judge',
+            )
             judge_argv = (
                 build_judge_bwrap_argv(
                     repo, judge_inner, judge_prompt_file,

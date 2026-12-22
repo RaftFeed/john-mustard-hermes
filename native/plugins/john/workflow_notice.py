@@ -199,8 +199,15 @@ def _deterministic_footer(payload):
     if kind == 'blocked':
         if stage == 'judge_approved' or judge_approved:
             return ''
+        repo_mode = payload.get('repo_mode', 'john_self')
         blocker = sanitize_prose(payload.get('blocker') or '', limit=200)
         judge_stderr = sanitize_prose(payload.get('judge_stderr') or '', limit=180)
+        if repo_mode == 'vps_repo':
+            if judge_stderr:
+                lines.append(f'Detail: {judge_stderr}')
+            elif blocker:
+                lines.append(f'Kendala: {blocker}')
+            return '\n'.join(lines)
         if task_id:
             lines.append(f'Job: `{task_id}`')
         if blocker:
@@ -269,6 +276,12 @@ def render_deterministic(payload):
         return sanitize_prose(f'Job `{task_id}` ({title}) dibatalkan.' if title else f'Job `{task_id}` dibatalkan.', limit=400)
 
     if kind == 'completed':
+        if payload.get('repo_mode') == 'vps_repo':
+            repo_name = sanitize_prose(payload.get('repo_name') or 'repo VPS', limit=80)
+            return sanitize_prose(
+                f'Lord Rafid, pekerjaan {title or task_id} di {repo_name} udah selesai dan terverifikasi.',
+                limit=400,
+            )
         return sanitize_prose(
             f'Lord Rafid, update {title or task_id} udah selesai dan terverifikasi.',
             limit=400,
@@ -284,6 +297,16 @@ def render_deterministic(payload):
         if stage == 'judge_approved' or judge_approved:
             label = f' ({sha12})' if sha12 else ''
             return sanitize_prose(f'Lord Rafid, kandidat {task_id}{label} lulus audit judge.', limit=400)
+        if payload.get('repo_mode') == 'vps_repo':
+            repo_name = sanitize_prose(payload.get('repo_name') or 'repo VPS', limit=80)
+            if stage == 'judge_exhausted':
+                reason = judge_stderr or blocker or 'batas ronde audit tercapai'
+                return sanitize_prose(f'Lord Rafid, audit judge {repo_name} belum lulus: {reason}', limit=400)
+            reason = judge_stderr or blocker or 'butuh cek manual'
+            return sanitize_prose(
+                f'Lord Rafid, pekerjaan {title or task_id} di {repo_name} tertahan.\nKendala: {reason}',
+                limit=400,
+            )
         if stage == 'judge_exhausted':
             reason = judge_stderr or blocker or 'batas ronde audit tercapai'
             return sanitize_prose(f'Lord Rafid, audit judge {task_id} belum lulus: {reason}', limit=500)
@@ -351,6 +374,8 @@ def payload_from_summary(row, status, *, state=None, stage=None):
     return {
         'kind': kind,
         'stage': resolved_stage,
+        'repo_mode': status.get('repo_mode', 'john_self'),
+        'repo_name': status.get('repo_name', 'john-mustard-hermes'),
         'judge_approved': judge_approved,
         'judge_stderr': sanitize_prose(proof.get('judge_stderr') or '', limit=180),
         'task_id': ident,
@@ -374,6 +399,9 @@ def _call_relay_llm(config, payload, *, timeout=DEFAULT_RELAY_TIMEOUT, opener=No
     raw_data = {
         'kind': payload.get('kind', ''),
         'stage': payload.get('stage', ''),
+        'repo_mode': payload.get('repo_mode', '') if payload.get('repo_mode') == 'vps_repo' else '',
+        'repo_name': sanitize_prose(payload.get('repo_name', ''), limit=80)
+            if payload.get('repo_mode') == 'vps_repo' else '',
         'title': sanitize_prose(payload.get('title', ''), limit=140),
         'sha12': payload.get('sha12', ''),
         'judge_approved': payload.get('judge_approved') is True,

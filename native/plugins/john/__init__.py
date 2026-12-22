@@ -17,7 +17,9 @@ def register(ctx):
     from .speech import FishVoice
     from .stt import JohnWhisper
     from .attachments import install_vision_resilience, register as register_attachments
+    from .loop_guard import install_loop_guard
     register_tools(ctx)
+    install_loop_guard()
     from .workflow_tool import register as register_workflow
     register_workflow(ctx)
     ctx.register_tts_provider(FishVoice())
