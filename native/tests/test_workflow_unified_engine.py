@@ -253,11 +253,16 @@ class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
             john_wt_sub.mkdir(parents=True)
             (john_wt / '.git').write_text(f'gitdir: {john_clone / ".git"}\n', encoding='utf-8')
 
-            # Valid repo accepted.
-            self.assertEqual(
-                validate_vps_repo(str(valid_repo), home=hermes_home, allowed_roots=[allowed], install_root=install_root),
-                valid_repo.resolve(),
-            )
+            # Valid repo accepted (including when isolated test runner sets HERMES_HOME == TMPDIR).
+            with patch.dict(os.environ, {'HERMES_HOME': str(base)}):
+                self.assertEqual(
+                    validate_vps_repo(str(valid_repo), home=hermes_home, allowed_roots=[allowed], install_root=install_root),
+                    valid_repo.resolve(),
+                )
+            # When home is not passed explicitly, os.environ['HERMES_HOME'] is still hard-blocked.
+            with patch.dict(os.environ, {'HERMES_HOME': str(hermes_home)}):
+                with self.assertRaises(ValueError):
+                    validate_vps_repo(str(hermes_home), allowed_roots=[base])
             self.assertTrue(repo_key_for('vps_repo', str(valid_repo)).startswith('vps:'))
             self.assertEqual(repo_key_for('john_self'), 'john_self')
 

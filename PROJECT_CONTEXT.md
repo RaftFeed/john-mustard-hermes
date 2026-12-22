@@ -265,8 +265,9 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   `john-delegate-opencode`, and `OPERATIONAL.md`. Spec saved at
   `.plans/john-unified-coding-engine-spec.md`. Frozen files untouched. Verified
   locally: `npm test` 42 pass / 0 fail / 1 skip; 10-module Python workflow
-  suite 102 run / OK (1 skip). VPS `test_runtime.py --source <pinned-HERMES_SOURCE>`
-  pending GitHub Actions deploy gate.
+  suite 102 run / OK (1 skip, including `HERMES_HOME == TMPDIR` isolation).
+  VPS `test_runtime.py --source <pinned-HERMES_SOURCE>` pending GitHub Actions
+  deploy gate.
 
 - **2026-12-22, Workflow owner-DM approve shortcuts, judge notification/stderr
   fix, judge sandbox env & concise notices (loop-judge approved in 1 round).**

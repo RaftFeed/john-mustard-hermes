@@ -112,7 +112,8 @@ def _discover_install_roots(home=None, install_root=None):
                 roots.append(parent)
         except OSError:
             continue
-    for extra_home in (home, os.environ.get('HERMES_HOME', '')):
+    home_candidates = (home,) if home is not None else (os.environ.get('HERMES_HOME', ''),)
+    for extra_home in home_candidates:
         if extra_home is None or not str(extra_home).strip():
             continue
         try:
@@ -173,7 +174,8 @@ def validate_vps_repo(repo_path, *, home=None, allowed_roots=None, install_root=
         (host_home / '.gemini').resolve(),
         Path(__file__).resolve().parents[3],
     ]
-    for extra in (home, os.environ.get('HERMES_HOME', '')):
+    home_candidates = (home,) if home is not None else (os.environ.get('HERMES_HOME', ''),)
+    for extra in home_candidates:
         if extra is not None and str(extra).strip():
             try:
                 sensitive_dirs.append(Path(extra).expanduser().resolve())
