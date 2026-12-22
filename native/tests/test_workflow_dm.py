@@ -139,3 +139,117 @@ assert.equal(extract({isForwarded: true}, false).isForwarded, true);
 assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
 '''
         subprocess.run(['node', '--input-type=commonjs', '-e', code], check=True)
+
+    def test_shortcut_approves_single_matching_awaiting_plan(self):
+        worker = self.workflow.return_value
+        worker.status.return_value = [
+            {'task_id': 't_plan01', 'state': 'awaiting_plan', 'plan_sha12': 'abcdef123456'}
+        ]
+        for word in ('gas', 'Gas', 'acc', 'lanjut'):
+            worker.approve_plan.reset_mock()
+            with patch.object(dm.workflow_tool, 'ensure_supervisor') as mock_sup:
+                self.capture(word)
+                res = self.admit(word)
+                self.assertEqual(res['action'], 'handled')
+                self.assertIn('t_plan01', res['reply'])
+                self.assertIn('abcdef123456', res['reply'])
+                worker.approve_plan.assert_called_once()
+                owner, *args = worker.approve_plan.call_args.args
+                self.assertTrue(owner.owner)
+                self.assertEqual(args, ['t_plan01', 'abcdef123456', 'wa-123'])
+                mock_sup.assert_called_once()
+        # Supervisor setup failure falls back cleanly like explicit acc.
+        worker.approve_plan.reset_mock()
+        worker.supervisor_setup.reset_mock()
+        with patch.object(dm.workflow_tool, 'ensure_supervisor', side_effect=RuntimeError('cron down')):
+            self.capture('acc')
+            res = self.admit('acc')
+            self.assertEqual(res['action'], 'handled')
+            self.assertIn('supervisor', res['reply'])
+            worker.supervisor_setup.assert_called_once()
+
+    def test_shortcut_approves_single_matching_awaiting_approval(self):
+        worker = self.workflow.return_value
+        worker.status.return_value = [
+            {'task_id': 't_app01', 'state': 'awaiting_approval', 'sha12': '012345abcdef'}
+        ]
+        for word in ('setujui', 'Setujui', 'gas'):
+            worker.approve.reset_mock()
+            self.capture(word)
+            res = self.admit(word)
+            self.assertEqual(res['action'], 'handled')
+            self.assertIn('t_app01', res['reply'])
+            self.assertIn('012345abcdef', res['reply'])
+            worker.approve.assert_called_once()
+            owner, *args = worker.approve.call_args.args
+            self.assertTrue(owner.owner)
+            self.assertEqual(args, ['t_app01', '012345abcdef', 'wa-123'])
+
+    def test_shortcut_rejects_ambiguous_missing_or_mismatched_states(self):
+        worker = self.workflow.return_value
+        # Multiple awaiting_plan jobs.
+        worker.status.return_value = [
+            {'task_id': 't_a', 'state': 'awaiting_plan', 'plan_sha12': '111111111111'},
+            {'task_id': 't_b', 'state': 'awaiting_plan', 'plan_sha12': '222222222222'},
+        ]
+        self.capture('acc')
+        res = self.admit('acc')
+        self.assertEqual(res['action'], 'handled')
+        self.assertIn('<id> <sha12>', res['reply'])
+
+        # 1 awaiting_plan + 1 awaiting_approval with 'gas' -> ambiguous.
+        worker.status.return_value = [
+            {'task_id': 't_a', 'state': 'awaiting_plan', 'plan_sha12': '111111111111'},
+            {'task_id': 't_b', 'state': 'awaiting_approval', 'sha12': '222222222222'},
+        ]
+        self.capture('gas')
+        res = self.admit('gas')
+        self.assertEqual(res['action'], 'handled')
+        self.assertIn('<id> <sha12>', res['reply'])
+
+        # Zero matching jobs.
+        worker.status.return_value = []
+        self.capture('gas')
+        res = self.admit('gas')
+        self.assertEqual(res['action'], 'handled')
+        self.assertIn('<id> <sha12>', res['reply'])
+
+        # Mismatched states.
+        worker.status.return_value = [
+            {'task_id': 't_a', 'state': 'awaiting_plan', 'plan_sha12': '111111111111'},
+        ]
+        self.capture('setujui')
+        res = self.admit('setujui')
+        self.assertEqual(res['action'], 'handled')
+        self.assertIn('<id> <sha12>', res['reply'])
+
+        worker.status.return_value = [
+            {'task_id': 't_b', 'state': 'awaiting_approval', 'sha12': '222222222222'},
+        ]
+        self.capture('acc')
+        res = self.admit('acc')
+        self.assertEqual(res['action'], 'handled')
+        self.assertIn('<id> <sha12>', res['reply'])
+
+        worker.approve_plan.assert_not_called()
+        worker.approve.assert_not_called()
+
+    def test_shortcut_rejects_unverified_trailing_newline_or_non_owner(self):
+        # Trailing newline or extra words must not match shortcut.
+        for bad_text in ('gas\n', 'gas dong', 'lanjutkan'):
+            self.capture(bad_text)
+            self.assertIsNone(self.admit(bad_text))
+        # Malformed explicit prefix is consumed with format hint, never approved.
+        self.capture('acc t_nope')
+        self.assertEqual(self.admit('acc t_nope')['action'], 'handled')
+        # Forwarded / quoted / non-owner DM rejected.
+        self.capture('gas', raw_message={**self.raw, 'body': 'gas', 'isForwarded': True})
+        res = self.admit('gas')
+        self.assertEqual(res['action'], 'handled')
+        self.capture('gas', reply_to_text='quoted')
+        res = self.admit('gas')
+        self.assertEqual(res['action'], 'handled')
+        with patch.dict(self.source, {'chat_id': '999@lid', 'user_id': '999@lid'}):
+            self.capture('gas')
+            self.assertIsNone(self.admit('gas'))
+        self.workflow.assert_not_called()

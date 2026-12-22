@@ -153,6 +153,52 @@ class JudgeSandboxTests(unittest.TestCase):
             self.assertIn((str(task / 'agy-state-judge-3'), sandbox.SANDBOX_AGY_STATE), rw_binds)
             self.assertIn((str(task / 'agy-gemini-judge-3'), '/tmp/home/.gemini'), rw_binds)
 
+    def test_build_judge_args_mounts_pinned_python_and_hermes_source_ro(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            fake_home = base / 'host-home'
+            auth = fake_home / '.codex/auth.json'
+            auth.parent.mkdir(parents=True)
+            auth.write_text('{"token":"fixture"}')
+            install_root = base / 'install'
+            py_env = install_root / 'runtime/venv'
+            py_bin = py_env / 'bin/python'
+            py_bin.parent.mkdir(parents=True)
+            py_bin.write_text('#!/bin/sh\n')
+            workspace = install_root / 'runtime/workspace'
+            (workspace / 'agent').mkdir(parents=True)
+            (workspace / 'agent/__init__.py').write_text('')
+            pointer = install_root / 'launchers/receive-deploy-python'
+            pointer.parent.mkdir(parents=True)
+            pointer.write_text(str(py_bin), encoding='utf-8')
+            hermes_src = install_root / 'hermes-source'
+            hermes_src.mkdir(parents=True)
+            node_prefix = install_root / 'node'
+            (node_prefix / 'bin').mkdir(parents=True)
+            (node_prefix / 'bin/node').write_text('node')
+            codex_exe = node_prefix / 'bin/codex'
+            codex_exe.write_text('codex')
+            task = base / 't_3'
+            work = task / 'worktree'
+            (work / '.git').mkdir(parents=True)
+            (task / 'judge-task.md').write_text('plan only')
+
+            args, _, _ = sandbox.build_judge_args(
+                work, [str(codex_exe), 'exec', '-'],
+                home_dir=fake_home, install_root=install_root, round_num=1,
+            )
+            ro_binds = [(args[i + 1], args[i + 2]) for i, a in enumerate(args) if a == '--ro-bind']
+            rw_binds = [(args[i + 1], args[i + 2]) for i, a in enumerate(args) if a == '--bind']
+            self.assertIn((str(work), str(work)), ro_binds)
+            self.assertNotIn((str(work), str(work)), rw_binds)
+            self.assertIn((str(py_env), str(py_env)), ro_binds)
+            self.assertIn((str(workspace), str(workspace)), ro_binds)
+            self.assertIn((str(hermes_src), str(hermes_src)), ro_binds)
+            envs = {args[i + 1]: args[i + 2] for i, a in enumerate(args) if a == '--setenv'}
+            self.assertTrue(envs['PATH'].startswith(str(py_bin.parent) + ':'))
+            self.assertEqual(envs['HERMES_SOURCE'], str(hermes_src))
+            self.assertEqual(envs['PYTHONDONTWRITEBYTECODE'], '1')
+
 
 class JudgePromptAndParserTests(unittest.TestCase):
     def test_build_judge_task_zero_leakage(self):
@@ -393,6 +439,99 @@ class RouteAJudgeSupervisorTests(unittest.TestCase):
                     'task_id': 't_rounds', 'attempt': 3, 'body': PLAN,
                     'evidence': '{}', 'steering': '[]', 'judge': 0,
                 }, settings)
+
+    def test_launch_judge_captures_stderr_log(self):
+        settings = {**supervisor.policy(self.home), 'worker_engine': 'codex', 'judge_max_rounds': 2}
+        task = self.root / 't_jerr'
+        (task / 'worktree/.git').mkdir(parents=True)
+        row = {'task_id': 't_jerr', 'attempt': 1, 'body': PLAN}
+        captured = []
+
+        def fake_cmd(argv, **kwargs):
+            captured.append(argv)
+            return ''
+
+        with patch.object(supervisor, 'command', side_effect=fake_cmd), \
+                patch.object(Path, 'is_file', return_value=True):
+            supervisor.launch_judge(self.home, self.root, row, settings, 2)
+        self.assertEqual(len(captured), 1)
+        expected = f"--property=StandardError=append:{task / 'judge-stderr-1-r2.log'}"
+        self.assertIn(expected, captured[0])
+
+    def test_judge_approved_emits_no_blocked_notice_for_tier1_or_tier2(self):
+        settings = {**supervisor.policy(self.home), 'worker_engine': 'codex', 'judge_max_rounds': 2}
+        approve_verdict = json.dumps({
+            'approved': True, 'summary': 'Clean.', 'findings': [], 'revision_instructions': '',
+        })
+        # Tier-1 (auto-approved).
+        ident1 = self.w.plan(self.owner, 'kt1', 'Tier1 job', PLAN,
+                             f'{SAMPLE}\n{SAMPLE_TEST}', judge=True)['task_id']
+        self.w.approve_plan(self.owner, ident1, text_sha(PLAN)[:12], 'wa-kt1')
+        self.w.claim()
+        td1 = self.root / ident1
+        td1.mkdir(parents=True, exist_ok=True)
+        with patch('john.workflow_verify.verify', return_value=self.proof), \
+                patch.object(supervisor, 'launch_judge', return_value='john-judge-codex-t1-1-r1'):
+            supervisor.automatic_settle(self.w, self.home, self.root, self.w.owned(self.owner, ident1), settings)
+        self.w.take_notices(self.owner.chat_id)  # clear prior transition notices
+        row1 = self.w.owned(self.owner, ident1)
+        (td1 / f"judge-events-{row1['attempt']}-r1.jsonl").write_text(approve_verdict, encoding='utf-8')
+        supervisor.settle_judge(self.w, self.home, self.root, row1, settings)
+        notices1 = self.w.take_notices(self.owner.chat_id)
+        self.assertEqual(self.w.owned(self.owner, ident1)['state'], 'approved')
+        self.assertFalse(any(':blocked:' in n['transition'] for n in notices1), notices1)
+
+        # Tier-2 (awaiting_approval).
+        self.w.control(self.owner, ident1, 'cancel')
+        core_file = 'native/plugins/john/tools.py'
+        tier2_proof = {**self.proof, 'files': [core_file, SAMPLE_TEST]}
+        ident2 = self.w.plan(self.owner, 'kt2', 'Tier2 job', PLAN,
+                             f'{core_file}\n{SAMPLE_TEST}', judge=True)['task_id']
+        self.w.approve_plan(self.owner, ident2, text_sha(PLAN)[:12], 'wa-kt2')
+        self.w.claim()
+        td2 = self.root / ident2
+        td2.mkdir(parents=True, exist_ok=True)
+        with patch('john.workflow_verify.verify', return_value=tier2_proof), \
+                patch.object(supervisor, 'launch_judge', return_value='john-judge-codex-t2-1-r1'):
+            supervisor.automatic_settle(self.w, self.home, self.root, self.w.owned(self.owner, ident2), settings)
+        self.w.take_notices(self.owner.chat_id)
+        row2 = self.w.owned(self.owner, ident2)
+        (td2 / f"judge-events-{row2['attempt']}-r1.jsonl").write_text(approve_verdict, encoding='utf-8')
+        supervisor.settle_judge(self.w, self.home, self.root, row2, settings)
+        notices2 = self.w.take_notices(self.owner.chat_id)
+        self.assertEqual(self.w.owned(self.owner, ident2)['state'], 'awaiting_approval')
+        self.assertFalse(any(':blocked:' in n['transition'] for n in notices2), notices2)
+        self.assertTrue(any(':awaiting_approval:' in n['transition'] for n in notices2), notices2)
+
+    def test_judge_exhausted_stores_sanitized_stderr_excerpt(self):
+        settings = {**supervisor.policy(self.home), 'worker_engine': 'codex', 'judge_max_rounds': 1}
+        ident = self.w.plan(self.owner, 'kjerr', 'Judge err', PLAN,
+                            f'{SAMPLE}\n{SAMPLE_TEST}', judge=True)['task_id']
+        self.w.approve_plan(self.owner, ident, text_sha(PLAN)[:12], 'wa-kjerr')
+        self.w.claim()
+        self.w.db.execute('UPDATE john_workflow SET state=?, unit=?, judge_round=? WHERE task_id=?',
+                          ('judging', 'john-judge-codex-t1-1-r1', 1, ident))
+        self.w.db.commit()
+        row = self.w.owned(self.owner, ident)
+        td = self.root / ident
+        td.mkdir(parents=True, exist_ok=True)
+        (td / f"judge-events-{row['attempt']}-r1.jsonl").write_text('', encoding='utf-8')
+        (td / f"judge-stderr-{row['attempt']}-r1.log").write_text(
+            'Error at /home/secret/file.py token=supersecret123 timeout waiting for model\n',
+            encoding='utf-8',
+        )
+        supervisor.settle_judge(self.w, self.home, self.root, row, settings)
+        after = self.w.owned(self.owner, ident)
+        self.assertEqual(after['state'], 'blocked')
+        self.assertEqual(after['stage'], 'judge_exhausted')
+        evidence = json.loads(after['evidence'])
+        self.assertIn('judge_stderr', evidence)
+        self.assertNotIn('/home/secret', evidence['judge_stderr'])
+        self.assertNotIn('supersecret123', evidence['judge_stderr'])
+        self.assertIn('timeout waiting for model', evidence['judge_stderr'])
+        notices = self.w.take_notices(self.owner.chat_id)
+        self.assertIn('timeout waiting for model', notices[-1]['body'])
+        self.assertNotIn('supersecret123', notices[-1]['body'])
 
 
 if __name__ == '__main__':

@@ -238,6 +238,29 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
+- **2026-12-22, Workflow owner-DM approve shortcuts, judge notification/stderr
+  fix, judge sandbox env & concise notices (loop-judge approved in 1 round).**
+  Added case-insensitive single-word owner-DM shortcuts (`gas`/`acc`/`lanjut`/
+  `setujui`) in `workflow_dm.py` with full transport-evidence/auth checks,
+  requiring exactly 1 active job in matching state (`awaiting_plan` /
+  `awaiting_approval`) and rejecting ambiguity/mismatch. Fixed
+  `workflow_supervisor.py` so `judge_approved` updates DB state/stage directly
+  without emitting a spurious `blocked` notice before `offer()`, added
+  `StandardError=append:` `judge-stderr-<attempt>-r<round>.log` capture with
+  sanitized excerpts on `judge_exhausted`, and forwarded transition `stage` in
+  `tick()`. Guarded `judge_approved` against `blocked`/`judge_exhausted`
+  rendering and shortened `workflow_notice.py` templates to 1-2 human lines
+  without raw dumps, test counts, boilerplate, or redundant `Job | SHA`
+  footers. Updated `workflow_sandbox.py` (`build_judge_args`) to mount pinned
+  Python, sibling workspace, and `HERMES_SOURCE` read-only with deduplicated
+  `PATH` and `PYTHONDONTWRITEBYTECODE=1` while keeping `work` strictly RO.
+  Added regression tests in `test_workflow_dm.py`, `test_workflow_judge.py`,
+  and `test_workflow_notice_relay.py`. Frozen files untouched. Verified locally:
+  `npm test` 42 pass / 0 fail / 1 skip; Python workflow suite 74 run / OK
+  (1 skip; `test_workflow_codex.py` not run on Windows due to SSH fixture).
+  VPS `test_runtime.py --source <pinned-HERMES_SOURCE>` pending GitHub Actions
+  deploy gate.
+
 - **2026-12-22, Heartbeat proactive signal dedup & existing-todo reminder
   phrasing fix (loop-judge approved in 1 round).** Deduplicated overlapping
   `proactive_*` signals in `heartbeat.py` (`collect_signals`) against
@@ -310,18 +333,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   reads mounted `worker_skills`, `~/.ssh` hidden), live deploy notice mirrored
   to `bot.db`, and 8 unmanaged VPS zombie skills retired outside `skills/`.
   Pending: owner `agy login` re-auth on VPS and live WA E2E job acceptance.
-
-- **2026-12-21, Two-tier logic & plan-first jobs.** `john_workflow plan` +
-  DM `acc <id> <sha12>`; Tier 1 auto-publishes in-plan, Tier 2 (`tools.py`,
-  `schemas.py`, `store.py`) waits for `setujui`. Default engine Codex
-  `gpt-6.3-astra` medium (`agy` selectable), `approvals.mode: off`. VPS 788
-  passed; live WA unverified.
-
-- **2026-12-20, Helium Medium for chat and video.** Provisioning and deploy
-  sync `ag/gemini-helium-medium` for chat/video (`cx/gpt-6-luna` for vision/
-  approval) via `default_model.py` and `media_models.py`.
-
-- **2026-12-19, Self-updates, gateway recovery & owner DM alert context.**
-  Owner-approved self-update pipeline verified on isolated VPS sandbox;
-  open-group WhatsApp preflight and recovery on `3830112`; shared delivery
-  mirrors outbound owner notifications into session/pending context.

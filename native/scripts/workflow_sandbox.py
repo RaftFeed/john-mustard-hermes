@@ -143,6 +143,68 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
     return None, None, None
 
 
+def _resolve_judge_python_env(install_root):
+    """Resolve read-only pinned Python interpreter, sibling workspace, and HERMES_SOURCE."""
+    if install_root is None:
+        return None, [], None
+    root = Path(install_root)
+    python = None
+    pointer = root / 'launchers/receive-deploy-python'
+    if pointer.is_file():
+        try:
+            candidate = Path(pointer.read_text(encoding='utf-8').strip())
+            if candidate.is_file():
+                python = candidate
+        except OSError:
+            python = None
+    if python is None:
+        fallback = root / 'python'
+        if fallback.is_file():
+            python = fallback
+    ro_dirs = []
+    seen = set()
+
+    def _add_dir(directory):
+        try:
+            if directory == directory.parent or str(directory) in ('/', '/usr'):
+                return
+            key = str(directory)
+            if key not in seen and directory.is_dir():
+                seen.add(key)
+                ro_dirs.append(directory)
+        except (OSError, IndexError):
+            pass
+
+    if python is not None:
+        for candidate in (python.parents[1], python.resolve().parents[1]):
+            _add_dir(candidate)
+        try:
+            workspace = python.parents[2] / 'workspace'
+            if python.parents[1].name == 'venv' and (workspace / 'agent/__init__.py').is_file():
+                _add_dir(workspace)
+        except (OSError, IndexError):
+            pass
+    source = root / 'hermes-source'
+    hermes_source = source if source.is_dir() else None
+    if hermes_source is not None:
+        _add_dir(hermes_source)
+    return python, ro_dirs, hermes_source
+
+
+def _build_judge_path(python, node_dir):
+    entries = []
+    for candidate in (
+        str(python.parent) if python is not None else '',
+        f'{node_dir}/bin' if node_dir is not None else '',
+        '/usr/local/bin',
+        '/usr/bin',
+        '/bin',
+    ):
+        if candidate and candidate not in entries:
+            entries.append(candidate)
+    return ':'.join(entries)
+
+
 def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=1):
     """Build read-only bwrap command for a Fresh Zero-Memory Judge worker."""
     round_num = int(round_num)
@@ -153,6 +215,7 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
     host_home = Path(home_dir) if home_dir is not None else Path.home()
     exe_name = Path(argv[0]).name
     judge_task = task / 'judge-task.md'
+    python, extra_ro_dirs, hermes_source = _resolve_judge_python_env(install_root)
     if exe_name == 'codex':
         auth = host_home / '.codex/auth.json'
         if not auth.is_file():
@@ -161,15 +224,20 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
         node_dir = resolve_node_dir(argv[0], install_root=install_root)
         codex_home = task / f'codex-home-judge-{round_num}'
         codex_home.mkdir(parents=True, mode=0o700, exist_ok=True)
-        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', path_env,
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
             '--setenv', 'CODEX_HOME', SANDBOX_CODEX_HOME,
             '--bind', str(codex_home), SANDBOX_CODEX_HOME,
             '--ro-bind', str(auth), f'{SANDBOX_CODEX_HOME}/auth.json']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
         if node_dir is not None:
             args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=True)
@@ -187,14 +255,16 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
         (agy_state / 'state').mkdir(parents=True, mode=0o700, exist_ok=True)
         agy_gemini = task / f'agy-gemini-judge-{round_num}'
         (agy_gemini / 'antigravity-cli').mkdir(parents=True, mode=0o700, exist_ok=True)
-        path_env = f'{node_dir}/bin:/usr/local/bin:/usr/bin:/bin' if node_dir else '/usr/local/bin:/usr/bin:/bin'
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts',
-            '--setenv', 'PATH', path_env,
+            '--setenv', 'PATH', _build_judge_path(python, node_dir),
+            '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
             '--setenv', 'XDG_CACHE_HOME', f'{SANDBOX_AGY_STATE}/cache',
             '--setenv', 'XDG_STATE_HOME', f'{SANDBOX_AGY_STATE}/state',
             '--bind', str(agy_state), SANDBOX_AGY_STATE,
             '--bind', str(agy_gemini), '/tmp/home/.gemini']
+        if hermes_source is not None:
+            args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
         for rel in ('antigravity-cli/antigravity-oauth-token-unified', 'antigravity-unified-session',
                     'antigravity-cli/installation_id', 'oauth_creds.json', 'settings.json'):
             src = gemini_dir / rel
@@ -202,6 +272,9 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
                 args.extend(['--ro-bind', str(src), f'/tmp/home/.gemini/{rel}'])
         if node_dir is not None:
             args.extend(['--ro-bind', str(node_dir), str(node_dir)])
+        for directory in extra_ro_dirs:
+            if node_dir is None or directory != node_dir:
+                args.extend(['--ro-bind', str(directory), str(directory)])
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=False)
@@ -213,7 +286,13 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
 
 def judge_worker(work, round_num, argv):
     script_path = Path(__file__).resolve()
-    install_root = next((p for p in script_path.parents if (p / 'bin/node').exists()), None)
+    install_root = next(
+        (p for p in script_path.parents
+         if (p / 'bin/node').exists()
+         or (p / 'hermes-source').is_dir()
+         or (p / 'launchers/receive-deploy-python').is_file()),
+        None,
+    )
     args, exec_argv, stdin_path = build_judge_args(
         work, argv, install_root=install_root, round_num=round_num,
     )

@@ -410,6 +410,24 @@ def release_tick(workflow, home, root):
             workflow.publish_result(row, result, pushed=True)
 
 
+def _read_judge_stderr(path, limit=240):
+    """Read and sanitize the tail of a judge stderr log without leaking host paths or secrets."""
+    path = Path(path)
+    if not path.is_file():
+        return ''
+    try:
+        lines = [line.strip() for line in path.read_text(encoding='utf-8', errors='replace').splitlines() if line.strip()]
+    except OSError:
+        return ''
+    if not lines:
+        return ''
+    from .workflow_notice import sanitize_prose
+    tail = ' | '.join(lines[-5:])
+    if len(tail) > limit * 2:
+        tail = tail[-(limit * 2):]
+    return sanitize_prose(tail, limit=limit)
+
+
 def launch_judge(home, root, row, settings, round_num):
     """Launch a Fresh Zero-Memory read-only Judge unit against the verified worktree."""
     engine = settings.get('worker_engine', 'codex')
@@ -445,10 +463,12 @@ def launch_judge(home, root, row, settings, round_num):
                        '--dangerously-skip-permissions', '-p=Audit attached plan read-only in ' + str(judge_task)]
     runtime_sec = int(settings.get('judge_runtime_seconds', 900))
     events_path = task_root / f"judge-events-{row['attempt']}-r{round_num}.jsonl"
+    stderr_path = task_root / f"judge-stderr-{row['attempt']}-r{round_num}.log"
     command(['systemd-run', '--user', '--collect', '--unit=' + unit,
              '--property=RuntimeMaxSec=' + str(runtime_sec),
              '--property=UMask=0077', '--property=NoNewPrivileges=true',
              '--property=StandardOutput=append:' + str(events_path),
+             '--property=StandardError=append:' + str(stderr_path),
              '--setenv=GIT_TERMINAL_PROMPT=0', str(install / 'python'), '-I',
              str(gate.with_name('workflow_sandbox.py')), '--judge', str(work),
              str(row['attempt']), str(round_num), *worker_argv])
@@ -475,6 +495,7 @@ def settle_judge(workflow, home, root, row, settings):
     round_num = int(row['judge_round'])
     max_rounds = int(settings.get('judge_max_rounds', 4))
     events_path = task_root / f"judge-events-{row['attempt']}-r{round_num}.jsonl"
+    stderr_path = task_root / f"judge-stderr-{row['attempt']}-r{round_num}.log"
     evidence = json.loads(row['evidence'])
     raw_output = events_path.read_text(encoding='utf-8') if events_path.is_file() else ''
     try:
@@ -496,13 +517,21 @@ def settle_judge(workflow, home, root, row, settings):
             try:
                 launch_judge(home, root, launch_row, settings, next_round)
             except (RuntimeError, OSError, subprocess.SubprocessError):
+                excerpt = _read_judge_stderr(stderr_path)
+                if excerpt:
+                    evidence['judge_stderr'] = excerpt
                 with workflow.transaction():
+                    workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                                        (json.dumps(evidence), row['task_id']))
                     current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
                                                   (row['task_id'],)).fetchone()
                     workflow.transition(current, 'blocked', 'judge_exhausted')
             return
+        excerpt = _read_judge_stderr(stderr_path)
         with workflow.transaction():
             evidence['blocker'] = 'judge_malformed_verdict'
+            if excerpt:
+                evidence['judge_stderr'] = excerpt
             workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
                                 (json.dumps(evidence), row['task_id']))
             current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
@@ -515,14 +544,13 @@ def settle_judge(workflow, home, root, row, settings):
         evidence['judge_approved'] = True
         evidence['judge_summary'] = verdict['summary']
         evidence.pop('judge_malformed_retried', None)
+        evidence.pop('judge_stderr', None)
         with workflow.transaction():
             workflow.db.execute(
-                'UPDATE john_workflow SET judge_findings=?, evidence=? WHERE task_id=?',
-                (findings_json, json.dumps(evidence), row['task_id']),
+                "UPDATE john_workflow SET state='blocked', stage='judge_approved', "
+                'judge_findings=?, evidence=?, updated=? WHERE task_id=?',
+                (findings_json, json.dumps(evidence), workflow.clock(), row['task_id']),
             )
-            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
-                                          (row['task_id'],)).fetchone()
-            workflow.transition(current, 'blocked', 'judge_approved')
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
                                       (row['task_id'],)).fetchone()
         if not workflow.offer(current, evidence):
@@ -642,11 +670,17 @@ def tick(home, origin):
             for task_id, item in notices.items():
                 parts = str(item.get('transition') or '').split(':')
                 notice_state = parts[2] if len(parts) >= 3 else ''
+                notice_stage = parts[3] if len(parts) >= 4 else ''
                 body = item['body']
                 if notice_state in MILESTONE_KINDS:
                     current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
                     if current is not None:
-                        payload = payload_from_summary(current, workflow.summary(current, settings['max_attempts']), state=notice_state)
+                        payload = payload_from_summary(
+                            current,
+                            workflow.summary(current, settings['max_attempts']),
+                            state=notice_state,
+                            stage=notice_stage,
+                        )
                         body = render_milestone_notice(payload, home=home, fallback=body)
                 rendered.append(body)
             return '\n'.join(rendered)

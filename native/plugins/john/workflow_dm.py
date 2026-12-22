@@ -21,6 +21,7 @@ _shared = sys.modules.setdefault('_john_workflow_ingress', ModuleType('_john_wor
 _pending, _lock = vars(_shared).setdefault('evidence', ({}, threading.Lock()))
 _TASK = r'(t_[0-9a-f]{1,32})'
 _PREFIX = re.compile(r'(?:(?:perbaiki|update) john |(?:setujui|batal|revisi|acc) t_)', re.I | re.ASCII)
+_SHORTCUT = re.compile(r'(?:gas|acc|lanjut|setujui)\Z', re.I | re.ASCII)
 
 
 def capture_workflow_dm(event, **kwargs):
@@ -35,7 +36,7 @@ def capture_workflow_dm(event, **kwargs):
     raw = getattr(event, 'raw_message', None)
     with _lock:
         _pending.pop(key, None)
-        if (not isinstance(text, str) or not _PREFIX.match(text) or not isinstance(raw, dict)
+        if (not isinstance(text, str) or not (_PREFIX.match(text) or _SHORTCUT.fullmatch(text)) or not isinstance(raw, dict)
                 or raw.get('messageId') != message_id or raw.get('body') != text
                 or raw.get('chatId') != source.chat_id or raw.get('senderId') != source.user_id
                 or raw.get('nativeType') not in ('conversation', 'extendedTextMessage')
@@ -58,7 +59,7 @@ def _reply(message):
 def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, **kwargs):
     """Only the gateway calls this hook. No approval action exists on the model tool."""
     if (source.get('platform') != 'whatsapp' or source.get('chat_type') != 'dm'
-            or not isinstance(text, str) or not _PREFIX.match(text)):
+            or not isinstance(text, str) or not (_PREFIX.match(text) or _SHORTCUT.fullmatch(text))):
         return None
     session = {'HERMES_SESSION_' + key.upper(): source.get(key, '')
                for key in ('platform', 'chat_type', 'chat_id', 'user_id')}
@@ -81,6 +82,39 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
         if home is None:
             from hermes_constants import get_hermes_home
             home = get_hermes_home()
+        if _SHORTCUT.fullmatch(text):
+            allowed_states = {
+                'acc': {'awaiting_plan'},
+                'lanjut': {'awaiting_plan'},
+                'setujui': {'awaiting_approval'},
+                'gas': {'awaiting_plan', 'awaiting_approval'},
+            }[text.lower()]
+            with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
+                items = workflow.status(caller)
+                matches = [item for item in items if item.get('state') in allowed_states]
+                if len(matches) > 1:
+                    return _reply(f'ada {len(matches)} pekerjaan aktif yang cocok. Kirim perintah eksplisit dengan <id> <sha12>.')
+                if not matches:
+                    return _reply('tidak ada pekerjaan aktif yang cocok untuk shortcut ini. Kirim perintah eksplisit dengan <id> <sha12>.')
+                match = matches[0]
+                if match['state'] == 'awaiting_plan':
+                    ident = match['task_id']
+                    sha12 = match.get('plan_sha12') or ''
+                    if not sha12:
+                        return _reply(f'SHA rencana {ident} tidak tersedia. Kirim perintah eksplisit acc <id> <sha12>.')
+                    workflow.approve_plan(caller, ident, sha12, message_id)
+                    try:
+                        workflow_tool.ensure_supervisor(Path(home), caller, None)
+                    except (ValueError, RuntimeError, OSError, PermissionError, TypeError):
+                        workflow.supervisor_setup(caller, ident, False)
+                        return _reply(f'rencana {ident} disetujui dan tersimpan, tapi supervisor perlu diperiksa. Jangan buat ulang.')
+                    return _reply(f'rencana {ident} ({sha12}) disetujui. John mengerjakan sampai selesai dan mengabari saat deploy terverifikasi.')
+                ident = match['task_id']
+                sha12 = match.get('sha12') or ''
+                if not sha12:
+                    return _reply(f'SHA kandidat {ident} tidak tersedia. Kirim perintah eksplisit setujui <id> <sha12>.')
+                workflow.approve(caller, ident, sha12, message_id)
+                return _reply(f'persetujuan {ident} ({sha12}) tercatat. Status rilis menyusul.')
         if match := re.fullmatch(r'setujui ' + _TASK + r' ([0-9a-f]{12})', text):
             ident, sha12 = match.groups()
             with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:

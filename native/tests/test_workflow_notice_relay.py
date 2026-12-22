@@ -190,6 +190,84 @@ class WorkflowNoticeRelayTests(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertIn('1234567890ab', rows[0][0])
 
+    def test_concise_completed_deploying_and_awaiting_approval_notices(self):
+        completed = wn.render_deterministic({
+            'kind': 'completed',
+            'task_id': 't_1234',
+            'title': 'Perbaiki shortcut',
+            'sha12': 'abcdef123456',
+        })
+        self.assertIn('Lord Rafid', completed)
+        self.assertNotIn('Job `t_1234`', completed)
+        self.assertNotIn('SHA `abcdef123456`', completed)
+
+        deploying = wn.render_deterministic({
+            'kind': 'deploying',
+            'task_id': 't_1234',
+            'title': 'Perbaiki shortcut',
+            'sha12': 'abcdef123456',
+        })
+        self.assertIn('Lord Rafid', deploying)
+        self.assertNotIn('Job `t_1234`', deploying)
+        self.assertNotIn('SHA `abcdef123456`', deploying)
+
+        awaiting = wn.render_deterministic({
+            'kind': 'awaiting_approval',
+            'task_id': 't_cafe1234',
+            'sha12': '012345abcdef',
+            'goal': '## Tujuan\nRapikan notifikasi DM.\n## Langkah\nUbah template.',
+            'files': [
+                'native/plugins/john/workflow_notice.py',
+                'native/plugins/john/workflow_dm.py',
+                'native/plugins/john/tools.py',
+                'native/tests/test_workflow_notice_relay.py',
+            ],
+            'file_count': 4,
+            'checks': 'Node lulus 42, Hermes dijalankan 865',
+            'risk': 'Menyentuh kode inti (tools.py), jadi wajib ditinjau. Push ke main memicu deploy dan restart John.',
+            'commands': [
+                'setujui t_cafe1234 012345abcdef',
+                'revisi t_cafe1234 <catatan>',
+                'batal t_cafe1234',
+            ],
+        })
+        self.assertNotIn('Tujuan:', awaiting)
+        self.assertNotIn('## Tujuan', awaiting)
+        self.assertNotIn('Node lulus 42', awaiting)
+        self.assertNotIn('Push ke main memicu deploy', awaiting)
+        self.assertIn('workflow_notice.py', awaiting)
+        self.assertIn('+1 lainnya', awaiting)
+        self.assertIn('kode inti (tools.py)', awaiting)
+        self.assertIn('setujui t_cafe1234 012345abcdef', awaiting)
+        self.assertIn('revisi t_cafe1234 <catatan>', awaiting)
+        self.assertIn('batal t_cafe1234', awaiting)
+
+        # Relay footer on completed/deploying is empty (no Job | SHA footer).
+        self.assertEqual(wn._deterministic_footer({'kind': 'completed', 'task_id': 't_1', 'sha12': 'abcdef123456'}), '')
+        self.assertEqual(wn._deterministic_footer({'kind': 'deploying', 'task_id': 't_1', 'sha12': 'abcdef123456'}), '')
+
+    def test_judge_approved_guard_never_renders_blocked_or_exhausted(self):
+        out_stage = wn.render_deterministic({
+            'kind': 'blocked',
+            'stage': 'judge_approved',
+            'task_id': 't_j1',
+            'sha12': 'abcdef123456',
+        })
+        self.assertIn('lulus audit judge', out_stage)
+        self.assertNotIn('tertahan', out_stage)
+        self.assertNotIn('judge_exhausted', out_stage)
+
+        out_flag = wn.render_deterministic({
+            'kind': 'blocked',
+            'stage': '',
+            'judge_approved': True,
+            'task_id': 't_j2',
+            'sha12': '123456abcdef',
+        })
+        self.assertIn('lulus audit judge', out_flag)
+        self.assertNotIn('tertahan', out_flag)
+        self.assertEqual(wn._deterministic_footer({'kind': 'blocked', 'stage': 'judge_approved', 'task_id': 't_j1'}), '')
+
 
 if __name__ == '__main__':
     unittest.main()
