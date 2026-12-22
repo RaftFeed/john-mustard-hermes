@@ -39,8 +39,11 @@ class ScopeTiers(unittest.TestCase):
         self.assertEqual(check_scope([*CORE, *LOGIC, base.SAMPLE_TEST], ROOT), [])
 
     def test_review_tier_files_and_logic_paths(self):
-        # Owner-approved Tier-2 expansion: core modules plus model_tiers.json and bridge_resilience.py.
-        self.assertEqual(REVIEW_FILES, set(CORE) | {'native/model_tiers.json', 'native/scripts/bridge_resilience.py'})
+        # Owner-approved Tier-2 expansion: core modules plus model_tiers.json, bridge_resilience.py, and HEARTBEAT.md.
+        self.assertEqual(
+            REVIEW_FILES,
+            set(CORE) | {'native/model_tiers.json', 'native/scripts/bridge_resilience.py', 'native/host/HEARTBEAT.md'},
+        )
         self.assertEqual(review_paths([*LOGIC, base.SAMPLE, *CORE]), sorted(CORE))
         self.assertEqual(review_paths([*LOGIC, base.SAMPLE_TEST]), [])
 
