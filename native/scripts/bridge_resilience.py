@@ -518,7 +518,33 @@ _EXTRA_MIME_ENTRIES = (
     ('csv', 'text/csv'),
     ('txt', 'text/plain'),
     ('zip', 'application/zip'),
+    ('md', 'text/markdown'),
+    ('markdown', 'text/markdown'),
+    ('json', 'application/json'),
+    ('yaml', 'application/yaml'),
+    ('yml', 'application/yaml'),
+    ('toml', 'application/toml'),
+    ('xml', 'application/xml'),
+    ('html', 'text/html'),
+    ('css', 'text/css'),
+    ('js', 'text/javascript'),
+    ('ts', 'text/typescript'),
+    ('py', 'text/x-python'),
+    ('sh', 'application/x-sh'),
+    ('sql', 'application/sql'),
+    ('log', 'text/plain'),
+    ('rtf', 'application/rtf'),
+    ('odt', 'application/vnd.oasis.opendocument.text'),
+    ('ods', 'application/vnd.oasis.opendocument.spreadsheet'),
+    ('odp', 'application/vnd.oasis.opendocument.presentation'),
+    ('rar', 'application/vnd.rar'),
+    ('tar', 'application/x-tar'),
+    ('gz', 'application/gzip'),
+    ('svg', 'image/svg+xml'),
 )
+
+# These keys need quotes even in a dotless JavaScript object.
+_QUOTED_MIME_ENTRIES = (('7z', 'application/x-7z-compressed'),)
 
 _MIME_MAP_RE = re.compile(r'(const\s+MIME_MAP\s*=\s*\{)(.*?)(\n[ \t]*\};)', re.S)
 
@@ -533,10 +559,12 @@ def _patch_mime_map(text):
     indent_match = re.search(r'\n([ \t]+)(?:[\'"]?\.?[a-z0-9]+[\'"]?\s*:)', body)
     indent = indent_match.group(1) if indent_match else '  '
     missing = []
-    for ext, mime in _EXTRA_MIME_ENTRIES:
+    for ext, mime in _EXTRA_MIME_ENTRIES + _QUOTED_MIME_ENTRIES:
         key_re = re.compile(r"""(?:^|[\s,{])['"]?\.?""" + re.escape(ext) + r"""['"]?\s*:""", re.M)
         if not key_re.search(body):
-            key = f"'.{ext}'" if dotted else ext
+            key = f'.{ext}' if dotted else ext
+            if not key.isidentifier():
+                key = f"'{key}'"
             missing.append(f"{indent}{key}: '{mime}',")
     if not missing:
         return text
