@@ -105,6 +105,31 @@ results below are not a current live-state check.
 - `personal_wa_media.py`: whitelist image cache <=5 MB/image, seven days/
   150 MiB total. Keyword/captionless images enter background OCR; casual-caption
   images wait for owner `read_media`. PDFs remain selective; reject path escapes.
+- `email_store.py`, `email_adapters.py`, `email_privacy.py`, `email_triage.py`,
+  `native/scripts/pair_email.py`: multi-account read-only Email listener
+  (Personal Gmail + Campus IPB `@apps.ipb.ac.id`), Python stdlib only.
+  `GmailApiAdapter` (`gmail.readonly` OAuth2, `historyId` delta, `q=` live
+  search, `threads.get`) and `ImapAdapter` (`EXAMINE` + `BODY.PEEK[]`,
+  `X-GM-RAW "category:primary"`). Isolated `email.db` (WAL, `0o600`, 7-day raw
+  purge). `email_privacy.py` blocks/redacts OTP/2FA/password-reset/magic-link
+  emails and masks bank/card numbers before storage/LLM/memory. Deterministic
+  `.ics` parser (`STATUS:CANCELLED` emits `notify_owner`), selective PDF/image
+  (`<=5 MB`) extraction with immediate temp cleanup. Billing/UKT/subscription
+  items emit `notify_owner` plus pending confirmation (never silent
+  auto-write). `update_todo`/`update_reminder` scoped to owner `chat_id`; event
+  reminders use `task_type='acara'`. On-demand `john_email` `search` checks
+  local 7-day cache then live read-only fallback (`read_thread` bounded,
+  untrusted data). Nightly `knowledge/emails/<account_label>/YYYY-MM-DD.md`
+  summaries retain 14 days (owner-DM-only).
+- `proactive.py`: High-touch JARVIS Living Agent prompt engine with
+  `proactive_prompts` lifecycle (`open`/`answered`/`snoozed`/`dismissed`),
+  uncapped check-ins outside `21:00-08:00 WIB` quiet hours (`urgent_bypass_quiet_hours`
+  default `false`), 10-min active-chat defer for non-urgent nudges, and `4-6h`
+  gentle follow-ups updated in place via `bump_followup()`. Covers pending
+  confirmations (WA #1 + Email), overdue/undated/post-event/commitment
+  check-ins (`evolution.due_commitments`), cross-source conflicts/missing-link
+  gaps, and open-loop DM/memory prompts. Owner-DM-only context injection and
+  `john_proactive` tool (`list_open`, `answer`, `snooze`, `dismiss`).
 - `knowledge/`: persistent selective Markdown memory; context budget 12,000
   characters including labels. Owner corrections get 600 characters before
   ordinary context. Topic hints retain ten words and support -nya/-ku/-mu.
@@ -211,6 +236,26 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+
+- **2026-12-22, Multi-account read-only Email listener & high-touch JARVIS
+  proactive engine (loop-judge approved in 3 rounds, local-verified).**
+  Added `email_store.py`, `email_adapters.py` (`GmailApiAdapter` `gmail.readonly`
+  + `ImapAdapter` `EXAMINE`/`BODY.PEEK[]` + deterministic `.ics` parser),
+  `email_privacy.py` (OTP/2FA/password-reset exclusion + bank/card masking),
+  `email_triage.py` (zero-tool Policy Gate, audit/1-message undo, billing
+  `notify_owner` + pending confirm, owner-scoped updates, `task_type='acara'`),
+  `proactive.py` (`proactive_prompts` lifecycle, `bump_followup()` in-place
+  `4-6h` updates, 4 trigger domains, cross-source conflicts/missing-link gaps),
+  and `native/scripts/pair_email.py`. Wired `heartbeat.py`/`HEARTBEAT.md`
+  (email triage + urgent `email_alert` + `proactive_*`), `briefing.py` (pending
+  email count), `reflection.py`/`knowledge.py` (`14-day` `knowledge/emails/`
+  summaries, `7-day` raw purge), `persona.py` (owner-DM prompt context), and
+  owner-DM-only `john_email`/`john_proactive` tools in `schemas.py`/`tools.py`.
+  Zero npm deps, Python stdlib only, frozen files untouched. Spec saved at
+  `.plans/email-listener-living-agent-spec.md`. Verified: `npm test` 42/42 pass
+  (1 skip) and 112/112 standalone Python unit tests pass; VPS pairing and
+  `HERMES_SOURCE` integration suite (`test_briefing.py`, `test_plugin_tools.py`)
+  pending deployment/push.
 
 - **2026-12-21, Workflow multi-engine fix, sandbox hardening, Tier-2 scope,
   worker skill parity & hybrid notice relay (deployed & smoke-verified).**

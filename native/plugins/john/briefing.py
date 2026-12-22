@@ -779,6 +779,13 @@ def render_digest(store, caller, *, current=None):
             footer = render_briefing_personal_wa_footer(store, now_ts=now_ts) or ''
         except Exception:
             footer = ''
+        try:
+            from .email_triage import render_briefing_email_footer
+            email_footer = render_briefing_email_footer(store, now_ts=now_ts) or ''
+            if email_footer:
+                footer = (footer + email_footer) if footer else email_footer
+        except Exception:
+            pass
     if footer:
         max_body = max(200, _WA_MAX_CHARS - len(footer))
         event_bubble, _ = _card_boundary_truncate(event_text, max_chars=max_body)

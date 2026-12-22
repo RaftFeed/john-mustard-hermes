@@ -37,7 +37,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
                 read_config('JOHN_OWNER_IDS', '') or '',
                 mapping_dir=read_config('JOHN_WHATSAPP_SESSION', '') or None,
             )
-        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve', 'john_personal_wa', 'john_memory', 'john_local_machine'}:
+        if name in {'john_contacts', 'john_vault', 'john_runtime', 'john_heartbeat', 'john_reflection', 'john_evolve', 'john_personal_wa', 'john_email', 'john_proactive', 'john_memory', 'john_local_machine'}:
             caller.require_owner()
         if name == 'john_runtime':
             from .runtime import inspect_runtime
@@ -74,6 +74,14 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
             from .personal_wa import execute_personal_wa
             result = execute_personal_wa(name, args, caller=caller, read_config=read_config,
                                          dispatch_native=dispatch_native)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        if name == 'john_email':
+            from .email_triage import execute_email
+            result = execute_email(name, args, caller=caller, read_config=read_config)
+            return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
+        if name == 'john_proactive':
+            from .proactive import execute_proactive
+            result = execute_proactive(name, args, caller=caller, read_config=read_config)
             return json.dumps({'ok': True, 'result': result}, ensure_ascii=False)
         database = read_config('JOHN_DB_PATH', '')
         if not database:

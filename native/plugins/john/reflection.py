@@ -49,7 +49,7 @@ MAX_ACTIVE_CHATS_PER_NIGHT = 15
 MIN_CHAT_MESSAGES_FOR_SUMMARY = 3
 MIN_PERSONAL_CHAT_CHARS = 25
 RAW_MESSAGE_RETENTION_DAYS = 7
-WRITABLE_CATEGORIES = frozenset({'episodes', 'learned', 'preferences', 'chats', 'personal_chats'})
+WRITABLE_CATEGORIES = frozenset({'episodes', 'learned', 'preferences', 'chats', 'personal_chats', 'emails'})
 
 _KEY_TIME = 'john_reflection_time'
 _KEY_JOB = 'john_reflection_job_id'
@@ -137,7 +137,7 @@ def _safe_write(knowledge_root, folder, filename, content):
     target = (directory / filename).resolve()
     target.relative_to(root)
     rel = target.relative_to(directory)
-    expected_depth = 2 if folder in {'chats', 'personal_chats'} else 1
+    expected_depth = 2 if folder in {'chats', 'personal_chats', 'emails'} else 1
     if len(rel.parts) != expected_depth:
         raise ValueError('Path refleksi keluar dari direktori knowledge.')
     frozen.check_write_allowed(str(target))
@@ -803,6 +803,58 @@ def summarize_personal_wa_chats(knowledge_root, today_str, *, install_root=None,
     }
 
 
+def prune_old_email_summaries(knowledge_root, keep=MAX_EPISODE_DAYS):
+    return _prune_dated_subdirs(Path(knowledge_root) / 'emails', keep=keep)
+
+
+def summarize_email_accounts(knowledge_root, today_str, *, install_root=None,
+                             email_dir=None, now_sec=None):
+    """Write 14-day nightly email summaries to knowledge/emails/<account>/YYYY-MM-DD.md and purge >7d raw email.db."""
+    from .email_privacy import is_sensitive_auth_email, sanitize_email_text
+    from .email_store import EmailStore, resolve_email_config
+
+    cfg = resolve_email_config(install_root=install_root, knowledge_root=knowledge_root, email_dir=email_dir)
+    if not cfg['db_path'].is_file():
+        return {
+            'summarized_email_accounts': [],
+            'pruned_email_summaries': 0,
+            'purged_raw_emails': 0,
+        }
+
+    current_sec = float(now_sec) if now_sec is not None else now_ms() / 1000.0
+    since_ms = int((current_sec - 86400) * 1000)
+    summarized = []
+    purged_raw = 0
+    store = EmailStore(cfg['db_path'])
+    try:
+        for acc in store.list_accounts(enabled_only=True):
+            msgs = store.list_messages_since(since_ms, account_id=acc['id'], limit=100)
+            bullets = []
+            for m in msgs:
+                if is_sensitive_auth_email(m.get('subject', ''), m.get('body_text', ''), m.get('sender_email', '')):
+                    continue
+                subj = sanitize_email_text(m.get('subject', ''), limit=120)
+                sender = sanitize_email_text(m.get('sender_name') or m.get('sender_email', ''), limit=60)
+                if subj:
+                    bullets.append(f'- [{today_str}] {sender}: {subj}')
+            if bullets:
+                acc_key = safe_chat_key(acc['label'])
+                content = f'# Ringkasan Email {acc["label"]} - {today_str}\n\n' + '\n'.join(bullets[:25]) + '\n'
+                _safe_write(knowledge_root, 'emails', f'{acc_key}/{today_str}.md', content)
+                summarized.append(acc_key)
+        purge_res = store.purge_old_raw(retention_days=RAW_MESSAGE_RETENTION_DAYS, now_sec=current_sec)
+        purged_raw = int(purge_res.get('deleted_messages') or 0)
+    finally:
+        store.close()
+
+    pruned_summaries = prune_old_email_summaries(knowledge_root)
+    return {
+        'summarized_email_accounts': summarized,
+        'pruned_email_summaries': pruned_summaries,
+        'purged_raw_emails': purged_raw,
+    }
+
+
 def _compact_single_file(rel_key, bullets, today_str, *, llm_call=None,
                          api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL,
                          errors_out=None):
@@ -1057,8 +1109,13 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 api_url=api_url, api_key=api_key, model=model,
                 now_sec=(now_ts / 1000.0),
             )
+            email_res = summarize_email_accounts(
+                knowledge_root, today_str,
+                install_root=install_root,
+                now_sec=(now_ts / 1000.0),
+            )
             extra_context = _reflection_extra_context(store, knowledge_root, today_str, aliases)
-            has_owner_work = has_owner_work or bool(extra_context['personal_wa_highlights'])
+            has_owner_work = has_owner_work or bool(extra_context['personal_wa_highlights']) or bool(email_res['summarized_email_accounts'])
 
             distilled = {
                 'episode_bullets': [],

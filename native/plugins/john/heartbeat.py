@@ -61,6 +61,15 @@ COOLDOWN_SECONDS = {
     'personal_wa_pending': 6 * 3600,
     'personal_wa_audit': 6 * 3600,
     'personal_wa_alert': 6 * 3600,
+    'email_health': 6 * 3600,
+    'email_pending': 6 * 3600,
+    'email_audit': 6 * 3600,
+    'email_alert': 6 * 3600,
+    'proactive_pending': 4 * 3600,
+    'proactive_checkin': 4 * 3600,
+    'proactive_conflict': 4 * 3600,
+    'proactive_open_loop': 5 * 3600,
+    'proactive_followup': 4 * 3600,
 }
 
 _FATIGUE_CAP_SECONDS = {
@@ -581,6 +590,33 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
         signals.extend(scan_personal_wa_audit(store, now_ts=now_ts))
     except Exception:
         pass
+    try:
+        from .email_triage import (
+            scan_email_alerts,
+            scan_email_audit,
+            scan_email_health,
+            scan_email_pending,
+        )
+        signals.extend(scan_email_health(install_root=install_root, knowledge_root=knowledge_root))
+        signals.extend(scan_email_alerts(store, now_ts=now_ts))
+        signals.extend(scan_email_pending(store))
+        signals.extend(scan_email_audit(store, now_ts=now_ts))
+    except Exception:
+        pass
+    try:
+        from .email_store import EmailStore, resolve_email_config
+        from .proactive import collect_proactive_signals
+        ecfg = resolve_email_config(install_root=install_root, knowledge_root=knowledge_root)
+        estore = EmailStore(ecfg['db_path']) if ecfg['db_path'].is_file() else None
+        try:
+            signals.extend(collect_proactive_signals(
+                store, aliases, email_store=estore, knowledge_root=knowledge_root, now_ts=now_ts
+            ))
+        finally:
+            if estore is not None:
+                estore.close()
+    except Exception:
+        pass
     return signals
 
 
@@ -825,14 +861,91 @@ def _prune_heartbeat_claims(store, now_ts):
             store.db.executemany('DELETE FROM bot_settings WHERE key=?', stale)
 
 
+def _maybe_run_email_triage(store, owner_chat_id, *, now_ts, home=None,
+                            install_root=None, knowledge_root=None, llm_call=None,
+                            adapter_factory=None):
+    """Sync and triage enabled read-only email accounts with per-account error isolation."""
+    try:
+        from .email_adapters import build_adapter, load_account_secret
+        from .email_store import EmailStore, resolve_email_config
+        from .email_triage import ingest_and_triage_account
+
+        cfg = resolve_email_config(install_root=install_root, knowledge_root=knowledge_root)
+        if not cfg['db_path'].is_file():
+            return {'accounts': 0, 'fetched': 0}
+
+        api_url = _resolve_secret('JOHN_HEARTBEAT_API_URL', DEFAULT_LLM_URL, home=home)
+        api_key = _resolve_secret('OPENAI_API_KEY', '', home=home)
+        model = _resolve_secret('JOHN_EMAIL_TRIAGE_MODEL', '', home=home) or DEFAULT_LLM_MODEL
+        now_dt = datetime.fromtimestamp(now_ts / 1000.0, WIB)
+
+        email_store = EmailStore(cfg['db_path'])
+        synced = 0
+        fetched_total = 0
+        errors = {}
+        try:
+            for acc in email_store.list_accounts(enabled_only=True):
+                label = acc['label']
+                secret = load_account_secret(cfg['secrets_dir'], label)
+                if not secret:
+                    continue
+                try:
+                    adapter = adapter_factory(label, secret) if callable(adapter_factory) else build_adapter(secret)
+                    res = ingest_and_triage_account(
+                        email_store,
+                        store,
+                        owner_chat_id,
+                        acc,
+                        adapter,
+                        now_dt=now_dt,
+                        llm_call=llm_call,
+                        api_url=api_url,
+                        api_key=api_key,
+                        model=model,
+                    )
+                    synced += 1
+                    fetched_total += int(res.get('fetched') or 0)
+                except Exception as exc:
+                    err_name = type(exc).__name__
+                    errors[label] = err_name
+                    try:
+                        email_store.update_account_sync(acc['id'], last_error=err_name)
+                    except Exception:
+                        pass
+        finally:
+            email_store.close()
+        out = {'accounts': synced, 'fetched': fetched_total}
+        if errors:
+            out['errors'] = errors
+        return out
+    except Exception as exc:
+        return {'error': type(exc).__name__}
+
+
 def _select_alert(store, signals):
-    """Choose one complete alert; durable individual claims prevent replay across slots."""
+    """Choose one complete alert (WA #1 or email); durable individual claims prevent replay across slots."""
     blocked = False
     for signal in signals:
-        if signal.get('kind') != 'personal_wa_alert':
-            continue
-        for item in signal.get('items') or ():
-            key = f"john_heartbeat_claim:alert:{int(item['id'])}"
+        kind = signal.get('kind')
+        if kind == 'personal_wa_alert':
+            for item in signal.get('items') or ():
+                key = f"john_heartbeat_claim:alert:{int(item['id'])}"
+                try:
+                    claim = json.loads(store.get_setting(key, '{}') or '{}')
+                except ValueError:
+                    claim = {'claiming': True}
+                if claim.get('claiming'):
+                    blocked = True
+                    continue
+                if claim.get('sent'):
+                    continue
+                selected = {**signal, 'alert_ids': [int(item['id'])], 'items': [item], 'count': 1}
+                return selected, key, blocked
+        elif kind == 'email_alert':
+            aid = int(signal.get('alert_id') or 0)
+            if aid <= 0:
+                continue
+            key = f'john_heartbeat_claim:email_alert:{aid}'
             try:
                 claim = json.loads(store.get_setting(key, '{}') or '{}')
             except ValueError:
@@ -842,13 +955,19 @@ def _select_alert(store, signals):
                 continue
             if claim.get('sent'):
                 continue
-            selected = {**signal, 'alert_ids': [int(item['id'])], 'items': [item], 'count': 1}
-            return selected, key, blocked
+            return signal, key, blocked
     return None, None, blocked
 
 
 def _render_alert(signal):
     from .quick_lists import plain
+    if signal.get('kind') == 'email_alert':
+        sender = plain(signal.get('sender_name') or signal.get('sender_email') or 'pengirim')
+        account = plain(signal.get('account') or 'email')
+        return _sanitize_bubble(
+            f"Lord Rafid, info email dari {account} ({sender}):\n"
+            f"*{plain(signal.get('title') or 'Info penting')}*\n{plain(signal.get('detail'))}"
+        )
     item = signal['items'][0]
     return _sanitize_bubble(
         f"Lord Rafid, info dari {plain(item.get('chat') or 'grup')}"
@@ -898,7 +1017,11 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             orig_aliases = set(original_owner_aliases_tuple or ())
             saved_chat = (store.get_setting(_KEY_CHAT, '') or '').strip()
 
-            quiet = (now_dt.hour < 7 or now_dt.hour >= QUIET_START_HOUR) if urgent_only else is_quiet_hours(now_dt)
+            urgent_bypass = (store.get_setting('urgent_bypass_quiet_hours', 'false') or '').strip().casefold() in {'1', 'true', 'yes'}
+            quiet = (
+                (False if urgent_bypass else (now_dt.hour < 7 or now_dt.hour >= QUIET_START_HOUR))
+                if urgent_only else is_quiet_hours(now_dt)
+            )
             if not force and quiet:
                 if urgent_only:
                     return _record({'status': 'quiet_hours'})
@@ -935,10 +1058,20 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 fast_path_only=urgent_only,
             )
             triage_err = triage_res.get('error') if isinstance(triage_res, dict) else None
+            _maybe_run_email_triage(
+                store, saved_chat, now_ts=now_ts,
+                home=home, install_root=install_root, knowledge_root=knowledge_root,
+                llm_call=llm_call,
+            )
 
             if urgent_only:
                 from .personal_wa_triage import scan_personal_wa_alerts
                 signals = scan_personal_wa_alerts(store, now_ts=now_ts)
+                try:
+                    from .email_triage import scan_email_alerts
+                    signals.extend(scan_email_alerts(store, now_ts=now_ts))
+                except Exception:
+                    pass
             else:
                 signals = collect_signals(
                     store, curr_aliases or orig_aliases, now=now_ts,
@@ -960,7 +1093,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             suppressed = {fp: ts for fp, ts in suppressed.items()
                           if isinstance(ts, (int, float)) and now_sec - ts < SUPPRESSION_SECONDS}
             store.set_setting(_KEY_SUPPRESSED, json.dumps(suppressed))
-            fresh = [s for s in fresh if s.get('kind') != 'personal_wa_alert'
+            fresh = [s for s in fresh if s.get('kind') not in {'personal_wa_alert', 'email_alert'}
                      and s.get('fingerprint') not in suppressed]
             alert, alert_key, alert_blocked = _select_alert(store, signals)
             weekly = next((s for s in fresh if s.get('kind') == 'weekly_review'), None)
@@ -1080,6 +1213,38 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 try:
                     from .personal_wa_triage import mark_personal_wa_alerts_sent
                     mark_personal_wa_alerts_sent(store, sent_alert_ids)
+                except Exception:
+                    pass
+            sent_email_alert_ids = [
+                int(item['alert_id'])
+                for item in fresh
+                if item.get('kind') == 'email_alert' and item.get('alert_id')
+            ]
+            if sent_email_alert_ids:
+                try:
+                    from .email_triage import mark_email_alerts_sent
+                    mark_email_alerts_sent(store, sent_email_alert_ids)
+                except Exception:
+                    pass
+            proactive_items = [
+                item for item in fresh
+                if str(item.get('kind') or '').startswith('proactive_')
+            ]
+            if proactive_items:
+                try:
+                    from .proactive import bump_followup, record_prompt
+                    for item in proactive_items:
+                        if item.get('kind') == 'proactive_followup' and item.get('prompt_id'):
+                            bump_followup(store, int(item['prompt_id']), now_ts=now_ts)
+                        else:
+                            record_prompt(
+                                store,
+                                source_kind=item.get('source_kind') or 'open_loop',
+                                ref_ids=item.get('ref_ids') or {},
+                                summary=item.get('summary') or '',
+                                fingerprint=item.get('fingerprint') or '',
+                                now_ts=now_ts,
+                            )
                 except Exception:
                     pass
             return _record({

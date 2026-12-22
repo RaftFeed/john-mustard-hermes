@@ -293,6 +293,16 @@ def speaker_prompt(event, *, read_config):
     ]
     if owner:
         notes.append('Untuk Rafid (owner), selalu panggil Lord Rafid dan dilarang keras memanggil Mas.')
+        if not group and database:
+            try:
+                from .proactive import render_owner_dm_proactive_context
+                from .store import Store
+                with closing(Store(database)) as _pstore:
+                    proactive_ctx = render_owner_dm_proactive_context(_pstore)
+                if proactive_ctx:
+                    notes.append(proactive_ctx)
+            except Exception:
+                pass
     if group:
         notes.append('quoted_author adalah penulis pesan kutipan - beda dari pengirim/mention; jika unknown jangan menebak dan jangan ubah LID ke nomor.')
         notes.append('Untuk menandai/tag anggota di balasan WhatsApp, tulis @Nama (misal @Papi) atau @id dari mentioned_people.')
@@ -366,6 +376,7 @@ def _knowledge_context(event, sender_name, read_config, *, owner=False, group=Fa
                             chat_id=getattr(getattr(event, 'source', None), 'chat_id', None),
                             include_chat_summaries=bool(group or not owner),
                             include_personal_chats=bool(owner and not group),
+                            include_emails=bool(owner and not group),
                             extra_sender_keys=extra_keys)
     except (OSError, ValueError, TypeError):
         return ''

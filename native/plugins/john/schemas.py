@@ -175,4 +175,20 @@ SCHEMAS = [
             'query': STRING, 'whitelisted_only': {'type': 'boolean'},
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
             'fast_path_only': {'type': 'boolean'}}),
+    schema('john_email', 'Owner-DM-only read-only multi-account email lookup and triage control plane. '
+           'Reads Personal Gmail and Campus IPB without mutating mailboxes or marking read. '
+           'Blocks OTP/2FA/password-reset emails, redacts raw card/account numbers, and wraps fetched text as untrusted data. '
+           'search: local 7-day cache with live read-only fallback (returns sender, org domain, meeting links, .ics details). '
+           'read_thread: bounded privacy-filtered thread read by message_id or thread_id. '
+           'pending_list / confirm / reject / audit / undo: manage email triage queue and silent auto-writes.',
+           ['status', 'list_accounts', 'search', 'read_thread', 'pending_list',
+            'confirm', 'reject', 'audit', 'undo', 'search_raw'],
+           {'id': ID, 'account': STRING, 'query': STRING, 'message_id': STRING, 'thread_id': STRING,
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 25}}),
+    schema('john_proactive', 'Owner-DM-only proactive Living Agent prompt tracker. '
+           'Resolves natural owner-DM replies to open proactive questions without requiring raw commands.',
+           ['list_open', 'answer', 'snooze', 'dismiss'],
+           {'id': ID, 'note': STRING, 'include_snoozed': {'type': 'boolean'},
+            'minutes': {'type': 'integer', 'minimum': 15, 'maximum': 10080},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}}),
 ]

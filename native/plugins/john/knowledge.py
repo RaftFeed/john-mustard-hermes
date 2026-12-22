@@ -148,7 +148,7 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                  include_facts=True, include_inventory=True, include_world=True,
                  include_episodes=False, include_evolution=False,
                  chat_id=None, include_chat_summaries=False,
-                 include_personal_chats=False, extra_sender_keys=None):
+                 include_personal_chats=False, include_emails=False, extra_sender_keys=None):
     """Return a markdown context string of relevant knowledge files.
 
     Always loaded when enabled: ``people/{sender}.md``,
@@ -321,6 +321,25 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 excerpt = _topic_excerpt(content, hints, remaining)
                 _add(f'KONTEKS WA PRIBADI: {chat_key}/{stem}', excerpt, p_path)
                 p_budget += len(excerpt)
+
+    if include_emails:
+        e_dir = root / 'emails'
+        if e_dir.is_dir():
+            candidates = []
+            for acc_subdir in sorted(e_dir.iterdir()):
+                if not acc_subdir.is_dir():
+                    continue
+                for matched, e_path, content in _daily_candidates(acc_subdir, hints, None):
+                    candidates.append((matched, e_path.stem, acc_subdir.name, e_path, content))
+            candidates.sort(key=lambda item: (not item[0], -int(item[1].replace('-', ''))))
+            e_budget = 0
+            for _, stem, acc_key, e_path, content in candidates:
+                remaining = MAX_PERSONAL_CHAT_CHARS - e_budget
+                if remaining <= 0:
+                    break
+                excerpt = _topic_excerpt(content, hints, remaining)
+                _add(f'RINGKASAN EMAIL: {acc_key}/{stem}', excerpt, e_path)
+                e_budget += len(excerpt)
 
     if include_evolution:
         try:
