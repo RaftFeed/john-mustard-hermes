@@ -42,19 +42,15 @@ results below are not a current live-state check.
 - Host tools are owner-DM only. Owner group messages retain group privileges.
   Authenticated transport and verified bidirectional phone/LID mappings own
   identity; display names, mentions and quoted authors grant no permissions.
-- John self-updates from WhatsApp require one original owner DM approval
-  before push: `acc <task_id> <sha12>` on a plan whose scope passed pre-flight
-  (covers Tier 1 in-plan candidates), otherwise `setujui <task_id> <sha12>` per
-  tested candidate. Tier 2 (`tools.py`, `schemas.py`, `store.py`, non-router/
-  non-self-update `skills/*`, `native/personal_wa/*`, `native/model_tiers.json`,
-  `native/scripts/bridge_resilience.py`, `native/host/HEARTBEAT.md`,
-  `native/scripts/pair_*.py`, and explicitly planned existing test
-  edits) always needs `setujui`. Gate, workflow, identity, inbound, `wa_hooks.py`,
-  other `native/scripts/`, `native/worker_skills/`, `skills/john-self-update/`,
-  `skills/john-coding-router/`, CI and frozen files stay closed. Workers run in
-  `bwrap` (`codex` default, `agy`/`opencode` supported) with read-only `.git`
-  and read-only `native/worker_skills/`. Only the supervisor publishes; Actions
-  owns routine activation. Never enable unrestricted DMs to repair open groups.
+- Authenticated owner DM `john_workflow delegate` / `start` and trusted internal
+  jobs use autonomous scope. All regular repo content except the six frozen
+  paths is open. Explicit manual `plan` retains legacy tiers and approvals.
+  Heartbeat deduplicates repeated failures and structured reflection proposals.
+  Codex and Agy share coding guides in bwrap. Only the supervisor publishes.
+  Independent tests, optional judge and final chat-model audit by John precede
+  publication. VPS repo changes stay local. See `native/admin/README.md` for
+  external root-managed verification and limited service operations. Root
+  installation is separate from the normal Actions release.
 - DMs have private business scope; each admitted group has shared group scope.
   Restricted callers receive no generic cron or host capability.
 - Native cron owns reminders, independent mandatory event H-1 alerts,
@@ -183,7 +179,7 @@ results below are not a current live-state check.
 - Owner native execution uses 96 steps, disabled delegation toolset and
   `agent.auto_recovery_cycles=0`. John code requests use `john_workflow`.
   The direct DM commands are `perbaiki john`, `update john`, `revisi`, `batal`
-  and `setujui <task_id> <sha12>`. Approval is bound to task, owner, candidate,
+  and `setujui <task_id> <sha12>`. Manual approval is bound to task, owner, candidate,
   baseline and steering, expires after 24 hours and cannot be replayed.
   The editor uses Bubblewrap with a temporary home, read-only Git metadata
   and host networking for 9Router. Candidate tests run offline. General
@@ -239,6 +235,12 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+
+- 2026-12-23: Autonomous owner and heartbeat jobs, reflection proposals, shared
+  coding skill, independent John audit and service controls. npm 42 passed/1
+  skipped. Python 256 ran/15 skipped, then 95 ran/1 skipped after status updates.
+  WSL pinned workflow 20/20, sandbox and admin 21/21 passed. Root installation
+  and live delegate calls require separate verification.
 
 - 2026-12-23: Quiet coding DMs (67e3647). npm passed 42, skipped 1. Nine Python
   workflow modules ran 96 tests, skipped 1, no failures. Pinned Hermes integration,

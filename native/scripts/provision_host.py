@@ -26,6 +26,14 @@ def owner_routes(phone):
              'chat_id': phone + '@s.whatsapp.net'}]
 
 
+def install_coding_guidance(profile):
+    guides = Path(__file__).resolve().parents[1] / 'worker_skills'
+    skill = 'john-delegate-coding'
+    shutil.copytree(guides / skill, profile / 'skills' / skill, dirs_exist_ok=True)
+    shutil.copytree(guides, profile / 'worker_skills', dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(skill))
+
+
 def prepare(root, legacy, *, live=False):
     from dotenv import dotenv_values
     sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
@@ -192,6 +200,7 @@ def prepare(root, legacy, *, live=False):
             coding_router = Path(__file__).parents[2] / 'skills/john-coding-router'
             if coding_router.is_dir():
                 shutil.copytree(coding_router, profile / 'skills/john-coding-router', dirs_exist_ok=True)
+            install_coding_guidance(profile)
             # The upstream image cache uses the gateway model ID in its filename.
             # Provision its slash-prefixed directory for this configured model.
             (profile / 'cache/generated/images/openai_ag').mkdir(

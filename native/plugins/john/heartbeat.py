@@ -551,7 +551,8 @@ def _scan_weekly_review(knowledge_root, now_dt):
 
 def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, knowledge_root=None,
                     home=None, install_root=None, http_get=None, disk_usage_fn=None, api_key='',
-                    personal_wa_dir=None, personal_wa_url=None, personal_wa_token=None):
+                    personal_wa_dir=None, personal_wa_url=None, personal_wa_token=None,
+                    internal_failures=None):
     """Run all deterministic read-only sensors (0 LLM tokens)."""
     now_ts = now_ms() if now is None else int(now)
     now_sec = now_ts / 1000.0
@@ -562,7 +563,15 @@ def collect_signals(store, owner_aliases_set, *, now=None, workflow_db=None, kno
     signals.extend(_scan_events(store, aliases, now_ts))
     signals.extend(_scan_ops(store, aliases, workflow_db, now_sec))
     signals.extend(_scan_memory_hygiene(store, aliases, knowledge_root, now_dt))
-    signals.extend(_scan_infra_health(home, api_key=api_key, http_get=http_get, disk_usage_fn=disk_usage_fn))
+    infra = _scan_infra_health(home, api_key=api_key, http_get=http_get, disk_usage_fn=disk_usage_fn)
+    signals.extend(infra)
+    if internal_failures is not None:
+        # Only these deterministic probes contribute. Never use a triage model,
+        # message body, error text or a merged notification as a coding request.
+        if any(issue.startswith('WhatsApp bridge ') for item in infra for issue in item['issues']):
+            internal_failures.add('bridge')
+        if store.get_setting('logbook_dirty') == '1' and store.get_setting('logbook_sync_error'):
+            internal_failures.add('sheets')
     signals.extend(_scan_deploy_health(install_root))
     signals.extend(_scan_commitments(knowledge_root, now_sec))
     signals.extend(_scan_evolution_ready(knowledge_root, now_dt))
@@ -1101,11 +1110,21 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                 except Exception:
                     pass
             else:
+                failures = set()
                 signals = collect_signals(
                     store, curr_aliases or orig_aliases, now=now_ts,
                     workflow_db=workflow_db, knowledge_root=knowledge_root,
                     home=home, install_root=install_root, api_key=api_key,
+                    internal_failures=failures,
                 )
+                if install_root and not force:
+                    try:
+                        from .heartbeat_repair import observe
+                        observe(store, Path(home), saved_chat, orig_aliases,
+                                _resolve_secret('JOHN_OWNER_IDS', '', home=home), failures, int(now_sec))
+                    except Exception:
+                        # A paused supervisor or unavailable Kanban must not silence alerts.
+                        store.set_setting('heartbeat_repair_status', 'unavailable')
             try:
                 cooldowns = json.loads(store.get_setting(_KEY_COOLDOWNS, '{}') or '{}')
             except ValueError:

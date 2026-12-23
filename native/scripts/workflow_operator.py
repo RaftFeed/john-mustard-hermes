@@ -43,6 +43,10 @@ def main():
                 # for completion. Re-run the same independent gates as cron.
                 evidence = verify(home / 'runtime/engineering' / args.id / 'worktree',
                                   home, policy(home))
+                from john.workflow_supervisor import john_review
+                if (not evidence.get('acceptance_verified') or row['judge']
+                        or not john_review(workflow, home, home / 'runtime/engineering', row, policy(home), evidence)):
+                    raise ValueError('Verified candidate and John audit required. Judge jobs must use supervisor.')
                 workflow.finish(args.id, evidence)
             else:
                 workflow.reconcile(args.id, evidence)

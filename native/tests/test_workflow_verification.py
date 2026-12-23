@@ -44,6 +44,7 @@ class VerificationTests(unittest.TestCase):
             w = Workflow(home / 'runtime/john-workflow.db')
             self.addCleanup(w.close)
             self.assertNotEqual(w.db.execute('SELECT state FROM john_workflow').fetchone()[0], 'completed')
+            w.close()
 
     def test_launch_positional_message_precedes_greedy_file_flag(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -61,7 +62,12 @@ class VerificationTests(unittest.TestCase):
                 if 'get-url' in argv:
                     return 'git@github.com:RaftFeed/john-mustard-hermes.git'
                 return ''
-            with patch('john.workflow_supervisor.command', side_effect=command):
+            (root / '.local/bin').mkdir(parents=True)
+            (root / '.local/bin/opencode').touch()
+            (root / '.ssh').mkdir()
+            (root / '.ssh/john-native-github').touch()
+            with patch.object(Path, 'home', return_value=root), patch(
+                    'john.workflow_supervisor.command', side_effect=command):
                 launch(root, root, row, settings)
             argv = calls[-1]
             run = argv.index('run')
@@ -83,6 +89,8 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(progress(json.dumps({'type': 'text', 'timestamp': 999999, 'part': {'text': 'done'}}))['event_progress_at'], 0)
 
     def test_automatic_completion_requires_independent_verifier(self):
+        self.enterContext(patch('john.workflow_audit.audit', return_value={
+            'approved': True, 'digest': 'a' * 64, 'summary': 'OK', 'model': 'fixture'}))
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             w = Workflow(home / 'workflow.db')
@@ -94,6 +102,7 @@ class VerificationTests(unittest.TestCase):
                 automatic_settle(w, home, home, row, {'max_attempts': 2})
             state = w.db.execute('SELECT state FROM john_workflow').fetchone()[0]
             self.assertEqual(state, 'completed')
+            w.close()
 
     def test_safe_alternate_retry_and_unknown_effect_block(self):
         for safe in [False, True]:

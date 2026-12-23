@@ -30,14 +30,17 @@ STATE_LABELS = {'queued': 'Mengantre', 'starting': 'Menyiapkan worker', 'running
                 'awaiting_approval': 'Menunggu persetujuan', 'approved': 'Disetujui',
                 'publishing': 'Menerbitkan ke main', 'deploying': 'Menunggu deploy resmi',
                 'completed': 'Selesai terverifikasi', 'cancelled': 'Dibatalkan'}
-STAGE_LABELS = {'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker',
+STAGE_LABELS = {'autonomous': 'Antrean otomatis', 'john_audited': 'Lulus audit John',
+                'audit_revision': 'John meminta revisi', 'audit_unavailable': 'Audit John belum tersedia',
+                'audit_rejected': 'Kandidat ditolak John', 'audit_stale': 'Arahan berubah saat audit',
+                'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker',
                 'review': 'Kandidat lulus tes', 'approved': 'Izin sekali pakai',
                 'publishing': 'Izin telah dipakai', 'deploying': 'Push terverifikasi',
                 'approval_invalid': 'Persetujuan sudah tidak berlaku',
                 'publish_failed': 'Push belum terverifikasi', 'deploy_failed': 'Deploy belum terverifikasi',
                 'revision': 'Revisi diminta', 'plan_review': 'Rencana siap ditinjau',
                 'plan_approved': 'Rencana disetujui', 'auto_approved': 'Sesuai rencana yang disetujui',
-                'judge_review': 'Audit independen', 'judge_revision': 'Revisi dari judge',
+                'judge_failed': 'Proses judge gagal', 'judge_review': 'Audit independen', 'judge_revision': 'Revisi dari judge',
                 'judge_approved': 'Lulus audit judge', 'judge_exhausted': 'Batas ronde judge tercapai',
                 'engineering': 'Implementasi', 'preparing': 'Persiapan',
                 'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
@@ -65,14 +68,14 @@ def scope_paths(text):
     return [re.sub(r'^[-*]\s+', '', line.strip()).strip('`') for line in text.splitlines() if line.strip()]
 
 
-def plan_problems(text, paths, root):
+def plan_problems(text, paths, root, *, autonomous=False):
     from .workflow_scope import check_scope
     headings = [re.sub(r'^#+\s*', '', line).strip().lower() for line in text.splitlines() if line.startswith('#')]
     missing = [name for name in PLAN_SECTIONS if not any(h.startswith(name) for h in headings)]
     problems = [{'path': '', 'reason': 'rencana kurang bagian: ' + ', '.join(missing)}] if missing else []
     if not 400 <= len(text) <= 12000:
         problems.append({'path': '', 'reason': 'panjang rencana harus 400-12000 karakter'})
-    return problems + check_scope(paths, root)
+    return problems + check_scope(paths, root, autonomous=autonomous)
 
 
 def text_sha(text):
@@ -152,6 +155,7 @@ class Workflow:
         existing_wf = {row['name'] for row in self.db.execute('PRAGMA table_info(john_workflow)')}
         for name, ddl in (
             ('judge', 'INTEGER NOT NULL DEFAULT 0'),
+            ('autonomous', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_round', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_findings', "TEXT NOT NULL DEFAULT '[]'"),
             ('repo_mode', "TEXT NOT NULL DEFAULT 'john_self'"),
@@ -242,6 +246,8 @@ class Workflow:
         if state in {'awaiting_approval', 'approved', 'publishing', 'deploying', 'completed'} or (
                 proof.get('candidate_verified') and proof.get('blocker') == 'main_not_pushed'):
             blocker = ''
+        if row['stage'] in {'audit_stale', 'audit_rejected', 'audit_unavailable'}:
+            blocker = STAGE_LABELS[row['stage']]
         if state in {'blocked', 'interrupted'} and not blocker:
             blocker = 'Efek perlu direkonsiliasi operator' if uncertain else 'Menunggu resume eksplisit owner'
         if state in {'blocked', 'interrupted'} and capped:
@@ -345,6 +351,9 @@ class Workflow:
                 'judge': bool(row['judge']) if 'judge' in keys else False,
                 'judge_round': int(row['judge_round']) if 'judge_round' in keys else 0,
                 'judge_findings': findings,
+                'autonomous': bool(row['autonomous']) if 'autonomous' in keys else False,
+                'john_audit': {key: proof['john_audit'][key] for key in ('approved', 'digest', 'model', 'summary')
+                               if key in (proof.get('john_audit') or {})},
                 'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
@@ -366,7 +375,7 @@ class Workflow:
         return None
 
     def enqueue(self, caller, request_key, title, body, *, judge=False,
-                repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None):
+                repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None, autonomous=False):
         from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, body, repo_mode, repo_path, test_cmd, engine)) or
@@ -401,16 +410,16 @@ class Workflow:
                 idempotency_key='john:' + request_key, workspace_kind='scratch')
             self.db.execute(
                 'INSERT INTO john_workflow'
-                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine) '
-                'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                 (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0,
-                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine),
+                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous)),
             )
         return self.decode(self.owned(caller, ident))
 
     def plan(self, caller, request_key, title, text, scope, ident='', *, judge=False,
-             repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None):
-        """Store a plan for owner review. Nothing runs until `approve_plan`."""
+             repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None, autonomous=False):
+        """Persist an autonomous plan or wait for `approve_plan`."""
         from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, text, scope, repo_mode, repo_path, test_cmd, engine)) or
@@ -436,7 +445,7 @@ class Workflow:
             clean_test_cmd = ''
             repo_key = 'john_self'
             paths = scope_paths(scope)
-            problems = plan_problems(text, paths, Path(__file__).resolve().parents[3])
+            problems = plan_problems(text, paths, Path(__file__).resolve().parents[3], autonomous=autonomous)
             if problems:
                 raise PlanRejected(problems)
         judge_flag = 1 if judge else 0
@@ -471,6 +480,9 @@ class Workflow:
                             '(task_id,plan,scope,sha,steer_sha,approved_hash,created,judge) VALUES(?,?,?,?,?,NULL,?,?)',
                             (ident, text, json.dumps(paths), text_sha(text), text_sha(row['steering']),
                              self.clock(), judge_flag))
+            if autonomous:
+                self.db.execute("UPDATE john_workflow SET autonomous=1 WHERE task_id=?", (ident,))
+                self.transition(row, 'queued', 'autonomous')
         return self.decode(self.owned(caller, ident))
 
     def approve_plan(self, caller, ident, sha12, message_id):
@@ -565,6 +577,14 @@ class Workflow:
                                       (approval_binding(current, evidence), self.clock() + APPROVAL_SECONDS))
             if not created.rowcount:
                 return False
+            if current['autonomous']:
+                receipt = evidence.get('john_audit') or {}
+                if receipt.get('approved') is not True or receipt.get('binding') != approval_binding(current, evidence):
+                    return False
+                self.db.execute('UPDATE john_workflow_approvals SET message_hash=? WHERE binding=?',
+                                (text_sha('audit:' + receipt['digest']), receipt['binding']))
+                self.transition(current, 'approved', 'john_audited')
+                return True
             if self.covered_by_plan(current, evidence):
                 # The owner already approved this plan and scope; the independent
                 # verifier passed. Same grant, same publish gate, no second prompt.

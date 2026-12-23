@@ -11,7 +11,7 @@ import sys
 NATIVE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(NATIVE / 'plugins'))
 from john.frozen import is_frozen
-from john.workflow_scope import ALLOWED, BLOCKED_PREFIXES, is_test_path, review_reason
+from john.workflow_scope import ALLOWED, BLOCKED_PREFIXES, autonomous_reason, is_test_path, review_reason
 from john.workflow_verify import REPOSITORY, run_checks
 
 
@@ -48,6 +48,12 @@ def _planned_scope(work):
     return {item for item in data if isinstance(item, str)} if isinstance(data, list) else set()
 
 
+def check_host_policy(work):
+    if Path('/etc/john-native').exists() or Path('/usr/local/bin/john-admin').exists():
+        subprocess.run(['/usr/bin/python3', '-I', '/usr/local/bin/john-admin', 'check', str(work)],
+                       check=True, timeout=20, stdout=subprocess.DEVNULL)
+
+
 def validate(work):
     base = (work.parent / 'baseline.sha').read_text().strip()
     if (not re.fullmatch('[0-9a-f]{40}', base) or git(work, 'remote', 'get-url', 'origin') != REPOSITORY
@@ -58,13 +64,21 @@ def validate(work):
         raise RuntimeError('Push requires a clean, changed HEAD.')
     git(work, 'merge-base', '--is-ancestor', base, sha)
     changes = git(work, 'diff', '--no-renames', '--name-status', '-z', base, sha).rstrip('\0').split('\0')
-    if len(changes) % 2 or len(changes) > 80:
+    autonomous = (work.parent / 'autonomous').is_file()
+    if autonomous:
+        check_host_policy(work)
+    if len(changes) % 2 or (not autonomous and len(changes) > 80):
         raise RuntimeError('Empty or invalid change.')
     planned = _planned_scope(work)
     code = regression = False
     for status, path in zip(changes[::2], changes[1::2]):
+        if autonomous:
+            if (status not in {'A', 'M', 'D'} or autonomous_reason(path)
+                    or (status != 'D' and not git(work, '--literal-pathspecs', 'ls-tree', sha, '--', path)
+                        .startswith(('100644 blob ', '100755 blob ')))):
+                raise RuntimeError('Invalid or frozen repository entry: ' + path)
+            continue
         if (status not in {'A', 'M'} or is_frozen(path) or review_reason(path) is not None
-                or not re.fullmatch(ALLOWED, path) or path.startswith(BLOCKED_PREFIXES)
                 or not git(work, 'ls-tree', sha, '--', path).startswith('100644 blob ')):
             raise RuntimeError('Requires separate owner review: ' + path)
         if path.startswith(('native/tests/', 'tests/')):

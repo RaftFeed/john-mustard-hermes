@@ -1,5 +1,19 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Otonomi John dan delegasi coding
+
+DM owner, insiden heartbeat berulang dan usulan refleksi terstruktur bisa
+memulai perubahan tanpa ACC rutin. Perintah `delegate` dan `start` membuka
+berkas repo selain enam frozen. Jalur lama `plan` dengan persetujuan manual
+tetap tersedia bila diminta. Aturan tier di bawah berlaku pada jalur manual.
+
+Codex dan Antigravity menerima skill `john-delegate-coding`, panduan bersama
+dan referensi coding dari rilis. John menilai diff serta bukti tes sesudah
+judge opsional dan meminta revisi bila perlu. Kegagalan audit memblokir
+publikasi. Repo VPS lain tetap lokal. Operasi `admin` untuk tiga layanan dan
+acuan milik root memerlukan [instalasi terpisah](native/admin/README.md).
+
+
 ## Workflow Coding, Paritas Skill Worker & Notifikasi Hybrid - 2026-12-21
 
 - **Pelacakan unit multi-engine & hardening `bwrap` (`workflow_supervisor.py`, `workflow_sandbox.py`):**

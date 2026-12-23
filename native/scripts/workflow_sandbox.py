@@ -15,6 +15,14 @@ SANDBOX_SKILLS_CODEX = '/tmp/home/.codex/skills/john-worker'
 SANDBOX_CODEX_HOME = '/var/tmp/john-codex-home'
 SANDBOX_AGY_STATE = '/var/tmp/john-agy-state'
 
+# The sandbox runs from the installed release. Never import policy from the
+# worker's writable checkout.
+FROZEN_PATHS = (
+    'native/host/PERSONALITY.md', 'native/host/SECRETARY_RULES.md',
+    'native/host/SOUL.md', 'native/plugins/john/agenda.py',
+    'native/plugins/john/jobs.py', 'native/plugins/john/quick_lists.py',
+)
+
 
 def sandbox():
     argv = ['/usr/bin/bwrap', '--die-with-parent', '--new-session', '--unshare-all',
@@ -65,11 +73,46 @@ def resolve_node_dir(exe_path, install_root=None):
     return None
 
 
+def _mount_source(root, relative):
+    path = root
+    for part in ('', *Path(relative).parts):
+        path = path / part
+        if path.is_symlink():
+            raise RuntimeError(f'Refusing symlink in sandbox mount: {path}')
+    return path
+
+
+def _append_john_checkout(args, work):
+    git = _mount_source(work, '.git')
+    args.extend(['--bind', str(work), str(work), '--ro-bind', str(git), str(git)])
+    for relative in FROZEN_PATHS:
+        path = _mount_source(work, relative)
+        if path.is_file():
+            args.extend(['--ro-bind', str(path), str(path)])
+    args.extend(['--chdir', str(work)])
+
+
+# Release-owned coding references only. Never bind the live profile or its private skills.
+CODING_REFERENCES = (
+    'claude-code', 'codebase-inspection', 'codex', 'design-md', 'github', 'hermes-agent',
+    'hermes-agent-skill-authoring', 'john-coding-router', 'john-delegate-opencode',
+    'john-self-update', 'jupyter-live-kernel', 'node-inspect-debugger', 'opencode',
+    'python-debugpy', 'requesting-code-review', 'simplify-code', 'skill-factory',
+    'spike', 'systematic-debugging', 'test-driven-development', 'p5js', 'manim-video',
+)
+
+
 def _append_skills_mounts(args, *, include_codex=False):
     skills_dir = _worker_skills_dir()
-    if not skills_dir.is_dir():
-        return
+    for required in ('john-delegate-coding/SKILL.md', 'using-skill.md'):
+        if not _mount_source(skills_dir, required).is_file():
+            raise RuntimeError(f'Missing required coding guidance: {required}')
     args.extend(['--ro-bind', str(skills_dir), SANDBOX_SKILLS_AGENTS])
+    for name in CODING_REFERENCES:
+        source = _mount_source(skills_dir.parents[1] / 'skills', name)
+        if not _mount_source(source, 'SKILL.md').is_file():
+            raise RuntimeError(f'Missing shared coding reference: {name}')
+        args.extend(['--ro-bind', str(source), '/tmp/home/.john-coding-skills/' + name])
     if include_codex:
         args.extend(['--ro-bind', str(skills_dir), SANDBOX_SKILLS_CODEX])
         args.extend(['--ro-bind', str(skills_dir), f'{SANDBOX_CODEX_HOME}/skills/john-worker'])
@@ -107,8 +150,7 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=True)
-        args.extend(['--bind', str(work), str(work),
-                     '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)])
+        _append_john_checkout(args, work)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         return args, [resolved_exe, *argv[1:]], task / 'task.md'
@@ -146,8 +188,7 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=False)
-        args.extend(['--bind', str(work), str(work),
-                     '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)])
+        _append_john_checkout(args, work)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         return args, [resolved_exe, *argv[1:]], None
@@ -569,8 +610,7 @@ def worker(work, argv):
             '--ro-bind-data', str(stream.fileno()), '/tmp/home/.config/opencode/opencode.json',
             '--ro-bind', argv[0], argv[0]]
         _append_skills_mounts(args, include_codex=False)
-        args.extend(['--bind', str(work), str(work),
-                     '--ro-bind', str(work / '.git'), str(work / '.git'), '--chdir', str(work)])
+        _append_john_checkout(args, work)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         subprocess.run([*args, *argv], pass_fds=(stream.fileno(),), check=True)
@@ -676,9 +716,13 @@ def checks(work, root, timeout, runtime, run):
     base = (work.parent / 'baseline.sha').read_text().strip()
     if not re.fullmatch('[a-f0-9]{40}', base):
         raise RuntimeError('Missing test baseline.')
-    changed_tests = subprocess.check_output(['git', '-C', str(work), 'diff', '--diff-filter=AM',
+    autonomous = (work.parent / 'autonomous').is_file()
+    selector = '--diff-filter=A' if autonomous else '--diff-filter=AM'
+    changed_tests = subprocess.check_output(['git', '-C', str(work), 'diff', selector,
         '--name-only', '-z', base, 'HEAD', '--', 'native/tests/', 'tests/'], timeout=30).decode().split('\0')
     for path in filter(None, changed_tests):
+        if autonomous and not re.fullmatch(r'native/tests/test_\w+\.py|tests/[\w.-]+\.test\.js', path):
+            continue  # Fixtures and edited tests are covered by the two full suites.
         regression(work, root, timeout, runtime, run, base, path)
     for cmd in (['npm', 'test'], runtime.test_command(source)):
         with tempfile.TemporaryDirectory(prefix='john-verify-tests-') as directory:

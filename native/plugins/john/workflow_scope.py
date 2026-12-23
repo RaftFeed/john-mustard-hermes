@@ -82,12 +82,25 @@ def review_paths(paths, root=None):
     return sorted({p for p in paths if is_review_path(p, root)})
 
 
-def check_scope(paths, root=None):
+def autonomous_reason(path):
+    """Repository content only. Reject Git metadata and ambiguous aliases."""
+    from .frozen import is_frozen
+    if (not isinstance(path, str) or not path or path != path.strip()
+            or any(ord(c) < 32 or c in '\\:' for c in path)
+            or any(part.casefold() in {'', '.', '..', '.git'} or part.endswith((' ', '.'))
+                   for part in path.split('/'))):
+        return 'path repo tidak valid'
+    if is_frozen(path):
+        return 'file frozen milik owner'
+    return None
+
+
+def check_scope(paths, root=None, *, autonomous=False):
     """Validate a planned file list. Returns a list of {'path', 'reason'} problems."""
     if not paths:
         return [{'path': '', 'reason': 'scope kosong'}]
     problems = [{'path': p if isinstance(p, str) else '?', 'reason': r}
-                for p in paths if (r := review_reason(p, root))]
-    if len(set(paths)) > MAX_FILES:
+                for p in paths if (r := (autonomous_reason(p) if autonomous else review_reason(p, root)))]
+    if not autonomous and len(set(paths)) > MAX_FILES:
         problems.append({'path': '', 'reason': f'lebih dari {MAX_FILES} file'})
     return problems

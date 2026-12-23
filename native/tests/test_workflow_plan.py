@@ -169,6 +169,59 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(self.w.offer(claim, proof))
         self.assertEqual(self.state(second), 'awaiting_approval')
 
+    def test_owner_delegate_and_service_boundary(self):
+        from john import workflow_tool
+        session = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': '12345',
+                   'HERMES_SESSION_CHAT_TYPE': 'dm', 'HERMES_SESSION_USER_ID': '12345',
+                   'HERMES_SESSION_MESSAGE_ID': 'coding-request'}
+
+        def call(**args):
+            return json.loads(workflow_tool.execute(args, read_session=session.get,
+                read_config=lambda key, default='': '12345', home=self.home))
+        with patch.object(workflow_tool, 'ensure_supervisor'):
+            job = call(action='delegate', title='test', instructions='Fix deployment', engine='agy')
+            self.assertTrue(job['ok'])
+            self.assertEqual(job['result']['state'], 'queued')
+            self.assertTrue(self.w.owned(self.owner, job['result']['task_id'])['autonomous'])
+        with patch.object(workflow_tool.subprocess, 'run') as run:
+            run.return_value.returncode = 0
+            self.assertTrue(call(action='admin', operation='status', unit='john-native')['ok'])
+            self.assertFalse(call(action='admin', operation='status', unit='shell')['ok'])
+            session['HERMES_SESSION_CHAT_TYPE'] = 'group'
+            self.assertFalse(call(action='admin', operation='try-restart', unit='john-native')['ok'])
+            run.assert_called_once()
+
+    def test_autonomous_scope_and_final_audit(self):
+        from john import workflow_supervisor as supervisor
+        from john.frozen import FROZEN_PATTERNS
+        for path in [*FROZEN_PATTERNS, '../x', '.git/config', '/absolute']:
+            with self.assertRaises(PlanRejected):
+                self.plan(scope=path, autonomous=True)
+        row = self.plan(scope='native/scripts/deploy_host.py\n.github/workflows/deploy.yml', autonomous=True)
+        self.assertEqual(row['state'], 'queued')
+        claim = self.w.claim()
+        proof = {**self.proof, 'files': ['native/scripts/deploy_host.py']}
+        with patch('john.workflow_verify.verify', return_value=proof), patch(
+                'john.workflow_audit.audit', return_value={'approved': True, 'summary': 'ok', 'digest': 'b'*64}):
+            supervisor.automatic_settle(self.w, self.home, self.home, claim, {'max_attempts': 2})
+        self.assertEqual(self.state(row['task_id']), 'approved')
+        approved = self.w.take_approval()
+        self.assertEqual(approved['task_id'], row['task_id'])
+        self.assertTrue(json.loads(approved['evidence'])['john_audit']['approved'])
+
+    def test_audit_rejection_requeues_and_unavailable_blocks(self):
+        from john import workflow_supervisor as supervisor
+        ident = self.plan(autonomous=True)['task_id']
+        for verdict, state in [({'approved': False, 'summary': 'fix regression', 'digest': 'c'*64}, 'queued'),
+                               (RuntimeError('offline'), 'blocked')]:
+            claim = self.w.claim()
+            with patch('john.workflow_verify.verify', return_value=dict(self.proof)), patch(
+                    'john.workflow_audit.audit', side_effect=[verdict]):
+                supervisor.automatic_settle(self.w, self.home, self.home, claim, {'max_attempts': 2})
+            self.assertEqual(self.state(ident), state)
+            self.assertIsNone(self.w.take_approval())
+        self.assertIn('fix regression', (self.home / ident / 'revision.md').read_text())
+
     def test_tool_plan_action_returns_reasons_or_the_acc_command(self):
         from john.workflow_tool import execute
         session = {'HERMES_SESSION_PLATFORM': 'whatsapp', 'HERMES_SESSION_CHAT_ID': '12345',

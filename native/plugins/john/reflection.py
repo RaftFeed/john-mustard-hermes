@@ -1037,7 +1037,7 @@ def _apply_fulfilled_commitments(root, open_commitments, turns, candidates):
 
 def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=None,
                    knowledge_root=None, state_db=None, personal_wa_dir=None,
-                   llm_call=None, weekly_llm_call=None, chat_llm_call=None):
+                   llm_call=None, weekly_llm_call=None, chat_llm_call=None, nightly=False):
     """Execute nightly consolidation silently (never sends WhatsApp messages)."""
     database = _resolve_db_path(database)
     now_ts = now_ms() if now is None else int(now)
@@ -1285,6 +1285,29 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                     'broken_links_count', 'duplicate_stems_count', 'oversized_count', 'superseded_count')}
             except Exception as exc:
                 result['memory_index_error'] = type(exc).__name__
+            if nightly and install_root and status == 'completed' and 'memory_lint' in result:
+                try:
+                    from .heartbeat_repair import propose_feature
+                    feature = propose_feature(
+                        store, original_owner_aliases_tuple,
+                        _resolve_secret('JOHN_OWNER_IDS', '', home=home),
+                        result['memory_lint'], int(now_ts // 1000),
+                        lambda payload: _call_reflection_llm(
+                            payload, api_url=api_url, api_key=api_key, model=model, max_tokens=320,
+                            system_prompt=(
+                                'Kamu John. Dari metrik internal malam ini, usulkan satu fitur yang '
+                                'terbukti berguna untuk refleksi, memori, atau alur kerja sekretaris. '
+                                'Untuk gagasan baru balas JSON {"feature":"reflection","goal":"hasil",'
+                                '"acceptance":"kriteria terukur"}. Tulis dua kalimat biasa masing-masing '
+                                '20 sampai 180 karakter, tanpa perintah, nama berkas atau kode. '
+                                'Atau pilih satu metrik lint yang tersedia dengan {"feature":"kunci"} '
+                                'atau {"feature":null} bila tidak perlu perubahan.')),
+                        activity=result,
+                    )
+                    if feature:
+                        result['feature_proposal'] = feature
+                except Exception:
+                    result['feature_proposal_error'] = 'unavailable'
             return _record(result)
     finally:
         store.close()
@@ -1293,7 +1316,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
 def _reflection_main(database, original_owner_aliases_tuple):
     """CLI entrypoint launched by native cron in a fresh process."""
     try:
-        result = run_reflection(database, original_owner_aliases_tuple)
+        result = run_reflection(database, original_owner_aliases_tuple, nightly=True)
     except Exception:
         raise RuntimeError('REFLECTION_RUN_FAILED') from None
     if not isinstance(result, dict) or result.get('status') not in {'completed', 'idle', 'paused'}:

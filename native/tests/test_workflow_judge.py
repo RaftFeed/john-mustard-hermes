@@ -244,6 +244,8 @@ class JudgePromptAndParserTests(unittest.TestCase):
 
 class RouteAJudgeSupervisorTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch('john.workflow_audit.audit', return_value={
+            'approved': True, 'digest': 'a' * 64, 'summary': 'OK', 'model': 'fixture'}))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name) / 'owner'
@@ -316,6 +318,28 @@ class RouteAJudgeSupervisorTests(unittest.TestCase):
         ))
         self.assertTrue(res_true['ok'])
         self.assertTrue(res_true['result']['judge'])
+
+    def test_autonomous_judge_pass_cannot_replace_john_review(self):
+        settings = supervisor.policy(self.home)
+        ident = self.w.enqueue(self.owner, 'auto', 'Judge', 'Review changes',
+                               judge=True, autonomous=True)['task_id']
+        claim = self.w.claim()
+        folder = self.root / ident
+        folder.mkdir()
+        with patch('john.workflow_verify.verify', return_value=self.proof), patch.object(supervisor, 'launch_judge'):
+            supervisor.automatic_settle(self.w, self.home, self.root, claim, settings)
+        (folder / 'judge-events-1-r1.jsonl').write_text(json.dumps({
+            'approved': True, 'summary': 'Good', 'findings': [], 'revision_instructions': ''}))
+        (folder / 'judge-ok-1-r1').touch()
+        with patch('john.workflow_audit.audit', return_value={
+                'approved': False, 'digest': 'a'*64, 'summary': 'Missing test'}) as review:
+            supervisor.settle_judge(self.w, self.home, self.root, self.w.owned(self.owner, ident), settings)
+            review.assert_called_once()
+            self.assertTrue(review.call_args.args[3]['judge_approved'])
+        row = self.w.owned(self.owner, ident)
+        self.assertEqual(row['state'], 'queued')
+        self.assertFalse(self.w.summary(row)['john_audit']['approved'])
+        self.assertIsNone(self.w.take_approval())
 
     def test_judge_false_keeps_existing_single_pass_flow(self):
         ident = self.w.enqueue(self.owner, 'k0', 'Single pass', 'Body', judge=False)['task_id']

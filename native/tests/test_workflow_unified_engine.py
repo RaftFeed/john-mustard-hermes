@@ -398,6 +398,8 @@ class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
                     w.close()
 
     def test_vps_repo_full_lifecycle_retry_judge_complete_and_never_publishes(self):
+        self.enterContext(patch('john.workflow_audit.audit', return_value={
+            'approved': True, 'digest': 'a' * 64, 'summary': 'OK', 'model': 'fixture'}))
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             home = base / 'owner'
@@ -619,7 +621,8 @@ class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
             home = base / 'home/profiles/owner'
             home.mkdir(parents=True)
             repo = base / 'projects/svc'
-            repo.mkdir(parents=True)
+            (repo / '.git').mkdir(parents=True)
+            self.enterContext(patch('john.workflow_audit._git', side_effect=[str(repo), 'a' * 40]))
             settings = {**supervisor.policy(base), 'worker_engine': 'codex'}
             row = {
                 'task_id': 't_vps1', 'attempt': 1, 'body': 'Fix API', 'steering': '[]',

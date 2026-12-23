@@ -1,16 +1,28 @@
 # Owner technical workflow
 
-## Owner approval for John self-updates
+## Automatic delegation
 
-This is the repository procedure. The November activation records predate
-this approval flow. Live worker execution and owner receipt require separate
-verification.
+For owner DM coding use `john_workflow delegate` or direct `start`.
+A trusted heartbeat can queue a confirmed incident or a structured proposal
+from nightly reflection. Both routes serialize by repo and deduplicate.
+No routine owner approval is needed. The six frozen paths remain read-only.
+Autonomous jobs can edit ordinary repo files, add or delete files and update
+scripts, CI, skills and workflow code. Git metadata stays read-only for workers.
 
-Only the authenticated owner DM can request a John repository change. Use
-`john_workflow status` first. Use `steer` for a matching job or `start` once
-for new work. Supply an example, expected behavior, prior behavior to retain,
-scope and acceptance tests. Do not edit John directly with Hermes tools,
-start a competing worker or fall back to manual deployment on failure.
+The release supplies `john-delegate-coding`, shared Markdown guides and
+read-only coding references. Codex and Agy prepare changes. Independent
+tests and an optional judge precede a separate John chat-model audit of
+the actual patch, test receipts and instructions. A rejected patch goes
+back for bounded revision. An unavailable or stale review blocks completion.
+John publishes only the audited self-update SHA. External Git projects need
+an offline test command and retain their edits locally, even on rejection.
+The audit rejects sensitive paths, binary changes and patches over 256 KiB.
+For the root-owned host checks see [admin setup](admin/README.md).
+
+## Explicit manual approval and legacy jobs
+
+The following approval commands and restricted tiers apply to the optional
+`plan` route and older jobs. They cannot replace John's final review.
 
 Send each command as a fresh text message. Do not reply to an earlier
 message, forward it or attach media. Use the task ID and lowercase SHA
@@ -24,7 +36,7 @@ prefix exactly as shown in the review notice.
 | `batal <task_id>` | Cancel before publication once the worker is stopped. |
 | `setujui <task_id> <sha12>` | Approve the tested candidate for one publication. |
 
-## Plan first (owner request, 2026-12-21)
+## Manual plan (owner request, 2026-12-21)
 
 John's own requests use `john_workflow plan` with the full Markdown plan and
 `scope`, one exact repo path per line. The plan needs eight sections (Tujuan,
@@ -67,7 +79,7 @@ the plan (`revisi`), or a job without a plan stays in `awaiting_approval` and
 needs `setujui`. A plan can be replaced (`plan` with `id`) only before `acc`.
 This amends the earlier one-approval-per-candidate rule at the owner's request.
 
-## From patch to activation
+## Manual route from patch to activation
 
 1. **Prepare a patch.** One sandboxed worker (Codex by default; Agy or
    OpenCode when configured) edits files in a task checkout with read-only

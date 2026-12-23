@@ -48,6 +48,18 @@ class GateTests(unittest.TestCase):
         (self.root / 'baseline.sha').write_text(self.base)
         gate.install(self.work, self.root / 'python')
 
+    def test_autonomous_gate_accepts_control_plane_but_never_frozen(self):
+        (self.root / 'autonomous').touch()
+        self.commit('native/scripts/deploy_host.py')
+        self.commit('native/plugins/john/workflow_scope.py')
+        sha = self.commit('.github/workflows/deploy-native.yml')
+        with patch.object(gate, 'check_host_policy') as check:
+            self.assertEqual(gate.validate(self.work), (self.base, sha))
+            check.assert_called_once_with(self.work)
+            self.commit('native/plugins/john/agenda.py')
+            with self.assertRaises(RuntimeError):
+                gate.validate(self.work)
+
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.work), *args], text=True).strip()
 
@@ -119,7 +131,12 @@ class GateTests(unittest.TestCase):
     def test_only_approved_revision_reaches_publisher_and_needs_readback(self):
         sha = self.commit('docs/notes.md')
         proof = {'local_sha': sha, 'baseline_sha': self.base}
-        row = {'task_id': self.root.name, 'evidence': json.dumps(proof)}
+        row = {'task_id': self.root.name, 'origin': 'owner', 'steering': '[]', 'token': 'fixture',
+               'evidence': json.dumps(proof)}
+        with self.assertRaises(RuntimeError):
+            supervisor.publish(self.root, self.root.parent, row)
+        proof['john_audit'] = {'approved': True, 'binding': supervisor.approval_binding(row, proof)}
+        row['evidence'] = json.dumps(proof)
         for healthy, remote, final, attempts in [(False, self.base, sha, 0), (True, sha, sha, 0),
                                                  (True, self.base, self.base, 1), (True, self.base, sha, 1)]:
             refs = [s + '\trefs/heads/main' for s in (remote, final)]

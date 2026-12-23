@@ -48,7 +48,15 @@ class WorkflowCodexProgressTests(unittest.TestCase):
                 if 'get-url' in argv:
                     return 'git@github.com:RaftFeed/john-mustard-hermes.git'
                 return ''
-            with patch('john.workflow_supervisor.command', side_effect=fake_cmd):
+            # Exercise launch construction without requiring a personal CLI login.
+            (root / '.local/bin').mkdir(parents=True)
+            (root / '.local/bin/codex').touch()
+            (root / '.codex').mkdir()
+            (root / '.codex/auth.json').write_text('{}')
+            (root / '.ssh').mkdir()
+            (root / '.ssh/john-native-github').touch()
+            with patch.object(Path, 'home', return_value=root), patch(
+                    'john.workflow_supervisor.command', side_effect=fake_cmd):
                 unit = launch(root, root, row, settings)
             self.assertEqual(unit, 'john-codex-workflow-t-codex1-1')
             argv = calls[-1]

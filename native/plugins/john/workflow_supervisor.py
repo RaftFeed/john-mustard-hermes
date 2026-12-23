@@ -12,7 +12,7 @@ import time
 
 from .identity import owner_aliases
 from .locks import exclusive_lock
-from .workflow import Workflow
+from .workflow import Workflow, approval_binding
 
 
 def _row_value(row, key, default=''):
@@ -71,6 +71,7 @@ def build_judge_task(plan_text, rubric_text=None):
     rubric = rubric_text if rubric_text is not None else _read_judge_rubric()
     return (
         '# Independent Read-Only Audit\n\n'
+        'Read /tmp/home/.agents/skills/john-delegate-coding/SKILL.md as read-only judge.\n'
         '## Rubric\n' + rubric.strip() + '\n\n'
         '## Accepted Plan\n' + str(plan_text or '').strip() + '\n\n'
         '## Required JSON Output Schema\n'
@@ -175,9 +176,16 @@ def verdict_approved(verdict):
     )
 
 
-def _sync_planned_scope(task_root, workflow, task_id):
+def _sync_planned_scope(task_root, workflow, row):
     """Write or clear trusted planned-scope.json outside worktree for gate checks."""
     target = Path(task_root) / 'planned-scope.json'
+    mode = Path(task_root) / 'autonomous'
+    task_id = row['task_id']
+    if _row_value(row, 'autonomous', 0):
+        mode.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        mode.touch(mode=0o600)
+    else:
+        mode.unlink(missing_ok=True)
     plan = workflow._plan(task_id) if workflow is not None and hasattr(workflow, '_plan') else None
     try:
         approved = plan['approved_hash'] if plan is not None else None
@@ -361,10 +369,16 @@ def launch(home, root, row, settings):
         if not repo.is_dir():
             raise RuntimeError('Target VPS repository directory unavailable.')
         test_cmd = str(_row_value(row, 'test_cmd', '') or '').strip()
+        from .workflow_audit import _git
+        if (not test_cmd or not (repo / '.git').is_dir()
+                or Path(_git(repo, 'rev-parse', '--show-toplevel').strip()).resolve() != repo
+                or not _git(repo, 'rev-parse', '--verify', 'HEAD').strip()):
+            raise RuntimeError('External audit requires a Git root, HEAD and test command.')
         test_note = f'Planned verification command: `{test_cmd}`.\n' if test_cmd else ''
         contract = (
             '# Owner-authorized VPS repository engineering job\n'
             f'Repository: {repo}\n'
+            'Read /tmp/home/.agents/skills/john-delegate-coding/SKILL.md as implementer first. '
             'Read repository AGENTS.md, README.md, and existing tests when present. '
             'Also consult the mounted worker skills in /tmp/home/.agents/skills/ '
             '(using-skill.md, ponytail.md, systematic-debugging.md, build-error-resolver.md, '
@@ -415,6 +429,7 @@ def launch(home, root, row, settings):
     command([str(install / 'python'), '-I', str(gate), 'install', str(work)])
     contract = (
         '# Owner-authorized engineering job\n'
+        'Read /tmp/home/.agents/skills/john-delegate-coding/SKILL.md as implementer first. '
         'Read repository AGENTS.md, docs/AI_RULES.md, FEATURES.md and PROJECT_CONTEXT.md. '
         'Also read the mounted worker skills in /tmp/home/.agents/skills/ '
         '(using-skill.md, ponytail.md, systematic-debugging.md, build-error-resolver.md, '
@@ -429,19 +444,13 @@ def launch(home, root, row, settings):
         'No new credentials, npm dependencies, permissions bypass or outbound messages. '
         'Read skills/john-self-update/SKILL.md. Prepare a patch only. Git metadata is read-only. '
         'Run `git log -n 5 -p -- <file>` and inspect callers before changing any existing behavior or output format. '
-        'If the task body has a Berkas section, it is the owner-approved file list: change only those files. '
-        'Add a new regression test file (or update an existing test file only when explicitly listed in Berkas) '
-        'with an assertion that fails on the baseline and passes with the fix. '
-        'Never weaken or delete existing test assertions unless explicitly requested in the plan. '
-        'The supervisor will run the regression against both versions. '
-        'Tier 1 scope: ordinary John & john_hour plugin modules, new tests, dashboard assets, project docs. '
-        'Tier 2 scope (always requires owner `setujui`): tools.py, schemas.py, store.py, skills/* '
-        '(except john-self-update and john-coding-router), native/personal_wa/*, native/model_tiers.json, '
-        'native/scripts/bridge_resilience.py, and explicitly planned existing tests. '
-        'Never touch frozen files or hard-blocked workflow/security/deploy/script files. '
+        'Include regression coverage. Never weaken assertions. Never change the six frozen files. '
+        'Tier 2 restrictions apply only to legacy manual plans. '
+        + ('All other repository files are open for the requested task. '
+           if _row_value(row, 'autonomous', 0) else 'Respect legacy approved scope and allowlist. ') +
         'Reconcile PROJECT_CONTEXT.md inside the candidate patch when behavior or contracts change. '
         'Do not commit, push, deploy or ask for credentials. '
-        'The supervisor snapshots edits, runs tests independently and asks the owner for approval. '
+        'The supervisor snapshots edits, runs tests independently then John audits the candidate. '
         'Never claim completion without proof. Read the attached steering before editing. '
         'On resumed job inspect prior effects before edits.\n\n'
         '## Native task\n' + row['body'] + '\n\n## Steering\n' + row['steering'] + revision_section + '\n')
@@ -481,6 +490,9 @@ def publish(home, root, row):
     """One normal push, with a mandatory hook from the installed release."""
     from .workflow_verify import REPOSITORY, git, git_environment, release_healthy
     proof = json.loads(row['evidence'])
+    receipt = proof.get('john_audit') or {}
+    if receipt.get('approved') is not True or receipt.get('binding') != approval_binding(row, proof):
+        raise RuntimeError('John audit missing or stale.')
     base, sha = proof['baseline_sha'], proof['local_sha']
     work = root / row['task_id'] / 'worktree'
     if (validate_candidate(home, work) != [base, sha] or not release_healthy(home, base)
@@ -519,7 +531,7 @@ def release_tick(workflow, home, root):
     row = workflow.take_approval()
     if row:
         try:
-            _sync_planned_scope(root / row['task_id'], workflow, row['task_id'])
+            _sync_planned_scope(root / row['task_id'], workflow, row)
             result = publish(home, root, row)
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
             workflow.publish_result(row, {}, pushed=False)
@@ -614,6 +626,47 @@ def _format_revision_feedback(verdict):
     return '\n'.join(lines).strip() + '\n'
 
 
+def john_review(workflow, home, root, row, settings, evidence):
+    """Review after tests and any optional judge. Never hold SQLite open during inference."""
+    from .workflow_audit import audit
+    from .workflow_notice import sanitize_prose
+    ident = row['task_id']
+    task = workflow.board.get_task(workflow.db, ident)
+    try:
+        receipt = audit(home, root, row, evidence, task.body or task.title)
+    except RuntimeError:
+        receipt = None
+    with workflow.transaction():
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (ident,)).fetchone()
+        if (not current or current['state'] not in {'blocked', 'judging'}
+                or current['token'] != row['token']):
+            return False
+        if current['steering'] != row['steering']:
+            workflow.transition(current, 'blocked', 'audit_stale')
+            return False
+        if not receipt:
+            workflow.transition(current, 'blocked', 'audit_unavailable')
+            return False
+        receipt['binding'] = approval_binding(current, evidence)
+        evidence['john_audit'] = receipt
+        workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?', (json.dumps(evidence), ident))
+        if receipt['approved'] is True:
+            return True
+        limit = settings['max_attempts']
+        if current['judge']:
+            limit = max(limit, settings.get('judge_max_rounds', 4))
+        if (current['attempt'] < limit and not evidence.get('acceptance_verified')
+                and (not current['judge'] or current['judge_round'] < settings.get('judge_max_rounds', 4))):
+            feedback = root / ident / 'revision.md'
+            feedback.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            feedback.write_text('John audit: ' + sanitize_prose(receipt['summary'], limit=1800), encoding='utf-8')
+            feedback.chmod(0o600)
+            workflow.transition(current, 'queued', 'audit_revision')
+        else:
+            workflow.transition(current, 'blocked', 'audit_rejected')
+        return False
+
+
 def settle_judge(workflow, home, root, row, settings):
     """Evaluate a completed Fresh Zero-Memory Judge run and route next state."""
     task_root = root / row['task_id']
@@ -622,6 +675,10 @@ def settle_judge(workflow, home, root, row, settings):
     events_path = task_root / f"judge-events-{row['attempt']}-r{round_num}.jsonl"
     stderr_path = task_root / f"judge-stderr-{row['attempt']}-r{round_num}.log"
     evidence = json.loads(row['evidence'])
+    if _row_value(row, 'autonomous', 0) and not (task_root / f"judge-ok-{row['attempt']}-r{round_num}").is_file():
+        with workflow.transaction():
+            workflow.transition(row, 'blocked', 'judge_failed')
+        return
     raw_output = events_path.read_text(encoding='utf-8') if events_path.is_file() else ''
     try:
         verdict = parse_judge_verdict(raw_output)
@@ -667,6 +724,8 @@ def settle_judge(workflow, home, root, row, settings):
     if verdict_approved(verdict):
         evidence['judge_approved'] = True
         evidence['judge_summary'] = verdict['summary']
+        if not john_review(workflow, home, root, row, settings, evidence):
+            return
         evidence.pop('judge_malformed_retried', None)
         evidence.pop('judge_stderr', None)
         if _row_value(row, 'repo_mode', 'john_self') == 'vps_repo':
@@ -804,7 +863,7 @@ def tick(home, origin):
                     workflow.db.execute('UPDATE john_workflow SET unit=? WHERE task_id=?', (unit, row['task_id']))
                 try:
                     if _row_value(row, 'repo_mode', 'john_self') == 'john_self':
-                        _sync_planned_scope(root / row['task_id'], workflow, row['task_id'])
+                        _sync_planned_scope(root / row['task_id'], workflow, row)
                     launch(home, root, row, settings)
                 except (RuntimeError, OSError, subprocess.SubprocessError):
                     workflow.observe(row['task_id'], row['token'], {'stage': 'handoff_failed', 'uncertain_effects': True},
@@ -894,6 +953,16 @@ def settle_vps_job(workflow, home, root, row, settings):
     workflow.reconcile(row['task_id'], evidence)
 
     test_cmd = str(_row_value(row, 'test_cmd', '') or '').strip()
+    if _row_value(row, 'autonomous', 0):
+        from .workflow_audit import candidate_digest
+        try:
+            if not test_cmd:
+                raise RuntimeError('Missing test command.')
+            evidence['tested_digest'] = candidate_digest(root, row)
+        except RuntimeError:
+            with workflow.transaction():
+                workflow.transition(row, 'blocked', 'audit_unavailable')
+            return
     if test_cmd:
         try:
             exit_code, output = run_vps_test(repo, test_cmd, home, settings['test_timeout_seconds'])
@@ -961,6 +1030,8 @@ def settle_vps_job(workflow, home, root, row, settings):
                 workflow.transition(current, 'blocked', 'handoff_failed')
         return
 
+    if not john_review(workflow, home, root, row, settings, evidence):
+        return
     evidence['acceptance_verified'] = True
     workflow.finish(row['task_id'], evidence)
 
@@ -981,7 +1052,7 @@ def automatic_settle(workflow, home, root, row, settings):
                 command(['git', '-C', str(work), '-c', 'user.name=John Workflow',
                          '-c', 'user.email=john-workflow@localhost', 'commit', '-m',
                          'fix(john): prepare owner request ' + row['task_id']])
-            _sync_planned_scope(task, workflow, row['task_id'])
+            _sync_planned_scope(task, workflow, row)
             validate_candidate(home, work)
         evidence = verify(work, home, settings,
                           events=events.read_text() if events.is_file() else None)
@@ -1023,6 +1094,8 @@ def automatic_settle(workflow, home, root, row, settings):
                                                   (row['task_id'],)).fetchone()
                     workflow.transition(current, 'blocked', 'handoff_failed')
             return
+        if not john_review(workflow, home, root, row, settings, evidence):
+            return
         if not workflow.offer(row, evidence):
             with workflow.transaction():
                 current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
@@ -1030,6 +1103,8 @@ def automatic_settle(workflow, home, root, row, settings):
                 if current['state'] == 'blocked':
                     workflow.transition(current, 'blocked', 'approval_invalid')
     elif evidence.get('acceptance_verified'):
+        if not john_review(workflow, home, root, row, settings, evidence):
+            return
         workflow.finish(row['task_id'], evidence)
     elif (evidence.get('safe_local_retry') and not evidence.get('uncertain_effects', True) and row['attempt'] < settings['max_attempts'] and
           evidence.get('blocker') in {'verification_tests_failed', 'uncommitted_changes', 'no_verified_change'}):

@@ -131,6 +131,16 @@ def install_managed_link(path, target, root, label, backups):
     path.symlink_to(target, target_is_directory=True)
 
 
+def link_coding_guidance(root, current, backups):
+    guides = current / 'native/worker_skills'
+    if not (guides / 'john-delegate-coding/SKILL.md').is_file():
+        return  # Older releases predate the shared skill.
+    owner = root / 'home/profiles/owner'
+    install_managed_link(owner / 'skills/john-delegate-coding', guides / 'john-delegate-coding',
+                         root, 'owner-delegate-coding', backups)
+    install_managed_link(owner / 'worker_skills', guides, root, 'owner-worker-guides', backups)
+
+
 def upgrade_briefing_script(home, backups):
     """Upgrade the installed managed entrypoint without touching schedule/claims."""
     path = home / 'scripts/john-briefing-digest.py'
@@ -458,6 +468,7 @@ def activate_release(repo, sha, root):
         if coding_router_skill.is_dir():
             install_managed_link(root / 'home/profiles/owner/skills/john-coding-router',
                                  coding_router_skill, root, 'owner-coding-router-skill', plugin_backups)
+        link_coding_guidance(root, current, plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         if dashboard_active:
             soul_backups.append((dashboard_unit, dashboard_unit.read_bytes()))
