@@ -29,8 +29,9 @@ Run these four steps before planning, editing, or delegating:
      features, ask 1-2 short batches of focused questions in owner DM before
      planning or queuing. Small clear bugfixes skip straight to plan/queue.
 4. **Verify real behavior before reporting done.** Never claim success from
-   worker prose alone; report verified test exit status, diff/SHA, and any
-   unverified live checks separately.
+   worker prose alone. Check tests, diff and release evidence internally.
+   Answer status questions in a sentence or two. Say what changed and what
+   remains uncertain. Save technical details for explicit requests or actions.
 
 ## Route A — John's Own Repository (`repo_mode='john_self'`)
 

@@ -84,9 +84,9 @@ class MultiEngineUnitTests(unittest.TestCase):
                             patch.object(supervisor, 'unit_alive', side_effect=fake_alive), \
                             patch.object(supervisor, 'workspace_evidence',
                                          return_value={'stage': 'engineering', 'uncertain_effects': True}):
-                        supervisor.tick(home, '12345')
+                        self.assertEqual(supervisor.tick(home, '12345'), '')
                         # Second tick must poll the exact engine-specific unit persisted on tick 1.
-                        supervisor.tick(home, '12345')
+                        self.assertEqual(supervisor.tick(home, '12345'), '')
 
                     expected_unit = expected_prefix + job['task_id'].replace('_', '-') + '-1'
                     self.assertEqual(launched_units, [expected_unit])

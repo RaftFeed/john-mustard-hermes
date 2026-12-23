@@ -151,8 +151,7 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
                 self.capture(word)
                 res = self.admit(word)
                 self.assertEqual(res['action'], 'handled')
-                self.assertIn('t_plan01', res['reply'])
-                self.assertIn('abcdef123456', res['reply'])
+                self.assertEqual(res['reply'], 'Siap, Lord Rafid. Gw kerjain.')
                 worker.approve_plan.assert_called_once()
                 owner, *args = worker.approve_plan.call_args.args
                 self.assertTrue(owner.owner)
@@ -165,7 +164,7 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
             self.capture('acc')
             res = self.admit('acc')
             self.assertEqual(res['action'], 'handled')
-            self.assertIn('supervisor', res['reply'])
+            self.assertEqual(res['reply'], 'Lord Rafid, persetujuan lu udah gw simpan, tapi gw belum bisa mulai. Jangan buat ulang ya.')
             worker.supervisor_setup.assert_called_once()
 
     def test_shortcut_approves_single_matching_awaiting_approval(self):
@@ -178,8 +177,7 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
             self.capture(word)
             res = self.admit(word)
             self.assertEqual(res['action'], 'handled')
-            self.assertIn('t_app01', res['reply'])
-            self.assertIn('012345abcdef', res['reply'])
+            self.assertEqual(res['reply'], 'Siap, Lord Rafid. Gw lanjut rilisnya.')
             worker.approve.assert_called_once()
             owner, *args = worker.approve.call_args.args
             self.assertTrue(owner.owner)

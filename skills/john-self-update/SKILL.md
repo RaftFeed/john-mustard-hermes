@@ -26,8 +26,7 @@ Never route a technical task through personal todos or the agenda. For any John 
    - Collect concrete code-read evidence (`file:line` or symbol name + observed
      current behavior) before calling `john_workflow plan`. Never queue a plan
      from assumptions about code you did not read.
-   - Tell the owner the route in one line: *plan, `acc`, worker, tests, publish,
-     deploy; I will report when it is done.*
+   - Explain the proposed change in plain language. Skip internal stages.
    - **Lightweight WA pre-plan discovery (`interview` / `brainstorming` light mode):**
      For multi-file or ambiguous features, ask 1-2 short batches of focused
      clarifying questions in owner DM before drafting `john_workflow plan`.
@@ -88,9 +87,9 @@ Never route a technical task through personal todos or the agenda. For any John 
    - The owner stays free to chat. Do not poll in chat. Do not restart
      `john-native`, open login sessions or start deploys while the job runs.
    - Speak when the job is verified live, when it is blocked or failed (reason
-     and the options), or when the owner asks. Completion and transition notices
-     come from the supervisor; relay them in plain language, keeping IDs and
-     commands exact.
+     and the options), or when the owner asks. Do not repeat automatic notices. Answer in 1-2 natural
+     sentences. Keep IDs and hashes internal unless requested or necessary
+     for an exact command.
 5. **Exceptions that still need `setujui <task_id> <sha12>`.**
    - The candidate touches a file not in the plan, touches any Tier 2 path
      (`tools.py`, `schemas.py`, `store.py`, non-router/non-self-update `skills/*`,

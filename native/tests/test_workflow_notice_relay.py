@@ -45,6 +45,24 @@ class WorkflowNoticeRelayTests(unittest.TestCase):
         )
         return owner_home
 
+    def test_owner_only_hears_about_decisions_stops_and_results(self):
+        for state in ('queued', 'starting', 'running', 'judging', 'approved', 'publishing', 'deploying', 'cancelled'):
+            self.assertEqual(wn.owner_notice({'kind': state}, None), '')
+        self.assertEqual(wn.owner_notice({'kind': 'completed', 'deploy_verified': True}, None), '')
+        with patch.object(wn, '_load_relay_config', return_value=None):
+            self.assertIn('demo', wn.owner_notice(dict(kind='completed', repo_mode='vps_repo', repo_name='demo'), None))
+            review = wn.owner_notice(dict(kind='awaiting_approval', commands=['setujui t_123 012345abcdef']), None)
+            self.assertIn('setujui t_123 012345abcdef', review)
+        for state in ('blocked', 'interrupted'):
+            msg = wn.owner_notice(dict(kind=state, stage='publish_failed', judge_stderr='raw error'), None)
+            self.assertEqual(msg, 'Lord Rafid, gw belum bisa pastiin perubahannya udah terkirim.')
+
+    def test_log_shaped_relay_falls_back_to_human_copy(self):
+        with patch.object(wn, '_load_relay_config', return_value={}), \
+                patch.object(wn, '_call_relay_llm', return_value='*Update job t_123*\nStatus: Selesai'):
+            self.assertEqual(wn.render_deploy_notice('abc123', success=True),
+                             'Lord Rafid, versi baru gw udah aktif dan bisa dipakai.')
+
     def test_non_milestone_states_make_zero_llm_calls_and_clean_cancelled_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             owner_home = self._setup_owner_home(Path(tmp))
@@ -120,7 +138,7 @@ class WorkflowNoticeRelayTests(unittest.TestCase):
 
             fallback = wn.render_milestone_notice(payload, home=owner_home, opener=timeout_opener)
             self.assertIn('Lord Rafid', fallback)
-            self.assertIn('abcdef123456', fallback)
+            self.assertEqual(fallback, 'Lord Rafid, versi baru gw udah aktif dan bisa dipakai.')
             self.assertNotIn('\u2014', fallback)
 
             # Non-loopback URL must be rejected without making any HTTP request.
@@ -128,7 +146,7 @@ class WorkflowNoticeRelayTests(unittest.TestCase):
             called = []
             out = wn.render_milestone_notice(payload, home=remote_home, opener=lambda *a, **k: called.append(a))
             self.assertEqual(called, [])
-            self.assertIn('abcdef123456', out)
+            self.assertEqual(out, fallback)
 
     def _init_min_business_db(self, db_path):
         conn = sqlite3.connect(db_path)
@@ -183,12 +201,12 @@ class WorkflowNoticeRelayTests(unittest.TestCase):
 
             self.assertTrue(ok)
             self.assertEqual(sent_urls[0][0], 'http://127.0.0.1:3099/send')
-            self.assertIn('1234567890ab', sent_urls[0][1]['message'])
+            self.assertEqual(sent_urls[0][1]['message'], 'Lord Rafid, versi baru gw udah aktif dan bisa dipakai.')
             conn = sqlite3.connect(db_path)
             rows = conn.execute("SELECT value FROM bot_settings WHERE key GLOB 'john.sent.*'").fetchall()
             conn.close()
             self.assertEqual(len(rows), 1)
-            self.assertIn('1234567890ab', rows[0][0])
+            self.assertEqual(rows[0][0], sent_urls[0][1]['message'])
 
     def test_concise_completed_deploying_and_awaiting_approval_notices(self):
         completed = wn.render_deterministic({

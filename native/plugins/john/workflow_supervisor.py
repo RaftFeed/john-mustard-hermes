@@ -811,25 +811,19 @@ def tick(home, origin):
                                      alive=False, max_attempts=settings['max_attempts'], stagnant_limit=settings['stagnant_observations'])
             # Reconnect delivers latest transition per job, not a burst of stale
             # milestones. Older transitions retain claimed/unknown evidence.
-            from .workflow_notice import MILESTONE_KINDS, payload_from_summary, render_milestone_notice
+            from .workflow_notice import owner_notice, payload_from_summary
             notices = {item['task_id']: item for item in workflow.take_notices(origin)}
             rendered = []
             for task_id, item in notices.items():
-                parts = str(item.get('transition') or '').split(':')
-                notice_state = parts[2] if len(parts) >= 3 else ''
-                notice_stage = parts[3] if len(parts) >= 4 else ''
-                body = item['body']
-                if notice_state in MILESTONE_KINDS:
-                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
-                    if current is not None:
-                        payload = payload_from_summary(
-                            current,
-                            workflow.summary(current, settings['max_attempts']),
-                            state=notice_state,
-                            stage=notice_stage,
-                        )
-                        body = render_milestone_notice(payload, home=home, fallback=body)
-                rendered.append(body)
+                parts = item['transition'].split(':', 3)
+                if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed'}:
+                    continue
+                current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
+                if current is None or [current['state'], current['stage']] != parts[2:]:
+                    continue
+                status = workflow.summary(current, settings['max_attempts'])
+                if body := owner_notice(payload_from_summary(current, status, stage=current['stage']), home):
+                    rendered.append(body)
             return '\n'.join(rendered)
         finally:
             workflow.close()

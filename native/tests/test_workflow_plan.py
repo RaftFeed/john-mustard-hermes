@@ -219,7 +219,7 @@ class AccCommandTests(unittest.TestCase):
         self.assertEqual(args, ['t_cafe1234', '012345abcdef', 'wa-123'])
         self.ensure.assert_called_once()
         worker.approve.assert_not_called()
-        self.assertIn('disetujui', reply)
+        self.assertEqual(reply, 'Siap, Lord Rafid. Gw kerjain.')
 
     def test_acc_is_not_approval_for_a_candidate_and_needs_a_full_sha(self):
         self.send('acc t_cafe1234 012345abcde')

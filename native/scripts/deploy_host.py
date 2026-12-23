@@ -303,7 +303,6 @@ def notify_owner(root, sha, *, success):
                 break
         if not chat_id:
             return False
-        sha12 = str(sha)[:12]
         notice_mod = None
         try:
             notice_mod = _load_workflow_notice(root)
@@ -314,9 +313,9 @@ def notify_owner(root, sha, *, success):
                 sha, success=success, home=root / 'home/profiles/owner',
             )
         elif success:
-            message = f"Lord Rafid, deploy rilis `{sha12}` beres, layanan udah live dan connected."
+            message = "Lord Rafid, versi baru gw udah aktif dan bisa dipakai."
         else:
-            message = f"Lord Rafid, deploy rilis `{sha12}` gagal dan udah di-rollback ke versi sebelumnya."
+            message = "Lord Rafid, versi barunya gagal jalan. Gw udah balik ke versi sebelumnya."
         port = _bridge_port(root)
         payload = json.dumps({'chatId': chat_id, 'message': message}).encode('utf-8')
         req = urllib.request.Request(

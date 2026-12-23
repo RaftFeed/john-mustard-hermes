@@ -56,6 +56,10 @@ def _reply(message):
     return {'action': 'handled', 'reply': 'Lord Rafid, ' + message}
 
 
+def _ready(action):
+    return {'action': 'handled', 'reply': f'Siap, Lord Rafid. Gw {action}.'}
+
+
 def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, **kwargs):
     """Only the gateway calls this hook. No approval action exists on the model tool."""
     if (source.get('platform') != 'whatsapp' or source.get('chat_type') != 'dm'
@@ -107,19 +111,19 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
                         workflow_tool.ensure_supervisor(Path(home), caller, None)
                     except (ValueError, RuntimeError, OSError, PermissionError, TypeError):
                         workflow.supervisor_setup(caller, ident, False)
-                        return _reply(f'rencana {ident} disetujui dan tersimpan, tapi supervisor perlu diperiksa. Jangan buat ulang.')
-                    return _reply(f'rencana {ident} ({sha12}) disetujui. John mengerjakan sampai selesai dan mengabari saat deploy terverifikasi.')
+                        return _reply('persetujuan lu udah gw simpan, tapi gw belum bisa mulai. Jangan buat ulang ya.')
+                    return _ready('kerjain')
                 ident = match['task_id']
                 sha12 = match.get('sha12') or ''
                 if not sha12:
                     return _reply(f'SHA kandidat {ident} tidak tersedia. Kirim perintah eksplisit setujui <id> <sha12>.')
                 workflow.approve(caller, ident, sha12, message_id)
-                return _reply(f'persetujuan {ident} ({sha12}) tercatat. Status rilis menyusul.')
+                return _ready('lanjut rilisnya')
         if match := re.fullmatch(r'setujui ' + _TASK + r' ([0-9a-f]{12})', text):
             ident, sha12 = match.groups()
             with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
                 workflow.approve(caller, ident, sha12, message_id)
-            return _reply(f'persetujuan {ident} ({sha12}) tercatat. Status rilis menyusul.')
+            return _ready('lanjut rilisnya')
         if match := re.fullmatch(r'acc ' + _TASK + r' ([0-9a-f]{12})', text):
             ident, sha12 = match.groups()
             with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
@@ -128,8 +132,8 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
                     workflow_tool.ensure_supervisor(Path(home), caller, None)
                 except (ValueError, RuntimeError, OSError, PermissionError, TypeError):
                     workflow.supervisor_setup(caller, ident, False)
-                    return _reply(f'rencana {ident} disetujui dan tersimpan, tapi supervisor perlu diperiksa. Jangan buat ulang.')
-            return _reply(f'rencana {ident} ({sha12}) disetujui. John mengerjakan sampai selesai dan mengabari saat deploy terverifikasi.')
+                    return _reply('persetujuan lu udah gw simpan, tapi gw belum bisa mulai. Jangan buat ulang ya.')
+            return _ready('kerjain')
         if re.fullmatch(r'(?:perbaiki|update) john \S.*', text, re.I | re.ASCII | re.S):
             args = dict(action='start', title=text.splitlines()[0][:240], instructions=text)
         elif match := re.fullmatch(r'batal ' + _TASK, text):
@@ -141,12 +145,12 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
         response = json.loads(workflow_tool.execute(args, read_session=session.get,
                                                     read_config=read_config, home=home))
         if response.get('ok'):
-            ident = response['result']['task_id']
             if response.get('supervisor_active') is False:
-                return _reply(f'{ident} tersimpan, tapi supervisor perlu diperiksa. Jangan buat ulang.')
-            return _reply({'start': f'permintaan {ident} tersimpan.',
-                           'cancel': f'pekerjaan {ident} dibatalkan.',
-                           'steer': f'catatan revisi {ident} tersimpan.'}[args['action']])
+                return _reply('udah gw simpan, tapi gw belum bisa lanjut. Jangan buat ulang ya.')
+            if args['action'] == 'start':
+                return _ready('kerjain')
+            return _reply({'cancel': 'udah gw batalin.',
+                           'steer': 'revisinya udah gw catat.'}[args['action']])
     except Exception:
         # The gateway falls through to the model on hook exceptions. Consume here.
         pass
