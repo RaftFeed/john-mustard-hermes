@@ -14,6 +14,9 @@ SANDBOX_SKILLS_AGENTS = '/tmp/home/.agents/skills'
 SANDBOX_SKILLS_CODEX = '/tmp/home/.codex/skills/john-worker'
 SANDBOX_CODEX_HOME = '/var/tmp/john-codex-home'
 SANDBOX_AGY_STATE = '/var/tmp/john-agy-state'
+# Agy selects a different token store without D-Bus. Start a private session
+# inside bwrap so its unified login works without exposing the host bus.
+AGY_SESSION = ('/usr/bin/dbus-run-session', '--')
 
 # The sandbox runs from the installed release. Never import policy from the
 # worker's writable checkout.
@@ -191,7 +194,7 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         _append_john_checkout(args, work)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
-        return args, [resolved_exe, *argv[1:]], None
+        return [*args, *AGY_SESSION], [resolved_exe, *argv[1:]], None
     return None, None, None
 
 
@@ -338,7 +341,7 @@ def build_judge_args(work, argv, *, home_dir=None, install_root=None, round_num=
         _append_skills_mounts(args, include_codex=False)
         args.extend(['--ro-bind', str(work), str(work), '--chdir', str(work),
                      '--ro-bind', str(judge_task), str(judge_task)])
-        return args, [resolved_exe, *argv[1:]], None
+        return [*args, *AGY_SESSION], [resolved_exe, *argv[1:]], None
     raise RuntimeError('Unsupported judge engine: ' + exe_name)
 
 
@@ -432,7 +435,7 @@ def build_vps_worker_args(repo, task_root, argv, *, home_dir=None, install_root=
         args.extend(['--chdir', str(repo)])
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
-        return args, [resolved_exe, *argv[1:]], None
+        return [*args, *AGY_SESSION], [resolved_exe, *argv[1:]], None
     raise RuntimeError('Unsupported VPS worker engine: ' + exe_name)
 
 
@@ -511,7 +514,7 @@ def build_vps_judge_args(repo, task_root, argv, *, home_dir=None, install_root=N
         _append_skills_mounts(args, include_codex=False)
         args.extend(['--ro-bind', str(repo), str(repo), '--chdir', str(repo),
                      '--ro-bind', str(judge_task), str(judge_task)])
-        return args, [resolved_exe, *argv[1:]], None
+        return [*args, *AGY_SESSION], [resolved_exe, *argv[1:]], None
     raise RuntimeError('Unsupported VPS judge engine: ' + exe_name)
 
 

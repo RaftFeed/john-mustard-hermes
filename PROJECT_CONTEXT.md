@@ -236,12 +236,13 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- 2026-12-23: Autonomous owner and heartbeat jobs, reflection proposals, shared
-  coding skill, independent John audit and service controls. npm 42 passed/1
-  skipped. Python 256 ran/15 skipped, then 95 ran/1 skipped after status updates.
-  WSL pinned workflow 20/20, sandbox and admin 21/21 passed. Root installation
-  and live delegate calls require separate verification.
-
+- 2026-12-23: Installed root-owned six-file policy and john-admin. All six
+  tamper probes failed as intended. Restart verified connected. Codex, judge
+  and independent John audit passed on a disposable VPS repo. Agy requires
+  a private D-Bus session in bwrap. Candidate model listing succeeded on VPS.
+  Python 71/71, WSL 21/21 and npm 42 passed with one Node skip.
+- 2026-12-23: Autonomous jobs, shared coding guides and John audit (3848933).
+  Native deployment verified. WSL pinned workflow 20/20 and sandbox/admin 21/21.
 - 2026-12-23: Quiet coding DMs (67e3647). npm passed 42, skipped 1. Nine Python
   workflow modules ran 96 tests, skipped 1, no failures. Pinned Hermes integration,
   Codex launch fixture, deployment and live WA unverified locally.

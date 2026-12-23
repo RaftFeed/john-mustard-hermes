@@ -10,7 +10,11 @@ Autonomous jobs can edit ordinary repo files, add or delete files and update
 scripts, CI, skills and workflow code. Git metadata stays read-only for workers.
 
 The release supplies `john-delegate-coding`, shared Markdown guides and
-read-only coding references. Codex and Agy prepare changes. Independent
+read-only coding references. Codex and Agy prepare changes. Agy requires
+`/usr/bin/dbus-run-session` inside bwrap for both workers and judges. A private
+bus selects the unified login without mounting the host session bus. Test
+`agy models` from the systemd user context because raw SSH may select a
+different credential store. Independent
 tests and an optional judge precede a separate John chat-model audit of
 the actual patch, test receipts and instructions. A rejected patch goes
 back for bounded revision. An unavailable or stale review blocks completion.

@@ -76,6 +76,12 @@ class DelegateCodingSkillTests(unittest.TestCase):
                 ):
                     with self.subTest(engine=engine, builder=builder.__name__):
                         args, _, _ = builder(*paths, [str(home / engine)], home_dir=home)
+                        if engine == 'agy':
+                            self.assertEqual(args[-2:], ['/usr/bin/dbus-run-session', '--'])
+                            self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', args)
+                            self.assertFalse(any(arg.startswith('/run/user/') for arg in args))
+                        else:
+                            self.assertNotIn('/usr/bin/dbus-run-session', args)
                         index = args.index('/tmp/home/.agents/skills')
                         self.assertEqual(args[index - 2:index], ['--ro-bind', str(GUIDES)])
                         for name in sandbox.CODING_REFERENCES:
