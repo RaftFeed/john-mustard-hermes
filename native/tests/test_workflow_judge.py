@@ -216,6 +216,18 @@ class JudgePromptAndParserTests(unittest.TestCase):
         self.assertNotIn('## revision feedback', lowered)
         self.assertNotIn('## steering', lowered)
 
+    def test_agy_terminal_result_requires_success_and_valid_response(self):
+        verdict = {'approved': True, 'summary': 'Tested.', 'findings': [], 'revision_instructions': ''}
+        step = json.dumps({'event': 'step_update', 'step_update': {'text_delta': json.dumps(verdict)}})
+        def stream(status, response):
+            return step + '\n' + json.dumps({'event': 'result', 'result': {
+                'conversation_id': 'fixture', 'status': status, 'response': response}})
+        self.assertEqual(supervisor.parse_judge_verdict(stream('SUCCESS', json.dumps(verdict))), verdict)
+        for bad in (stream('ERROR', json.dumps(verdict)), stream('SUCCESS', '{}'),
+                    stream('SUCCESS', None), step):
+            with self.assertRaises(ValueError):
+                supervisor.parse_judge_verdict(bad)
+
     def test_verdict_parsing_and_approval_rule(self):
         raw_ok = json.dumps({
             'approved': True,

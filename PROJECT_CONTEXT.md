@@ -236,11 +236,11 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- 2026-12-23: Installed root-owned six-file policy and john-admin. All six
-  tamper probes failed as intended. Restart verified connected. Codex, judge
-  and independent John audit passed on a disposable VPS repo. Agy requires
-  a private D-Bus session in bwrap. Candidate model listing succeeded on VPS.
-  Python 71/71, WSL 21/21 and npm 42 passed with one Node skip.
+- 2026-12-23: Agy 1.6.1 worker and judge ran on VPS after f9767c8. Parse
+  successful terminal result.response. Verified with the actual JSONL stream.
+- 2026-12-23: Root policy and john-admin installed. Six tamper probes rejected,
+  restart connected. Codex, judge and John audit passed on disposable VPS repo.
+  Agy needs private dbus-run-session in bwrap. Python 71/71, WSL 21/21, npm 42+1 skip.
 - 2026-12-23: Autonomous jobs, shared coding guides and John audit (3848933).
   Native deployment verified. WSL pinned workflow 20/20 and sandbox/admin 21/21.
 - 2026-12-23: Quiet coding DMs (67e3647). npm passed 42, skipped 1. Nine Python
@@ -248,4 +248,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   Codex launch fixture, deployment and live WA unverified locally.
 - 2026-12-22: Per-repo serial workflows, three concurrent workers, local-only VPS
   changes, scoped retries, watchdog progress, opt-in judge and one-word approvals.
-- 2026-12-22: Heartbeat deduplication and multi-account read-only email listener.

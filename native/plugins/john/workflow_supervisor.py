@@ -103,6 +103,17 @@ def parse_judge_verdict(raw_text):
     text = str(raw_text or '').strip()
     if not text:
         raise ValueError('Empty judge output.')
+    # Antigravity 1.6 streams tool events and text fragments. Only the final
+    # successful result is authoritative, never intermediate model output.
+    try:
+        final = json.loads(text.rsplit('\n', 1)[-1])
+    except ValueError:
+        final = None
+    if isinstance(final, dict) and final.get('event') == 'result' and isinstance(final.get('result'), dict):
+        result = final['result']
+        if result.get('status') != 'SUCCESS' or not isinstance(result.get('response'), str):
+            raise ValueError('Antigravity judge did not return a successful response.')
+        return _validate_verdict(_extract_json_object(result['response']))
     candidates = []
     for line in text.splitlines():
         line = line.strip()
