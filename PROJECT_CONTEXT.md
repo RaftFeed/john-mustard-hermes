@@ -5,6 +5,8 @@ Canonical project snapshot. Read with `AGENTS.md`, `docs/AI_RULES.md` and
 results below are not a current live-state check.
 
 ## Locked Decisions (Do Not Revert)
+- Keep routine coding transitions internal. Answer status questions naturally.
+  DM for decisions, stops and verified outcomes. Only the deployer announces activation.
 
 - Production runs in `native/`: Hermes gateway, John plugins, native cron,
   `john_hour` and a separate read-only Personal WA sidecar. Legacy `src/`
@@ -238,116 +240,9 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 
 ## Recent Checkpoints
 
-- **2026-12-22, Option 3 Unified Async Coding Engine (Route A + Route B) &
-  core anti-loop hardening (loop-judge approved in 2 rounds).** Fixed 4 Route A
-  core bugs: `workflow_sandbox.py` `regression()` now accepts `^(?:FAIL|ERROR):`
-  on baseline (rejecting `SyntaxError`/`IndentationError`) so new-feature tests
-  work; `workflow_verify.py` enables `safe_local_retry` for sandboxed
-  local-commit test failures so attempt 2 self-heals with `revision.md`;
-  `workflow_supervisor.py` watchdog refreshes `last_progress` when
-  `unique_observations` increments (fixing Codex JSONL no-timestamp false
-  stalls); `workflow.py` `summary()` surfaces head-of-line blocked jobs on
-  queued rows. Unified Route A (`repo_mode='john_self'`) and Route B
-  (`repo_mode='vps_repo'`) inside `john_workflow` with defensive `ALTER TABLE`
-  migrations (`repo_mode`, `repo_path`, `repo_key`, `test_cmd`, `engine`),
-  fail-closed `workflow_repo.py` boundary validator (allowed VPS roots,
-  hard-blocks system/secret/John install roots and any `john-mustard-hermes`
-  clone/subdirectory), per-repo serial / cross-repo parallel claiming
-  (`max_concurrent_workers=3` in `model_tiers.json`), RO `.git` `bwrap`
-  sandboxes (`build_vps_worker_args`, `build_vps_judge_args`,
-  `build_vps_test_args`), `settle_vps_job` (no auto-push, never enters
-  `take_approval()`/`publish()`), fixed `vps_judge_loop.py` (`--full-auto`,
-  `--dangerously-bypass-approvals-and-sandbox` in bwrap judge,
-  `PYTHONDONTWRITEBYTECODE=1`), and concise `workflow_notice.py` `vps_repo`
-  notices. Added deterministic chat `loop_guard.py` circuit breaker (3x
-  identical errors / 4x identical repeats, preserving `agent.max_turns=96`)
-  wired in `__init__.py`, and aligned `john-coding-router`,
-  `john-delegate-opencode`, and `OPERATIONAL.md`. Spec saved at
-  `.plans/john-unified-coding-engine-spec.md`. Frozen files untouched. Verified
-  locally: `npm test` 42 pass / 0 fail / 1 skip; 10-module Python workflow
-  suite 102 run / OK (1 skip, including `HERMES_HOME == TMPDIR` isolation).
-  VPS `test_runtime.py --source <pinned-HERMES_SOURCE>` pending GitHub Actions
-  deploy gate.
-
-- **2026-12-22, Workflow owner-DM approve shortcuts, judge notification/stderr
-  fix, judge sandbox env & concise notices (loop-judge approved in 1 round).**
-  Added case-insensitive single-word owner-DM shortcuts (`gas`/`acc`/`lanjut`/
-  `setujui`) in `workflow_dm.py` with full transport-evidence/auth checks,
-  requiring exactly 1 active job in matching state (`awaiting_plan` /
-  `awaiting_approval`) and rejecting ambiguity/mismatch. Fixed
-  `workflow_supervisor.py` so `judge_approved` updates DB state/stage directly
-  without emitting a spurious `blocked` notice before `offer()`, added
-  `StandardError=append:` `judge-stderr-<attempt>-r<round>.log` capture with
-  sanitized excerpts on `judge_exhausted`, and forwarded transition `stage` in
-  `tick()`. Guarded `judge_approved` against `blocked`/`judge_exhausted`
-  rendering and shortened `workflow_notice.py` templates to 1-2 human lines
-  without raw dumps, test counts, boilerplate, or redundant `Job | SHA`
-  footers. Updated `workflow_sandbox.py` (`build_judge_args` and
-  `build_worker_args`) to mount pinned Python, sibling workspace, and
-  `HERMES_SOURCE` read-only with deduplicated `PATH` and
-  `PYTHONDONTWRITEBYTECODE=1` (keeping `work` RO for judge, RW with RO `.git`
-  for implementer), guarded `python.parents[1]`, and wrote sanitized
-  `verify-failure.log` on regression/test failures. Updated
-  `workflow_supervisor.py` (`launch()` lists all 12 mounted worker skills plus
-  RO `python3`/`HERMES_SOURCE` note; `automatic_settle()` auto-retry writes
-  sanitized failure excerpt to `revision.md`). Documented 1-word approve
-  shortcuts in `skills/john-self-update/SKILL.md`.
-  Added regression tests in `test_workflow_dm.py`, `test_workflow_judge.py`,
-  `test_workflow_multi_engine_unit.py`, and `test_workflow_notice_relay.py`.
-  Frozen files untouched. Verified locally:
-  `npm test` 42 pass / 0 fail / 1 skip; Python workflow suite 77 run / OK
-  (1 skip; `test_workflow_codex.py` not run on Windows due to SSH fixture).
-  VPS `test_runtime.py --source <pinned-HERMES_SOURCE>` pending GitHub Actions
-  deploy gate.
-
-- **2026-12-22, Heartbeat proactive signal dedup & existing-todo reminder
-  phrasing fix (loop-judge approved in 1 round).** Deduplicated overlapping
-  `proactive_*` signals in `heartbeat.py` (`collect_signals`) against
-  `todo_overdue`, `commitment_due`, `personal_wa_pending`, and `email_pending`
-  (fixing `test_recent_activity_defers_before_llm_claim_or_cooldown` so VPS
-  deploy gate passes) while preserving `proactive_prompts` recording for
-  delivered `todo_overdue` signals. Clarified `native/host/HEARTBEAT.md` so
-  `todo_urgent`/`todo_overdue` reminders explicitly frame already-saved todos
-  instead of ambiguous "perlu dicatet" phrasing. Added regression test in
-  `native/tests/test_proactive.py`. Frozen files untouched.
-
-- **2026-12-22, Dev workflow upgrade Approach 3 (opt-in Route A/B loop-judge,
-  expanded worker_skills, WA pre-plan discovery & Tier-2 scope; loop-judge
-  approved in 2 rounds).** Added strictly opt-in Fresh Zero-Memory Judge
-  (`judge=false` default, triggered only on explicit owner request) for Route A
-  (`workflow_tool.py`, `workflow.py` defensive `ALTER TABLE` migrations,
-  `workflow_sandbox.py` `build_judge_args` with `--ro-bind` worktree and
-  per-round ephemeral state dir, `workflow_supervisor.py`
-  `judging`/`revise`/`exhaust` loop with `judge_max_rounds=4`,
-  `judge_runtime_seconds=900` in `model_tiers.json`) and Route B (standalone
-  stdlib `native/scripts/vps_judge_loop.py` with Linux `bwrap --ro-bind` and
-  post-Judge `git status --porcelain` mutation guard). Expanded
-  `native/worker_skills/` with `safe-refactoring.md`,
-  `api-and-interface-design.md`, `judge-rubric.md`, `build-error-resolver.md`,
-  and `frontend-design.md` (registered in `using-skill.md`). Updated
-  `skills/john-self-update/SKILL.md` and `skills/john-coding-router/SKILL.md`
-  with lightweight WA pre-plan discovery and explicit-only `loop-judge`
-  triggers. Extended Tier 2 (`workflow_scope.py`, always `setujui`-gated) to
-  `native/host/HEARTBEAT.md` and `native/scripts/pair_*.py`. Design saved at
-  `.plans/john-dev-workflow-upgrade-design.md`. Zero npm deps, Python stdlib
-  only, frozen files untouched.
-
-- **2026-12-22, Multi-account read-only Email listener & high-touch JARVIS
-  proactive engine (loop-judge approved in 3 rounds, local-verified).**
-  Added `email_store.py`, `email_adapters.py` (`GmailApiAdapter` `gmail.readonly`
-  + `ImapAdapter` `EXAMINE`/`BODY.PEEK[]` + deterministic `.ics` parser),
-  `email_privacy.py` (OTP/2FA/password-reset exclusion + bank/card masking),
-  `email_triage.py` (zero-tool Policy Gate, audit/1-message undo, billing
-  `notify_owner` + pending confirm, owner-scoped updates, `task_type='acara'`),
-  `proactive.py` (`proactive_prompts` lifecycle, `bump_followup()` in-place
-  `4-6h` updates, 4 trigger domains, cross-source conflicts/missing-link gaps),
-  and `native/scripts/pair_email.py`. Wired `heartbeat.py`/`HEARTBEAT.md`
-  (email triage + urgent `email_alert` + `proactive_*`), `briefing.py` (pending
-  email count), `reflection.py`/`knowledge.py` (`14-day` `knowledge/emails/`
-  summaries, `7-day` raw purge), `persona.py` (owner-DM prompt context), and
-  owner-DM-only `john_email`/`john_proactive` tools in `schemas.py`/`tools.py`.
-  Zero npm deps, Python stdlib only, frozen files untouched. Spec saved at
-  `.plans/email-listener-living-agent-spec.md`. Verified: `npm test` 42/42 pass
-  (1 skip) and 112/112 standalone Python unit tests pass; VPS pairing and
-  `HERMES_SOURCE` integration suite (`test_briefing.py`, `test_plugin_tools.py`)
-  pending deployment/push.
+- 2026-12-23: Quiet coding DMs (67e3647). npm passed 42, skipped 1. Nine Python
+  workflow modules ran 96 tests, skipped 1, no failures. Pinned Hermes integration,
+  Codex launch fixture, deployment and live WA unverified locally.
+- 2026-12-22: Per-repo serial workflows, three concurrent workers, local-only VPS
+  changes, scoped retries, watchdog progress, opt-in judge and one-word approvals.
+- 2026-12-22: Heartbeat deduplication and multi-account read-only email listener.
