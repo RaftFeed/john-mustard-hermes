@@ -143,9 +143,10 @@ results below are not a current live-state check.
   status. Reflection/weekly review attach bounded, nonfatal lint telemetry.
 - Nightly reflection defaults to 23:50 WIB, silent. Daily summaries retain
   14 days, weekly reviews eight weeks, raw WA messages/media seven days,
-  and `chat_daily_log` two days. Naive state timestamps mean UTC, budgets retain
-  newest turns. Generated SQLite mirrors refresh only when saved hashes still
-  match; manual or unknown existing files stay intact.
+  and `chat_daily_log` two days. Naive timestamps mean UTC. Keep newest turns.
+  With learning on, owner-only `learned/episode_highlights.md` keeps redacted
+  lead points from 49+ turn days and expiring episodes (latest 25 dates).
+  SQLite mirrors refresh only on matching saved hashes, preserving manual edits.
 - Open commitments are never evicted by closed history. Stale (>7-day) work
   remains actionable; automatic capture requires an explicit work deliverable.
   Nightly closure requires matching, explicit completed-work evidence from a

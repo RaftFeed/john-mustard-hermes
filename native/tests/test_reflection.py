@@ -171,6 +171,90 @@ class ReflectionTests(unittest.TestCase):
         self.assertIn('Jawaban ringkas tanpa em dash', compacted_text)
         self.assertEqual(len([l for l in compacted_text.splitlines() if l.startswith('- [')]), 2)
 
+    def test_long_day_keeps_pruned_highlights_separate_from_owner_corrections(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from john.reflection import run_reflection
+
+        stamp = self.now_dt.timestamp() - 60
+        with closing(sqlite3.connect(self.state_db)) as conn:
+            conn.execute("INSERT INTO sessions(id,source) VALUES ('s','whatsapp')")
+            conn.executemany("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s',?,?,?)",
+                             [('user' if i % 2 == 0 else 'assistant', f'Diskusi proyek {i}', stamp + i)
+                              for i in range(49)])
+            conn.commit()
+        episodes = self.kroot / 'episodes'
+        for day in range(1, 16):
+            (episodes / f'2026-11-{day:02d}.md').write_text(
+                f'# Ringkasan Harian - 2026-11-{day:02d}\n- Keputusan {day} token=private\n- Detail lain\n',
+                encoding='utf-8')
+        calls = []
+        with patch.dict('os.environ', JOHN_LEARNING_ENABLED='1'):
+            result = run_reflection(
+                self.db, self.owner_aliases, home=self.root, now=self.now_ms,
+                knowledge_root=self.kroot, state_db=self.state_db,
+                llm_call=lambda payload: calls.append(payload) or json.dumps({
+                    'episode_bullets': ['Menetapkan jadwal proyek.']}),
+            )
+        self.assertEqual(result['turns'], 49)
+        self.assertEqual(result['pruned_episodes'], 2)
+        self.assertEqual(len(list(episodes.glob('*.md'))), 14)
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn('Keputusan', calls[0])
+        self.assertGreaterEqual(result['learned_notes'], 1)
+        learned = self.kroot / 'learned'
+        self.assertFalse((learned / 'rafid_corrections.md').exists())
+        highlights = (learned / 'episode_highlights.md').read_text(encoding='utf-8')
+        self.assertIn('Menetapkan jadwal proyek.', highlights)
+        self.assertIn('2026-11-01', highlights)
+        self.assertIn('Keputusan 1 ', highlights)
+        self.assertIn('Keputusan 2 ', highlights)
+        self.assertNotIn('Keputusan 3 ', highlights)
+        self.assertNotIn('private', highlights)
+        self.assertNotIn('Detail lain', highlights)
+
+        from john.knowledge import load_context
+        owner = load_context('rafid', ['keputusan'], knowledge_root=self.kroot, include_world=True)
+        self.assertIn('Keputusan 1 ', owner)
+        restricted = load_context('other', ['keputusan'], knowledge_root=self.kroot,
+                                  include_world=False, include_episodes=False)
+        self.assertNotIn('Keputusan', restricted)
+
+    def test_disabled_learning_prunes_without_copying_episodes(self):
+        from unittest.mock import patch
+        from john.reflection import run_reflection
+
+        for day in range(1, 16):
+            (self.kroot / 'episodes' / f'2026-11-{day:02d}.md').write_text('- Keputusan privat\n')
+        with patch.dict('os.environ', JOHN_LEARNING_ENABLED='0'):
+            result = run_reflection(self.db, self.owner_aliases, home=self.root, now=self.now_ms,
+                                    knowledge_root=self.kroot, state_db=self.state_db)
+        self.assertEqual(result['pruned_episodes'], 1)
+        self.assertEqual(result['learned_notes'], 0)
+        self.assertFalse(list((self.kroot / 'learned').glob('*.md')))
+
+    def test_highlights_skip_inactive_and_linked_sources_and_bound_repeated_runs(self):
+        from john.reflection import _save_episode_highlights
+
+        episodes = self.kroot / 'episodes'
+        (episodes / '2026-10-01.md').write_text('---\nstatus: archived\n---\n- Arsip privat\n')
+        other = self.root / 'other.md'
+        other.write_text('- Data luar\n')
+        (episodes / '2026-10-02.md').symlink_to(other)
+        for day in range(1, 15):
+            (episodes / f'2026-11-{day:02d}.md').write_text(f'- Keputusan {day}\n')
+        self.assertIsNone(_save_episode_highlights(self.kroot, None))
+        target = self.kroot / 'learned' / 'episode_highlights.md'
+        target.write_text('# Manual\n' + ''.join(
+            f'- Episode 2026-09-{day:02d}: Lama {day}\n' for day in range(1, 26)))
+        self.assertEqual(_save_episode_highlights(self.kroot, '2026-11-14'), target)
+        self.assertIsNone(_save_episode_highlights(self.kroot, '2026-11-14'))
+        text = target.read_text()
+        self.assertTrue(text.startswith('# Manual\n'))
+        self.assertEqual(text.count('- Episode '), 25)
+        self.assertNotIn('2026-09-01', text)
+        self.assertEqual(text.count('Keputusan 14'), 1)
+
     def test_safe_write_rejects_disallowed_categories_and_path_escape(self):
         from john.reflection import _safe_write
         with self.assertRaises(PermissionError):

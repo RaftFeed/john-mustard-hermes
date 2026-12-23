@@ -41,6 +41,7 @@ DEFAULT_TIME = '23:50'
 MAX_EPISODE_DAYS = 14
 MAX_WEEKLY_REVIEWS = 8
 COMPACT_BULLET_THRESHOLD = 25
+LONG_DAY_TURNS = 49
 MAX_TRANSCRIPT_TURNS = 80
 MAX_TRANSCRIPT_CHARS = 16000
 MAX_CHAT_TRANSCRIPT_MESSAGES = 120
@@ -75,6 +76,7 @@ _REFLECTION_SYSTEM_PROMPT = (
     '"fulfilled_commitment_ids": [{"id": str, "turn_index": int, "evidence": str}]}.\n'
     '- episode_bullets: maksimal 5 poin singkat (<=160 karakter/poin) tentang proyek aktif, '
     'keputusan penting, atau topik lanjutan hari ini. Kosongkan jika hanya obrolan ringan/sapaan.\n'
+    'Utamakan pelajaran atau keputusan terpenting di poin pertama. Hindari data pribadi dan rahasia.\n'
     '- consolidated_corrections & consolidated_preferences: isi HANYA jika input menyertakan daftar '
     'oversized_bullets dengan paling banyak 1 file per folder (learned/ atau preferences/); jika ada >1 file '
     'oversized dalam satu folder, gunakan consolidated_files per key "folder/file.md" atau kosongkan.\n'
@@ -525,14 +527,64 @@ def distill_day(today_str, turns, today_bullets, oversized, *, extra_context=Non
     }
 
 
+def _daily_episodes(directory):
+    return sorted(p for p in directory.glob('*.md') if _DATE_STEM_RE.fullmatch(p.stem))
+
+
+def _save_episode_highlights(root, long_day_date):
+    """Keep one topic-searchable point per date, separate from owner instructions."""
+    from .learning import _safe_excerpt
+    from .memory_index import _atomic_write_note, _private_file, _safe_rel_path, parse_frontmatter
+
+    directory = Path(root) / 'episodes'
+    if directory.is_symlink():
+        return None
+    candidates = _daily_episodes(directory)[:-MAX_EPISODE_DAYS]
+    if long_day_date and _DATE_STEM_RE.fullmatch(long_day_date):
+        candidates.append(directory / f'{long_day_date}.md')
+    points = {}
+    for path in candidates:
+        if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+            continue
+        with path.open(encoding='utf-8') as handle:
+            meta, body = parse_frontmatter(handle.read(8192))
+        if meta['status'] != 'active':
+            continue
+        first = next((line[2:] for line in body.splitlines() if line.startswith('- ')), '')
+        point = _safe_excerpt(_redact(first), 160)
+        if point:
+            points[path.stem] = point
+    if not points:
+        return None
+
+    root, target, rel = _safe_rel_path(root, 'learned/episode_highlights.md')
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = target.with_name(f'.{target.name}.lock')
+    _private_file(lock)
+    with exclusive_lock(lock):
+        _private_file(target)
+        existing = target.read_text(encoding='utf-8') if target.exists() else '# Sorotan episode\n'
+        kept = []
+        for line in existing.splitlines():
+            match = re.fullmatch(r'- Episode (\d{4}-\d{2}-\d{2}): (.+)', line)
+            if match:
+                points.setdefault(match[1], match[2])
+            else:
+                kept.append(line)
+        for day in sorted(points)[-COMPACT_BULLET_THRESHOLD:]:
+            kept.append(f'- Episode {day}: {points[day]}')
+        content = '\n'.join(kept) + '\n'
+        if content == existing:
+            return None
+        _atomic_write_note(root, rel, content.encode('utf-8'))
+        return target
+
+
 def prune_old_episodes(knowledge_root, *, keep=MAX_EPISODE_DAYS, keep_weekly=MAX_WEEKLY_REVIEWS):
     directory = Path(knowledge_root) / 'episodes'
-    if not directory.is_dir():
+    if directory.is_symlink() or not directory.is_dir():
         return 0
-    dated = sorted(
-        [p for p in directory.glob('*.md') if _DATE_STEM_RE.match(p.stem)],
-        key=lambda p: p.stem,
-    )
+    dated = _daily_episodes(directory)
     removed = 0
     while len(dated) > keep:
         oldest = dated.pop(0)
@@ -1139,6 +1191,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
             weekly_status = None
             weekly_error = None
 
+            learning_enabled = _resolve_secret('JOHN_LEARNING_ENABLED', '', home=home) == '1'
             if has_owner_work:
                 try:
                     distilled = distill_day(
@@ -1171,7 +1224,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                         owner_stems=owner_stems, errors_out=compaction_errors,
                     )
 
-                    if _resolve_secret('JOHN_LEARNING_ENABLED', '', home=home) == '1':
+                    if learning_enabled:
                         try:
                             from .learning import apply_nightly_learning
                             learned_notes = apply_nightly_learning(
@@ -1180,6 +1233,14 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                         except Exception as exc:
                             learning_error = type(exc).__name__
 
+            highlight = None
+            if learning_enabled:
+                try:
+                    long_day = episode_written and len(turns) >= LONG_DAY_TURNS and any(
+                        turn['role'] == 'user' for turn in turns)
+                    highlight = _save_episode_highlights(knowledge_root, today_str if long_day else None)
+                except (OSError, ValueError) as exc:
+                    learning_error = type(exc).__name__
             pruned_episodes = prune_old_episodes(knowledge_root)
             if has_chat_work:
                 chat_summary_res = summarize_active_chats(
@@ -1253,7 +1314,7 @@ def run_reflection(database, original_owner_aliases_tuple, *, now=None, home=Non
                 'episode_bullets': len(distilled['episode_bullets']),
                 'pruned_episodes': pruned_episodes,
                 'compacted_files': compacted,
-                'learned_notes': len(learned_notes),
+                'learned_notes': len(learned_notes) + int(highlight is not None),
                 'closed_commitments': closed_commitments,
                 **({'learning_error': learning_error} if learning_error else {}),
                 'skill_draft_saved': draft_saved,
