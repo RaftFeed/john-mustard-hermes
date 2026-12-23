@@ -225,8 +225,12 @@ class Phase1CoreBugFixTests(unittest.TestCase):
 
 
 class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
+    # The verifier sets TMPDIR inside John's installation. Its private /tmp
+    # tmpfs lets the real validator distinguish external repos from John.
+    external_tmp = '/tmp' if sys.platform == 'linux' else None
+
     def test_validate_vps_repo_blocks_sensitive_paths_and_john_repo(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=self.external_tmp) as tmp:
             base = Path(tmp)
             allowed = base / 'projects'
             allowed.mkdir()
@@ -346,7 +350,7 @@ class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
                         validate_test_cmd(bad_cmd)
 
     def test_multi_repo_concurrency_serial_per_repo_and_head_of_line_warning(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=self.external_tmp) as tmp:
             base = Path(tmp)
             home = base / 'owner'
             home.mkdir()
@@ -400,7 +404,7 @@ class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
     def test_vps_repo_full_lifecycle_retry_judge_complete_and_never_publishes(self):
         self.enterContext(patch('john.workflow_audit.audit', return_value={
             'approved': True, 'digest': 'a' * 64, 'summary': 'OK', 'model': 'fixture'}))
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=self.external_tmp) as tmp:
             base = Path(tmp)
             home = base / 'owner'
             home.mkdir()
@@ -516,7 +520,7 @@ class VpsRepoBoundaryAndQueueTests(unittest.TestCase):
             self.assertIn((str(repo.resolve() / '.git'), str(repo.resolve() / '.git')), t_ro)
 
     def test_workflow_tool_accepts_vps_repo_plan_and_start(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=self.external_tmp) as tmp:
             base = Path(tmp)
             home = base / 'owner'
             home.mkdir()
