@@ -36,6 +36,7 @@ results below are not a current live-state check.
 - WhatsApp persona: always `Lord Rafid`, never `Mas`; no em/en dashes.
   Mami/Papi and family groups use polite aku/kamu without brainrot.
   Rafid/Karimah/Razita DM and named friend groups use natural satirical WA tone.
+  Casual DMs/friend groups: 1-2 sentences, 15-25 words, <150 chars. Roast with one stat and a dry punchline.
 - Exactly one WhatsApp ingress, one business writer, one scheduler. Default
   profile owns transport; owner transport stays disabled. Scheduled owner
   sends use scoped outbound-only primary-bridge delivery.
@@ -236,7 +237,8 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
-
+- 2026-12-24: Casual reply guidance synced to SOUL. npm 42 passed/1 skipped,
+  WSL persona/frozen/deploy 45/45. Live reply length unmeasured.
 - 2026-12-23: Agy 1.6.1 worker and judge ran on VPS after f9767c8. Parse
   successful terminal result.response. Verified with the actual JSONL stream.
 - 2026-12-23: Root policy and john-admin installed. Six tamper probes rejected,
@@ -247,5 +249,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - 2026-12-23: Quiet coding DMs (67e3647). npm passed 42, skipped 1. Nine Python
   workflow modules ran 96 tests, skipped 1, no failures. Pinned Hermes integration,
   Codex launch fixture, deployment and live WA unverified locally.
-- 2026-12-22: Per-repo serial workflows, three concurrent workers, local-only VPS
-  changes, scoped retries, watchdog progress, opt-in judge and one-word approvals.
