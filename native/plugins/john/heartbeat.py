@@ -4,7 +4,7 @@ Runs as a no_agent=True native cron job (default every 3h, 08:00-21:00 WIB).
 Zero LLM tokens are spent when no fresh (non-cooldown) signals exist.
 """
 
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -1016,6 +1016,23 @@ def _render_alert(signal):
     )
 
 
+@contextmanager
+def _heartbeat_lock(path, *, timeout=120):
+    """Serialize overlapping regular and urgent cron ticks. Never retry the tick itself."""
+    deadline = time.monotonic() + timeout
+    with ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(exclusive_lock(path))
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(0.25, remaining))
+        yield
+
+
 def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=False,
                   home=None, knowledge_root=None, workflow_db=None, llm_call=None, send_fn=None,
                   urgent_only=False):
@@ -1032,7 +1049,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
 
     try:
         lock_path = Path(database).with_suffix('.heartbeat.lock')
-        with exclusive_lock(lock_path):
+        with _heartbeat_lock(lock_path):
             def _record(payload):
                 store.set_setting(_KEY_RESULT, json.dumps({
                     'at_wib': now_dt.strftime('%Y-%m-%d %H:%M WIB'),
@@ -1328,7 +1345,7 @@ def _heartbeat_main(database, original_owner_aliases_tuple, *, urgent_only=False
             except Exception:
                 result['urgent_error'] = _ERR_CRON_FAIL
                 with closing(Store(_resolve_db_path(database))) as store:
-                    with exclusive_lock(Path(_resolve_db_path(database)).with_suffix('.heartbeat.lock')):
+                    with _heartbeat_lock(Path(_resolve_db_path(database)).with_suffix('.heartbeat.lock')):
                         try:
                             last = json.loads(store.get_setting(_KEY_RESULT, '{}') or '{}')
                         except ValueError:
@@ -1416,7 +1433,7 @@ def _ensure_urgent_job(database, aliases, *, dispatch_native=None):
         from .tools import dispatch_business_cron
         dispatch_native = dispatch_business_cron
     database = _resolve_db_path(database)
-    with closing(Store(database)) as store, exclusive_lock(Path(database).with_suffix('.heartbeat.lock')):
+    with closing(Store(database)) as store, _heartbeat_lock(Path(database).with_suffix('.heartbeat.lock')):
         saved_chat = store.get_setting(_KEY_CHAT, '')
         configured = _resolve_secret('JOHN_OWNER_IDS', '', home=home) or store.get_setting('owner_ids_cache', '')
         current = owner_aliases(configured) if configured else set(aliases or ())

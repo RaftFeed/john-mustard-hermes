@@ -36,6 +36,33 @@ class HeartbeatReliabilityTests(unittest.TestCase):
         return run_heartbeat(self.db, self.owner_aliases, knowledge_root=self.kroot,
                              workflow_db=self.wf_db, **kwargs)
 
+    def test_both_ticks_wait_for_the_other_heartbeat_lock(self):
+        from contextlib import ExitStack
+        from john.locks import exclusive_lock
+
+        self.configure()
+        for urgent in (False, True):
+            with self.subTest(urgent=urgent), ExitStack() as holder:
+                holder.enter_context(exclusive_lock(self.db.with_suffix('.heartbeat.lock')))
+                with patch('john.heartbeat.time.sleep', side_effect=lambda _: holder.close()) as wait:
+                    result = self.tick(now=self.now_ms, urgent_only=urgent)
+                wait.assert_called_once()
+                self.assertEqual(result['status'], 'quiet')
+
+    def test_heartbeat_lock_timeout_and_body_errors_do_not_replay(self):
+        from john.heartbeat import _heartbeat_lock
+        from john.locks import exclusive_lock
+
+        path = self.db.with_suffix('.heartbeat.lock')
+        with exclusive_lock(path), self.assertRaises(BlockingIOError):
+            with _heartbeat_lock(path, timeout=0):
+                self.fail('must not enter an occupied lock')
+        with self.assertRaisesRegex(BlockingIOError, 'inside'):
+            with _heartbeat_lock(path):
+                raise BlockingIOError('inside')
+        with exclusive_lock(path):
+            pass
+
     @patch.dict('os.environ')
     def test_info_alerts_default_to_snapshot_only_without_blocking_todo_or_event(self):
         import os

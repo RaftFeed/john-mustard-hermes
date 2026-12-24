@@ -237,6 +237,8 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+- 2026-12-24: Overlapping heartbeat ticks wait up to 120s per lock acquisition.
+  WSL 101/101, VPS jobs/dashboard 16/16, npm 42 passed and 1 skipped.
 - 2026-12-24: WA/email opt-in, snapshot and reminders verified locally (WSL 99/99, npm 42 passed, 1 skipped).
 - 2026-12-24: Casual reply guidance synced to SOUL. npm 42 passed/1 skipped,
   WSL persona/frozen/deploy 45/45. Live reply length unmeasured.
@@ -245,5 +247,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 - 2026-12-23: Root policy and john-admin installed. Six tamper probes rejected,
   restart connected. Codex, judge and John audit passed on disposable VPS repo.
   Agy needs private dbus-run-session in bwrap. Python 71/71, WSL 21/21, npm 42+1 skip.
-- 2026-12-23: Autonomous jobs, shared coding guides and John audit (3848933).
-  Native deployment verified. WSL pinned workflow 20/20 and sandbox/admin 21/21.
