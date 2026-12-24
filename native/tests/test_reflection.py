@@ -171,6 +171,69 @@ class ReflectionTests(unittest.TestCase):
         self.assertIn('Jawaban ringkas tanpa em dash', compacted_text)
         self.assertEqual(len([l for l in compacted_text.splitlines() if l.startswith('- [')]), 2)
 
+    def test_long_episode_preserves_decisions_and_only_owner_corrections(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from john.knowledge import load_context
+        from john.reflection import run_reflection
+
+        decisions = [
+            'Ringkas laporan tanpa tabel.', 'Uji impor CSV hari Senin.',
+            'Simpan salinan sebelum migrasi.', 'Cantumkan zona waktu rapat.',
+            'Periksa jumlah baris setelah impor.', 'Tunda rilis sampai audit selesai.',
+            'Pisahkan biaya pengiriman dari harga barang.', 'Arsipkan hasil audit.',
+        ]
+        turns = [('user', 'Oke') if i % 2 == 0 else ('assistant', 'Siap') for i in range(63)]
+        corrections = []
+        for i, point in enumerate(decisions):
+            index = i * 8
+            if i in (0, 3, 6):
+                corrections.append({'source_turn': index, 'note': point})
+                turns[index] = ('user', 'Bukan gitu, ' + point)
+            else:
+                turns[index] = ('user', point)
+        turns[61] = ('assistant', 'Bukan gitu, pakai format lain.')
+        with closing(sqlite3.connect(self.state_db)) as conn:
+            conn.execute("INSERT INTO sessions(id,source) VALUES ('s','whatsapp')")
+            conn.executemany("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s',?,?,?)",
+                             [(role, body, self.now_dt.timestamp() - 100 + i)
+                              for i, (role, body) in enumerate(turns)])
+            conn.commit()
+
+        response = json.dumps({
+            'episode_bullets': decisions[:2] + [decisions[0]] + decisions[2:],
+            'new_corrections': corrections + [{'source_turn': 61, 'note': 'Pakai format lain.'}],
+        })
+        with patch.dict('os.environ', JOHN_LEARNING_ENABLED='1'):
+            result = run_reflection(
+                self.db, self.owner_aliases, home=self.root, now=self.now_ms,
+                knowledge_root=self.kroot, state_db=self.state_db, llm_call=lambda _: response)
+        self.assertEqual(result['turns'], 63)
+        episode = (self.kroot / 'episodes' / '2026-11-30.md').read_text(encoding='utf-8')
+        self.assertEqual(episode.splitlines()[1:], ['- ' + point for point in decisions])
+        notes = (self.kroot / 'learned' / 'rafid_corrections.md').read_text(encoding='utf-8')
+        for item in corrections:
+            self.assertIn(item['note'], notes)
+        self.assertNotIn('Pakai format lain', notes)
+        restricted = load_context('other', ['audit', 'laporan'], knowledge_root=self.kroot,
+                                  include_world=False, include_episodes=False)
+        for point in decisions:
+            self.assertNotIn(point, restricted)
+
+    def test_episode_limit_respects_long_day_boundary_and_sparse_evidence(self):
+        from unittest.mock import patch
+        from john.reflection import distill_day
+
+        points = [f'Keputusan {i}' for i in range(10)]
+        for count, expected in ((48, 5), (49, 8)):
+            turns = [{'role': 'user', 'text': 'Diskusi'}] * count
+            with patch('john.reflection._call_reflection_llm',
+                       return_value=json.dumps({'episode_bullets': points})) as call:
+                result = distill_day('2026-11-30', turns, [], {})
+            self.assertIn(f'{expected} poin berbeda', call.call_args.kwargs['system_prompt'])
+            self.assertEqual(result['episode_bullets'], points[:expected])
+        self.assertEqual(distill_day('2026-11-30', turns, [], {}, llm_call=lambda _: '{}')['episode_bullets'], [])
+
     def test_long_day_keeps_pruned_highlights_separate_from_owner_corrections(self):
         from contextlib import closing
         from unittest.mock import patch

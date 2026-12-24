@@ -145,6 +145,8 @@ results below are not a current live-state check.
 - Nightly reflection defaults to 23:50 WIB, silent. Daily summaries retain
   14 days, weekly reviews eight weeks, raw WA messages/media seven days,
   and `chat_daily_log` two days. Naive timestamps mean UTC. Keep newest turns.
+  Owner episodes keep up to five distinct points, eight for 49+ retained turns
+  when supported. Corrections still require indexed owner evidence.
   With learning on, owner-only `learned/episode_highlights.md` keeps redacted
   lead points from 49+ turn days and expiring episodes (latest 25 dates).
   SQLite mirrors refresh only on matching saved hashes, preserving manual edits.
