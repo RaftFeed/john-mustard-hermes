@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
@@ -1834,6 +1835,7 @@ class PersonalWaPluginTests(unittest.TestCase):
         self.assertFalse(ready_img.exists())
         self.assertTrue(outside_img.is_file())
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_proactive_notify_owner_alerts_pipeline_with_ocr_and_heartbeat_delivery(self):
         from datetime import datetime, timezone, timedelta
         from john.heartbeat import collect_signals, run_heartbeat

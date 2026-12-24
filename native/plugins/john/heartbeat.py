@@ -959,8 +959,11 @@ def _maybe_run_email_triage(store, owner_chat_id, *, now_ts, home=None,
         return {'error': type(exc).__name__}
 
 
-def _select_alert(store, signals):
+def _select_alert(store, signals, *, home=None):
     """Choose one complete alert (WA #1 or email); durable individual claims prevent replay across slots."""
+    if _resolve_secret('JOHN_HEARTBEAT_INFO_ALERTS', 'false', home=home).lower() != 'true':
+        return None, None, False
+
     blocked = False
     for signal in signals:
         kind = signal.get('kind')
@@ -1142,7 +1145,7 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
             store.set_setting(_KEY_SUPPRESSED, json.dumps(suppressed))
             fresh = [s for s in fresh if s.get('kind') not in {'personal_wa_alert', 'email_alert'}
                      and s.get('fingerprint') not in suppressed]
-            alert, alert_key, alert_blocked = _select_alert(store, signals)
+            alert, alert_key, alert_blocked = _select_alert(store, signals, home=home)
             weekly = next((s for s in fresh if s.get('kind') == 'weekly_review'), None)
             weekly_blocked = False
             if weekly:

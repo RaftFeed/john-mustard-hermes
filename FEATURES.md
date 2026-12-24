@@ -92,7 +92,7 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 
 ## Living Agent Batch 5 - 2026-12-11
 
-- Heartbeat biasa menunda nudge saat chat WhatsApp owner aktif dalam 10 menit terakhir, tanpa mengonsumsi claim atau cooldown kirim. Alert WA mendesak dan review Senin tetap dikirim. Sinyal tugas/komitmen/kebersihan memori berulang memakai backoff bertahap; alert operasional tetap memakai cooldown tetap.
+- Heartbeat biasa menunda nudge saat chat WhatsApp owner aktif dalam 10 menit terakhir, tanpa mengonsumsi claim atau cooldown kirim. Review Senin dan alert WA yang diaktifkan tetap dikirim. Sinyal tugas/komitmen/kebersihan memori berulang memakai backoff bertahap; alert operasional tetap memakai cooldown tetap.
 - Mutasi `john_notes` (save/delete), `john_contacts` (save), dan `john_vault` (save) langsung menyinkronkan mirror knowledge jika direktori tersedia. Kegagalan mirror tidak menggagalkan mutasi bisnis. Penghapusan hanya membersihkan mirror catatan yang masih cocok dengan hash terkelola; edit manual tetap dilindungi.
 - Refleksi membaca ringkasan WA personal hari itu sebelum merangkum owner, dengan konteks komitmen terbuka dan jumlah todo selesai dalam scope owner. Penutupan komitmen otomatis membutuhkan bukti selesai pada turn user yang valid serta kecocokan isi komitmen; assistant, pertanyaan, negasi, dan rencana mendatang tidak menjadi bukti.
 - Preferensi komunikasi SQLite disinkronkan ke blok terkelola `preferences/rafid_comm.md` tanpa menimpa bullet manual. Konteks persona tetap memakai preferensi SQLite sebagai sumber utama dan menghapus duplikasi mirror.
@@ -123,7 +123,8 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 ## Living Agent Batch 1 - 2026-12-09
 
 - Heartbeat menyimpan cooldown evaluasi dua jam untuk fingerprint yang dijawab `HEARTBEAT_OK`, terpisah dari cooldown notifikasi terkirim. Claim lama dibersihkan setelah dua hari.
-- Alert WA #1 mencakup 14 jam terakhir. Pengiriman deterministik membawa satu alert lengkap per tick, menandai hanya ID yang ditampilkan, dan memakai claim per alert agar info baru tetap bisa terkirim di slot 30 menit yang sama. Hasil kirim tidak pasti tetap memerlukan rekonsiliasi.
+- Heartbeat biasa dan urgent hanya mengirim `personal_wa_alert` dan `email_alert` bila `JOHN_HEARTBEAT_INFO_ALERTS=true` (default `false`). Keduanya tetap tersedia lewat `john_heartbeat(action="check_now")`.
+- Alert WA #1 mencakup 14 jam terakhir. Saat aktif, pengiriman deterministik membawa satu alert lengkap per tick, menandai hanya ID yang ditampilkan, dan memakai claim per alert agar info baru tetap bisa terkirim di slot 30 menit yang sama. Hasil kirim tidak pasti tetap memerlukan rekonsiliasi.
 - `john_heartbeat configure` juga mengelola cron `john.heartbeat.urgent`, setiap lima menit (`*/5 7-20 * * *`, WIB), `no_agent=True`, `deliver=local`. Heartbeat lama memasang pendamping ini pada tick berikutnya yang terotorisasi. Pause menghentikan keduanya; jadwal heartbeat biasa tetap. Tick urgent hanya menjalankan fast-path triage dan alert, dengan debounce 120 detik; model hanya dipakai bila ada kandidat urgent/media OCR, tanpa triase model heartbeat umum.
 - Knowledge DM owner selalu memuat koreksi pengirim (total 600 karakter), mencari orang sesuai topik, memahami akhiran `-nya/-ku/-mu`, dan mengambil hingga sepuluh kata topik. Pencarian ringkasan menjangkau hingga 14 berkas harian tersimpan per chat; tanpa kecocokan tetap memakai dua terbaru. Arsip lintas chat hanya untuk owner, grup/DM lain tetap terisolasi. Anggaran konteks lengkap termasuk label tetap 12.000 karakter.
 

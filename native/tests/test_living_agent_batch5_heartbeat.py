@@ -77,6 +77,7 @@ class Batch5HeartbeatTests(unittest.TestCase):
         (self.root / 'state.db').write_bytes(b'broken database')
         self.assertFalse(_owner_active_recently(self.root, self.now_sec))
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_personal_alert_bypasses_recent_activity(self):
         from john.store import Store
         from john.personal_wa_triage import ensure_personal_wa_bot_tables

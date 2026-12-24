@@ -1,8 +1,6 @@
 # John Mustard Hermes
 
-Canonical project snapshot. Read with `AGENTS.md`, `docs/AI_RULES.md` and
-`FEATURES.md`. Git history retains older checkpoints. Historical deployment
-results below are not a current live-state check.
+Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state separately.
 
 ## Locked Decisions (Do Not Revert)
 - Keep routine coding transitions internal. Answer status questions naturally.
@@ -56,6 +54,7 @@ results below are not a current live-state check.
   Restricted callers receive no generic cron or host capability.
 - Native cron owns reminders, independent mandatory event H-1 alerts,
   briefings, Sheets retry, heartbeat and reflection. No second scheduler.
+- Heartbeat WA/email pushes require `JOHN_HEARTBEAT_INFO_ALERTS=true`. Owner `check_now` keeps both signals.
 - Claim before sending. Unknown outcomes require reconciliation, never replay.
   Alert claims remain beyond alert eligibility before pruning; generic time-slot
   claims can expire after two days. Pushed/deployed/transport-confirmed and
@@ -167,9 +166,8 @@ results below are not a current live-state check.
 - Urgent companion: `john.heartbeat.urgent`, `*/5 7-20 * * *` WIB, no-agent/
   local delivery. Configure/pause manages both jobs; existing authorized ticks
   install a missing companion. A manually disabled companion stays disabled
-  until configure. Fast-path retains 120-second debounce and filters urgent
-  rows before LIMIT30; urgent OCR is capped at two media items/tick.
-- WA alerts cover 14 hours. Deterministic delivery sends one complete alert
+  until configure. Debounce 120s, urgent filter before LIMIT 30, OCR max two items/tick.
+- WA alerts cover 14 hours. With info alerts enabled, send one complete alert
   per tick, marks only that ID sent and claims by alert ID. New IDs can send
   within the same 30-minute slot; uncertain IDs never replay while eligible.
 - Monday ordinary heartbeat delivers the previous Sunday's ISO-week review
@@ -239,6 +237,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+- 2026-12-24: WA/email opt-in, snapshot and reminders verified locally (WSL 99/99, npm 42 passed, 1 skipped).
 - 2026-12-24: Casual reply guidance synced to SOUL. npm 42 passed/1 skipped,
   WSL persona/frozen/deploy 45/45. Live reply length unmeasured.
 - 2026-12-23: Agy 1.6.1 worker and judge ran on VPS after f9767c8. Parse
@@ -248,6 +247,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   Agy needs private dbus-run-session in bwrap. Python 71/71, WSL 21/21, npm 42+1 skip.
 - 2026-12-23: Autonomous jobs, shared coding guides and John audit (3848933).
   Native deployment verified. WSL pinned workflow 20/20 and sandbox/admin 21/21.
-- 2026-12-23: Quiet coding DMs (67e3647). npm passed 42, skipped 1. Nine Python
-  workflow modules ran 96 tests, skipped 1, no failures. Pinned Hermes integration,
-  Codex launch fixture, deployment and live WA unverified locally.

@@ -36,6 +36,54 @@ class HeartbeatReliabilityTests(unittest.TestCase):
         return run_heartbeat(self.db, self.owner_aliases, knowledge_root=self.kroot,
                              workflow_db=self.wf_db, **kwargs)
 
+    @patch.dict('os.environ')
+    def test_info_alerts_default_to_snapshot_only_without_blocking_todo_or_event(self):
+        import os
+        from john.email_triage import ensure_email_bot_tables
+        from john.heartbeat import execute_heartbeat
+        from john.identity import Caller
+
+        os.environ.pop('JOHN_HEARTBEAT_INFO_ALERTS', None)
+        self.configure()
+        self.alert()
+        with self._store() as store:
+            ensure_email_bot_tables(store.db)
+            with store.db:
+                store.db.execute("""
+                    INSERT INTO email_alerts (account_label, source_message_id, sender_name, sender_email,
+                        title, detail, source_snippet, confidence, status, created_at)
+                    VALUES ('campus', 'msg1', 'Dosen', 'a@example.com', 'Info', 'Detail', 'Info', 0.9, 'unread', ?)
+                """, (self.now_ms,))
+
+        sent = []
+        def send(target, message):
+            sent.append(message)
+            return True
+
+        for urgent in (False, True):
+            result = self.tick(now=self.now_ms, urgent_only=urgent, send_fn=send)
+            self.assertEqual(result['status'], 'quiet')
+        self.assertEqual(sent, [])
+
+        owner = Caller(chat_id=self.owner_chat, owner=True, aliases=self.owner_aliases)
+        config = {'JOHN_DB_PATH': str(self.db), 'JOHN_KNOWLEDGE_ROOT': str(self.kroot)}
+        with patch('john.heartbeat.now_ms', return_value=self.now_ms):
+            snapshot = execute_heartbeat('john_heartbeat', {'action': 'check_now'},
+                                         caller=owner, read_config=config.get)
+        self.assertEqual({s['kind'] for s in snapshot['signals']}, {'personal_wa_alert', 'email_alert'})
+
+        with self._store() as store:
+            with store.db:
+                store.db.execute('INSERT INTO todos(chat_id,task,deadline,done) VALUES (?,?,?,0)',
+                                 (self.owner_chat, 'Revisi', self.now_ms + 3600_000))
+                store.db.execute("""INSERT INTO reminders(chat_id,message,event_at,task_type,status)
+                                    VALUES (?,?,?,'acara','pending')""",
+                                 (self.owner_chat, 'Seminar', self.now_ms + 4 * 3600_000))
+        result = self.tick(now=self.now_ms, llm_call=lambda _s, _u: 'Revisi dan Seminar', send_fn=send)
+        self.assertEqual(result['status'], 'sent')
+        self.assertEqual(result['signal_kinds'], ['event_prep', 'todo_urgent'])
+        self.assertEqual(sent, ['Revisi dan Seminar'])
+
     def test_suppressed_fingerprint_waits_two_hours_but_new_signal_is_fresh(self):
         self.configure()
         with self._store() as store:
@@ -68,6 +116,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
         self.assertEqual(len(alerts), 1)
         self.assertEqual([i['title'] for i in alerts[0]['items']], ['Link kelas'])
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_alert_delivered_verbatim_despite_heartbeat_suppression_or_error(self):
         self.configure()
         for title, reply in [('Link kelas', lambda _s, _u: 'HEARTBEAT_OK'),
@@ -84,6 +133,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
                 self.assertEqual(store.db.execute('SELECT status FROM personal_wa_alerts WHERE id=?',
                                                  (ident,)).fetchone()[0], 'sent')
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_alert_send_does_not_acknowledge_other_unshown_alerts(self):
         self.configure()
         ids = [self.alert(title='Kelas ' + str(i), detail='x' * 300 + ' https://example.com/absen') for i in range(5)]
@@ -96,6 +146,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
             self.assertEqual(store.db.execute("SELECT COUNT(*) FROM personal_wa_alerts WHERE status='sent'").fetchone()[0], 1)
             self.assertEqual(store.db.execute("SELECT COUNT(*) FROM personal_wa_alerts WHERE status='unread'").fetchone()[0], 4)
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_unknown_alert_never_replays_in_later_slot_but_new_alert_can_send(self):
         self.configure()
         ident = self.alert()
@@ -127,6 +178,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
             self.assertIsNotNone(store.get_setting('john_heartbeat_claim:2026-11-30-13-0'))
             self.assertEqual(store.get_setting('other_claim:old'), 'private')
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_unknown_alert_does_not_block_unrelated_deadline(self):
         self.configure()
         self.alert()
@@ -153,6 +205,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
             self.assertNotIn(directive, result)
         self.assertIn('https://meet.google.com/abc-defg-hij kode ABC99', result)
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_urgent_tick_only_delivers_alerts_and_runs_at_seven(self):
         self.configure()
         self.now_ms = int(datetime(2026, 11, 30, 7, 5, tzinfo=fixtures.WIB).timestamp() * 1000)
@@ -165,6 +218,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
         self.assertEqual(res['status'], 'sent')
         self.assertEqual(len(sent), 1)
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_urgent_backlog_ignores_ordinary_rows_and_honors_debounce(self):
         from contextlib import closing
         from john.personal_wa import PersonalWaStore
@@ -197,6 +251,7 @@ class HeartbeatReliabilityTests(unittest.TestCase):
         with closing(PersonalWaStore(pwa_dir / 'personal_wa.db')) as pwa:
             self.assertEqual(pwa.db.execute("SELECT COUNT(*) FROM messages WHERE processed_at IS NULL").fetchone()[0], 35)
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_urgent_tick_respects_pause_owner_and_quiet_boundaries(self):
         self.configure()
         self.alert()

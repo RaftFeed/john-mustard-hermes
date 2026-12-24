@@ -3,6 +3,7 @@ import sys
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 
@@ -220,6 +221,7 @@ class ProactiveEngineTests(unittest.TestCase):
         self.assertGreater(updated['follow_up_after'], now_ms_val)
         self.assertIn('"todo_id": 42', updated['ref_ids_json'])
 
+    @patch.dict('os.environ', JOHN_HEARTBEAT_INFO_ALERTS='true')
     def test_heartbeat_urgent_email_alert_and_records_proactive_prompts(self):
         from datetime import datetime, timedelta, timezone
         from john.email_triage import ensure_email_bot_tables
