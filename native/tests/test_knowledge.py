@@ -150,7 +150,7 @@ class KnowledgeLoadingTests(unittest.TestCase):
         from john.knowledge import load_context
 
         create_core_proposal(
-            self.knowledge, target_file='native/host/SOUL.md', slug='tone-check',
+            self.knowledge, target_file='native/host/PERSONALITY.md', slug='tone-check',
             evidence='e', rationale='r', suggested_change='s',
         )
         save_skill_draft(self.knowledge, slug='daily-audit', description='d', instructions='i')

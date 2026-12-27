@@ -64,4 +64,9 @@ jobs:
             native.tests.test_pending_action \
             native.tests.test_deploy_soul \
             native.tests.test_deploy_dashboard \
-            native.tests.test_release_guard
+            native.tests.test_release_guard \
+            native.tests.test_jarvis_refactor \
+            native.tests.test_john_admin \
+            native.tests.test_receive_deploy \
+            native.tests.test_local_machine \
+            native.tests.test_delegate_coding_skill

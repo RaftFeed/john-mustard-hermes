@@ -324,7 +324,7 @@ class HeartbeatTests(unittest.TestCase):
         )
         create_core_proposal(
             self.kroot,
-            target_file='native/host/SOUL.md',
+            target_file='native/host/PERSONALITY.md',
             slug='jarvis-tone',
             evidence='e', rationale='r', suggested_change='s',
             now=self.now_ms,
