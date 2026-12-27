@@ -511,6 +511,7 @@ def _classify_push_stderr(stderr_text):
 
 
 MAX_RETESTS = 2
+RETEST_STAGE = 'retest_pending'
 RELEASE_WAIT_SECONDS = 30 * 60
 CONTEXT_FILE = 'PROJECT_CONTEXT.md'
 
@@ -565,6 +566,41 @@ def retest_allowed(task_root):
         return False
     counter.write_text(str(used + 1))
     return True
+
+
+def defer_retest(workflow, task_root, row):
+    """Queue a retest on the new main. False once the limit is used up.
+
+    The stage is durable: a new main also restarts this process, which would
+    kill a retest that started right away. release_tick runs it once main is live.
+    """
+    if not retest_allowed(task_root):
+        return False
+    with workflow.transaction():
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+        # The retested candidate is a new one. Let each outcome notify the owner again.
+        workflow.db.execute('DELETE FROM john_workflow_notices WHERE task_id=?', (row['task_id'],))
+        workflow.transition(current, 'blocked', RETEST_STAGE)
+    return True
+
+
+def run_retests(workflow, home, root):
+    from .workflow_verify import REPOSITORY, git, release_healthy
+    rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state='blocked' AND stage=? "
+                               'ORDER BY sequence', (RETEST_STAGE,)).fetchall()
+    for row in rows:
+        if time.time() - row['updated'] < RELEASE_WAIT_SECONDS:
+            try:
+                remote = git(root / row['task_id'] / 'worktree', 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                continue
+            if len(remote) != 2 or not release_healthy(home, remote[0]):
+                continue
+        deferred = automatic_settle(workflow, home, root, dict(row), policy(home))
+        with workflow.transaction():
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+            if not deferred and [current['state'], current['stage']] == ['blocked', RETEST_STAGE]:
+                workflow.transition(current, 'blocked', 'publish_failed')
 
 
 def release_pending(home, row):
@@ -698,6 +734,7 @@ def release_tick(workflow, home, root):
             workflow.deploy_result(row, {'deploy_verified': True}, success=True)
         elif time.time() - row['updated'] > 30 * 60:
             workflow.deploy_result(row, {}, success=False)
+    run_retests(workflow, home, root)
     # The owner may have just pushed. Let that release settle before claiming.
     waiting = workflow.db.execute(
         "SELECT * FROM john_workflow WHERE state='approved' AND repo_mode='john_self' "
@@ -718,8 +755,8 @@ def release_tick(workflow, home, root):
             }, pushed=False)
             task_root = root / row['task_id']
             if (exc.code == 'main_drifted' and (task_root / 'worktree/.git').exists()
-                    and retest_allowed(task_root)):
-                automatic_settle(workflow, home, root, row, policy(home))
+                    and defer_retest(workflow, task_root, row)):
+                return
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
             workflow.publish_result(row, {}, pushed=False)
         else:
@@ -973,6 +1010,27 @@ def settle_judge(workflow, home, root, row, settings):
         workflow.transition(current, 'blocked', 'judge_exhausted')
 
 
+def owner_notices(workflow, home, origin, max_attempts):
+    # Reconnect delivers latest transition per job, not a burst of stale
+    # milestones. Older transitions retain claimed/unknown evidence.
+    from .workflow_notice import owner_notice, payload_from_summary
+    notices = {item['task_id']: item for item in workflow.take_notices(origin)}
+    rendered = []
+    for task_id, item in notices.items():
+        parts = item['transition'].split(':', 3)
+        if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed'}:
+            continue
+        if parts[3] == RETEST_STAGE:
+            continue  # Recovers by itself; the outcome gets its own notice.
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
+        if current is None or [current['state'], current['stage']] != parts[2:]:
+            continue
+        status = workflow.summary(current, max_attempts)
+        if body := owner_notice(payload_from_summary(current, status, stage=current['stage']), home):
+            rendered.append(body)
+    return '\n'.join(rendered)
+
+
 def tick(home, origin):
     from agent.secret_scope import get_secret
     home = Path(home).resolve()
@@ -1055,22 +1113,7 @@ def tick(home, origin):
                 except (RuntimeError, OSError, subprocess.SubprocessError):
                     workflow.observe(row['task_id'], row['token'], {'stage': 'handoff_failed', 'uncertain_effects': True},
                                      alive=False, max_attempts=settings['max_attempts'], stagnant_limit=settings['stagnant_observations'])
-            # Reconnect delivers latest transition per job, not a burst of stale
-            # milestones. Older transitions retain claimed/unknown evidence.
-            from .workflow_notice import owner_notice, payload_from_summary
-            notices = {item['task_id']: item for item in workflow.take_notices(origin)}
-            rendered = []
-            for task_id, item in notices.items():
-                parts = item['transition'].split(':', 3)
-                if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed'}:
-                    continue
-                current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
-                if current is None or [current['state'], current['stage']] != parts[2:]:
-                    continue
-                status = workflow.summary(current, settings['max_attempts'])
-                if body := owner_notice(payload_from_summary(current, status, stage=current['stage']), home):
-                    rendered.append(body)
-            return '\n'.join(rendered)
+            return owner_notices(workflow, home, origin, settings['max_attempts'])
         finally:
             workflow.close()
 
@@ -1224,7 +1267,10 @@ def settle_vps_job(workflow, home, root, row, settings):
 
 
 def automatic_settle(workflow, home, root, row, settings):
-    """Normal exit/watchdog only. Boot recovery deliberately never calls this."""
+    """Normal exit/watchdog only. Boot recovery deliberately never calls this.
+
+    Returns True when main moved and the candidate now waits for a retest.
+    """
     from .workflow_verify import verify
     try:
         task = root / row['task_id']
@@ -1268,8 +1314,8 @@ def automatic_settle(workflow, home, root, row, settings):
     # Main moved while the tests ran. The candidate itself is fine, so retest it.
     if ((work / '.git').exists() and evidence.get('blocker') == 'main_not_pushed'
             and not evidence.get('candidate_verified') and evidence.get('has_change')
-            and evidence.get('uncertain_effects') is False and retest_allowed(task)):
-        return automatic_settle(workflow, home, root, row, settings)
+            and evidence.get('uncertain_effects') is False and defer_retest(workflow, task, row)):
+        return True
     if evidence.get('candidate_verified'):
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
                                       (row['task_id'],)).fetchone()

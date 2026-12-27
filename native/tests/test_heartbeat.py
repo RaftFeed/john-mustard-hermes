@@ -144,6 +144,13 @@ class HeartbeatTests(unittest.TestCase):
             "VALUES ('t1',?, 'k1','blocked','engineering',1,?)",
             (self.owner_chat, self.now_sec - 100),
         )
+        # Waiting for the owner's release is not a stall.
+        wconn.execute("INSERT INTO tasks(id,title,body) VALUES ('t2','Retest','body')")
+        wconn.execute(
+            "INSERT INTO john_workflow(task_id,origin,request_key,state,stage,stagnant,updated) "
+            "VALUES ('t2',?, 'k2','blocked','retest_pending',0,?)",
+            (self.owner_chat, self.now_sec - 100),
+        )
         wconn.commit()
         wconn.close()
 
@@ -160,6 +167,7 @@ class HeartbeatTests(unittest.TestCase):
         self.assertIn('event_prep', kinds)
         self.assertIn('logbook_dirty', kinds)
         self.assertIn('workflow_stalled', kinds)
+        self.assertEqual([s['task_id'] for s in signals if s['kind'] == 'workflow_stalled'], ['t1'])
         self.assertIn('memory_hygiene', kinds)
         # Group task & done task excluded
         titles = [s.get('title', '') for s in signals]

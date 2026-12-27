@@ -267,6 +267,8 @@ def _scan_ops(store, aliases, workflow_db, now_sec):
                         stagnant = int(row['stagnant'] or 0)
                         updated = float(row['updated'] or 0)
                         stale_running = state in {'starting', 'running'} and (now_sec - updated) > WORKFLOW_STALE_SECONDS
+                        if str(row['stage'] or '') == 'retest_pending':
+                            continue  # Waits for the owner's release, then resumes by itself.
                         if state in {'blocked', 'interrupted'} or stagnant > 0 or stale_running:
                             signals.append({
                                 'kind': 'workflow_stalled',

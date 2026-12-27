@@ -159,7 +159,7 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 
 - **Model guardian approval aktif (`native/scripts/owner_approvals.py`):** `auxiliary.approval.model` diperbarui dari `ag/gemini-3.8-flash-low` yang mati ke `cx/gpt-6-luna` (tetap `max_tokens=16`, `temperature=0`, `reasoning_effort='low'`).
 - **Lapisan evolusi khusus DM owner (`native/plugins/john/evolution.py`, `john_evolve`):**
-  - **Proposal Perubahan Inti Beku (`knowledge/proposals/`):** `create_core_proposal` hanya menerima target file beku (`PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `quick_lists.py`) dan menolak target lain. John tidak pernah menyentuh file beku secara langsung; owner meninjau proposal dan mengubah inti secara manual di repository lalu menandainya (`applied_by_owner` / `dismissed`).
+  - **Proposal Perubahan Inti Beku (`knowledge/proposals/`):** `create_core_proposal` hanya menerima target file beku (`native/host/PERSONALITY.md`) dan menolak target lain. John tidak pernah menyentuh file beku secara langsung; owner meninjau proposal dan mengubah inti secara manual di repository lalu menandainya (`applied_by_owner` / `dismissed`).
   - **Draft Skill Otonom (`knowledge/skill_drafts/`):** refleksi malam atau `john_evolve` menyimpan draft skill ke `knowledge/skill_drafts/<slug>/SKILL.md`; baru masuk ke direktori skill aktif owner saat dipromosikan via `promote_draft`.
   - **Pelacak Komitmen (`knowledge/commitments.json`):** `learning.py` (khusus DM owner melalui `allow_commitments`) merekam janji seperti *"nanti malam gw..."* / *"besok gw..."* secara dedup; heartbeat mengingatkan komitmen terbuka setelah 18 jam (`commitment_due`).
   - **Review Mingguan (`knowledge/episodes/weekly-YYYY-Www.md`):** berjalan otomatis setiap hari Minggu saat refleksi malam atau on-demand via `john_evolve weekly_review`.
@@ -205,8 +205,8 @@ grup, `vision_analyze`, dan `web_search` pada permintaan riset.
 ## Redesign 5 layer dan renderer terpadu — 2026-11-28
 
 Persona (Layer 1) dan aturan sekretaris (Layer 2) dipisah ke
-`native/host/PERSONALITY.md` dan `native/host/SECRETARY_RULES.md`, keduanya
-dibekukan dan digabung menjadi `native/host/SOUL.md` sebagai entry point Hermes.
+`native/host/PERSONALITY.md` dan `native/host/SECRETARY_RULES.md`. Hanya
+`PERSONALITY.md` yang dibekukan. Keduanya digabung menjadi `native/host/SOUL.md` sebagai entry point Hermes.
 Instruksi operasional dipindah ke `native/host/OPERATIONAL.md` yang tidak dimuat
 ke prompt. `native/plugins/john/frozen.py` menolak penulisan ke file beku, dan
 `workflow_verify` menolak diff task branch yang menyentuhnya.

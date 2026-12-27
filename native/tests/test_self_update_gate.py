@@ -301,15 +301,20 @@ class MainReleaseLineTests(unittest.TestCase):
         (self.work / 'native/tests/test_app.py').unlink()
         self.assertIn('native/tests/test_app.py', problem())
 
-    def job(self):
+    def notices(self, workflow):
+        return supervisor.owner_notices(workflow, self.root, workflow.db.execute(
+            'SELECT origin FROM john_workflow').fetchone()[0], 2)
+
+    def job(self, autonomous=True):
         """An audited autonomous candidate, stopped and approved."""
         from john.workflow import Workflow
         from john.identity import Caller
         self.enterContext(patch.dict(sys.modules, BOARD))
         workflow = Workflow(self.root / 'workflow.db')
         self.addCleanup(workflow.close)
-        ident = workflow.enqueue(Caller('12345', ('12345',), True), 'k', 'Fix', 'Body',
-                                 judge=False, autonomous=True)['task_id']
+        self.caller = Caller('12345', ('12345',), True)
+        ident = workflow.enqueue(self.caller, 'k', 'Fix', 'Body',
+                                 judge=False, autonomous=autonomous)['task_id']
         self.task.rename(self.task.with_name(ident))
         self.task = self.task.with_name(ident)
         self.work = self.task / 'worktree'
@@ -356,9 +361,19 @@ class MainReleaseLineTests(unittest.TestCase):
         pushes = []
         checks = self.passing(lambda: pushes or pushes.append(self.owner_push('docs/owner.md')))
         self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'retest_pending'))
+        self.assertEqual(self.notices(workflow), '')
+        # The owner's release restarts John, so the retest waits until it is live.
+        with patch('john.workflow_verify.release_healthy', return_value=False):
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(checks.call_count, 1)
+        with patch('john.workflow_verify.release_healthy', return_value=True), \
+                patch.object(supervisor, 'publish', return_value={'remote_main_sha': 'x'}):
+            supervisor.run_retests(workflow, self.root, self.task.parent)
         self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
         self.assertEqual(self.baseline(), pushes[0])
         self.assertEqual(checks.call_count, 2)
+        self.assertEqual(self.notices(workflow), '')
 
     def test_conflict_with_owner_blocks_without_testing_or_pushing(self):
         workflow, ident, row = self.job()
@@ -391,11 +406,16 @@ class MainReleaseLineTests(unittest.TestCase):
 
         with patch.object(supervisor, 'publish', side_effect=drift), \
                 patch.object(supervisor, 'release_pending', return_value=False), \
+                patch('john.workflow_verify.release_healthy', return_value=True), \
                 patch.object(supervisor, 'automatic_settle', wraps=supervisor.automatic_settle) as settle:
-            for _ in range(4):
+            sent = []
+            for _ in range(5):
                 supervisor.release_tick(workflow, self.root, self.task.parent)
+                sent.append(self.notices(workflow))
             self.assertEqual(settle.call_count, 2)
         self.assertEqual(self.remote_main(), pushes[-1])
+        # Silent while recovering, then exactly one message.
+        self.assertEqual([bool(text) for text in sent], [False, False, True, False, False])
         self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
 
     def publishing(self, during_push):
@@ -441,13 +461,46 @@ class MainReleaseLineTests(unittest.TestCase):
         self.publishing(lambda: f'env -u GIT_DIR -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "{self.owner.as_posix()}" push -q origin main')
         supervisor.release_tick(workflow, self.root, self.task.parent)
         self.assertEqual(self.remote_main(), pushed)
-        self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'retest_pending'))
         self.assertIs(self.evidence(workflow)['uncertain_effects'], False)
-        self.assertEqual(self.baseline(), pushed)
         supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.baseline(), pushed)
         self.assertEqual(self.state(workflow, ident)[0], 'deploying')
+        self.assertEqual(self.notices(workflow), '')
         self.assertEqual(self.remote_main(), self.git(self.work, 'rev-parse', 'HEAD'))
         self.git(self.remote, 'merge-base', '--is-ancestor', pushed, 'refs/heads/main')
+
+    def test_manual_approval_is_requested_again_for_the_retested_candidate(self):
+        workflow, ident, row = self.job(autonomous=False)
+        self.passing()
+        self.settle(workflow, row)
+        first = self.evidence(workflow)['local_sha'][:12]
+        self.assertIn(first, self.notices(workflow))
+        workflow.approve(self.caller, ident, first, 'message')
+        self.owner_push('docs/owner.md')
+        moved = supervisor.PrePushError('main_drifted', 'moved')
+        with patch.object(supervisor, 'publish', side_effect=moved), \
+                patch('john.workflow_verify.release_healthy', return_value=True):
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            self.assertEqual(self.notices(workflow), '')
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.state(workflow, ident)[0], 'awaiting_approval')
+        second = self.evidence(workflow)['local_sha'][:12]
+        self.assertNotEqual(first, second)
+        self.assertIn(second, self.notices(workflow))
+
+    def test_failure_after_a_recovered_drift_still_reaches_the_owner(self):
+        workflow, ident = self.candidate()
+        self.owner_push('docs/owner.md')
+        errors = [supervisor.PrePushError('main_drifted', 'moved'), supervisor.PrePushError('release_unhealthy', 'no')]
+        with patch.object(supervisor, 'publish', side_effect=errors), \
+                patch('john.workflow_verify.release_healthy', return_value=True):
+            sent = []
+            for _ in range(3):
+                supervisor.release_tick(workflow, self.root, self.task.parent)
+                sent.append(bool(self.notices(workflow)))
+        self.assertEqual(sent, [False, True, False])
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
 
     def test_unreadable_remote_after_failed_push_stays_uncertain(self):
         workflow, ident = self.candidate()
