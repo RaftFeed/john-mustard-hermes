@@ -24,9 +24,10 @@ allowed DM, that a previously unlisted group reaches the normal mention rules,
 and that no group can use owner tools. Keep the owner transport disabled.
 Do not enable the gateway-wide flag as a workaround.
 
-When native tests fail, Actions lists the failed tests and their final error
+With the current receiver installed, Actions lists failed native tests and their final error
 lines. The full output is in `tests-<sha>.log` in the native installation. A
-commit replaced by a newer push exits 75 and the workflow skips it with a notice.
+commit replaced by a newer push is skipped with a notice, also with an older
+installed receiver.
 
 If Actions reports only a systemd unit failure, inspect that unit and
 `john-native` in the operator's user journal. Compare the requested SHA with

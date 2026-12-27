@@ -245,6 +245,6 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Recent Checkpoints
 - 2026-12-27: Supervisor systemd calls drop the inherited desktop D-Bus address. Workers could not start once the user manager's private socket refused connections (since 08:51 UTC). Regression fails without the fix.
-- 2026-12-27: Actions lists failed VPS tests, and superseded commits exit 75 and skip without failing. Receiver tests 7/7, npm 42 passed (1 skipped). The VPS receiver copy still needs a manual reinstall (`native/MANUAL_DEPLOY.md`).
+- 2026-12-27: Actions skips superseded commits without failing. Listing failed VPS tests in Actions waits for a manual receiver reinstall, which the owner left out for now (`native/MANUAL_DEPLOY.md`). Receiver tests 7/7, npm 42 passed (1 skipped).
 - 2026-12-27: Jarvis phase 1 on one `main` line. OWNER_SOUL tool names repaired, five more suites in CI, deploy waits 5 minutes for idle. VPS 960/960, npm 42 passed (1 skipped).
 - 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active. Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).

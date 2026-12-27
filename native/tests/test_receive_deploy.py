@@ -119,6 +119,7 @@ class NativeReleaseReceiverTests(unittest.TestCase):
         self.assertEqual(lines, [])
         workflow = (Path(__file__).parents[2] / '.github/workflows/deploy-native.yml').read_text(encoding='utf-8')
         self.assertIn(f'"$status" == {receiver.SUPERSEDED_EXIT} ', workflow)
+        self.assertIn(f"grep -qxF '{error}'", workflow)
 
     def test_receiver_rejects_missing_or_relative_interpreter(self):
         self.selection.unlink()
