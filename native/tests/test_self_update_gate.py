@@ -398,6 +398,78 @@ class MainReleaseLineTests(unittest.TestCase):
         self.assertEqual(self.remote_main(), pushes[-1])
         self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
 
+    def publishing(self, during_push):
+        """A real push to the local remote whose pre-push hook runs `during_push`."""
+        real = subprocess.run
+
+        def run(argv, *args, **kwargs):
+            if 'push' in argv and any('core.hooksPath' in str(part) for part in argv):
+                script = self.work / '.git/john-hooks/pre-push'
+                script.write_text('#!/bin/sh\n' + during_push() + '\n', newline='\n')
+                script.chmod(0o755)
+            return real(argv, *args, **kwargs)
+
+        (self.work / '.git/john-hooks').mkdir(exist_ok=True)
+        (self.work / '.git/john-hooks/pre-push').touch()
+        self.enterContext(patch('john.workflow_verify.release_healthy', return_value=True))
+        self.enterContext(patch.object(supervisor.os, 'access', return_value=True))
+        self.enterContext(patch.object(supervisor.subprocess, 'run', side_effect=run))
+
+    def candidate(self):
+        workflow, ident, row = self.job()
+        self.passing()
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident)[0], 'approved')
+        supervisor.validate_candidate.side_effect = lambda home, work: [
+            self.baseline(), self.git(self.work, 'rev-parse', 'HEAD')]
+        real = supervisor.command
+        self.enterContext(patch.object(supervisor, 'command', side_effect=lambda argv, **kwargs: (
+            '' if 'install' in argv else real(argv, **kwargs))))
+        return workflow, ident
+
+    def evidence(self, workflow):
+        return json.loads(workflow.db.execute('SELECT evidence FROM john_workflow').fetchone()[0])
+
+    def test_owner_push_during_our_push_is_retested_then_released(self):
+        workflow, ident = self.candidate()
+        self.write(self.owner, 'docs/owner.md', 'owner\n')
+        self.git(self.owner, 'add', '-A')
+        self.git(self.owner, 'commit', '-qm', 'Owner')
+        pushed = self.git(self.owner, 'rev-parse', 'HEAD')
+        # The hook runs after Git read the old remote tip, like the real test gate.
+        # Drop the inherited hooksPath, or the owner push would run this hook too.
+        self.publishing(lambda: f'env -u GIT_DIR -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "{self.owner.as_posix()}" push -q origin main')
+        supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.remote_main(), pushed)
+        self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
+        self.assertIs(self.evidence(workflow)['uncertain_effects'], False)
+        self.assertEqual(self.baseline(), pushed)
+        supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.state(workflow, ident)[0], 'deploying')
+        self.assertEqual(self.remote_main(), self.git(self.work, 'rev-parse', 'HEAD'))
+        self.git(self.remote, 'merge-base', '--is-ancestor', pushed, 'refs/heads/main')
+
+    def test_unreadable_remote_after_failed_push_stays_uncertain(self):
+        workflow, ident = self.candidate()
+        self.publishing(lambda: f'mv "{self.remote.as_posix()}" "{self.remote.as_posix()}.gone"; exit 1')
+        supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+        self.assertIs(self.evidence(workflow)['uncertain_effects'], True)
+
+    def test_owner_push_on_top_of_john_counts_as_deployed(self):
+        self.write(self.work, 'docs/john.md', 'john\n')
+        john = self.save(self.work, push=True)
+        self.git(self.owner, 'pull', '-q', 'origin', 'main')
+        self.write(self.owner, 'docs/owner.md', 'owner\n')
+        later = self.save(self.owner, push=True)
+        proof = {'local_sha': john, 'baseline_sha': self.base, 'verified_at': 0}
+        for live, expected in ((later, True), (self.base, False)):
+            (self.root / 'active-release.json').write_text(json.dumps({'sha': live}))
+            with self.subTest(live=live), patch('john.workflow_verify.release_healthy',
+                                                side_effect=lambda home, sha, since=0: sha == live):
+                self.assertEqual(supervisor.deployed(self.root / 'home', self.task.parent,
+                                                     {'task_id': 't_1'}, proof), expected)
+
     def test_waits_while_owner_release_is_deploying(self):
         workflow, ident, row = self.job()
         self.passing()

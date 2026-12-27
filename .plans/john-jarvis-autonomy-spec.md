@@ -112,7 +112,7 @@ lalu dites dan diaudit ulang, paling banyak dua kali. Konflik dilaporkan ke owne
 kecuali di `PROJECT_CONTEXT.md`, yang memakai isi `main`.
 
 Perlindungan fitur lama: setiap perubahan kode wajib membawa tes baru, dan tes
-lama tidak boleh dilemahkan. Supervisor menolak keduanya
+lama tidak boleh dilemahkan. Supervisor menolak pelanggarannya
 dan mengembalikan tugas ke worker. Membuang perilaku lama butuh rencana manual
 yang kamu setujui.
 

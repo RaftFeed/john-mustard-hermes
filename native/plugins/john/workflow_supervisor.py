@@ -606,6 +606,34 @@ def missing_test_coverage(work, base, sha):
     return None
 
 
+def contains(work, tip, sha):
+    """Whether remote main at `tip` includes `sha`. Raises when it cannot tell."""
+    from .workflow_verify import REPOSITORY, git
+    if tip == sha:
+        return True
+    git(work, 'fetch', REPOSITORY, 'refs/heads/main')
+    result = subprocess.run(['git', '-C', str(work), 'merge-base', '--is-ancestor', sha, tip],
+                            capture_output=True, timeout=30)
+    if result.returncode not in {0, 1}:
+        raise RuntimeError('Cannot compare remote main.')
+    return result.returncode == 0
+
+
+def deployed(home, root, row, proof):
+    """The healthy live release is John's commit, or a later main that includes it."""
+    from .workflow_verify import release_healthy
+    sha, since = proof['local_sha'], proof['verified_at']
+    if release_healthy(home, sha, since):
+        return True
+    install = home.parents[2] if home.name == 'owner' else home.parent
+    try:
+        live = json.loads((install / 'active-release.json').read_text())['sha']
+        return (live not in {sha, proof['baseline_sha']} and release_healthy(home, live, since)
+                and contains(root / row['task_id'] / 'worktree', live, sha))
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
+        return False
+
+
 def publish(home, root, row):
     """One normal push, with a mandatory hook from the installed release."""
     from .workflow_verify import REPOSITORY, git, git_environment, release_healthy
@@ -638,14 +666,18 @@ def publish(home, root, row):
                        env={**git_environment(), 'JOHN_APPROVED_SHA': sha},
                        timeout=2 * settings['test_timeout_seconds'] + 90)
     except subprocess.CalledProcessError as exc:
+        # The hook runs the full tests, so the owner can push meanwhile. Trust
+        # the remote itself, not the wording of Git's rejection.
+        try:
+            remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()[0]
+            landed = remote != base and contains(work, remote, sha)
+        except (OSError, RuntimeError, IndexError, subprocess.SubprocessError):
+            raise exc  # Unreadable remote: the outcome stays uncertain.
+        if remote != base and not landed:
+            raise PrePushError('main_drifted', 'Remote main changed during the push.') from exc
         code = _classify_push_stderr(exc.stderr)
-        if code:
-            try:
-                still_base = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() == [base, 'refs/heads/main']
-            except Exception:
-                still_base = False
-            if still_base:
-                raise PrePushError(code, (exc.stderr or str(exc))[:240]) from exc
+        if code and not landed:
+            raise PrePushError(code, (exc.stderr or str(exc))[:240]) from exc
         raise
     if git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [sha, 'refs/heads/main']:
         raise RuntimeError('Unexpected remote revision after push.')
@@ -653,7 +685,6 @@ def publish(home, root, row):
 
 
 def release_tick(workflow, home, root):
-    from .workflow_verify import release_healthy
     # The supervisor lock excludes another publisher. A leftover claim means
     # a crash or timeout. Never reissue a push with an uncertain outcome.
     pending = workflow.db.execute(
@@ -663,7 +694,7 @@ def release_tick(workflow, home, root):
             workflow.publish_result(row, {}, pushed=False)
             continue
         proof = json.loads(row['evidence'])
-        if release_healthy(home, proof['local_sha'], proof['verified_at']):
+        if deployed(home, root, row, proof):
             workflow.deploy_result(row, {'deploy_verified': True}, success=True)
         elif time.time() - row['updated'] > 30 * 60:
             workflow.deploy_result(row, {}, success=False)

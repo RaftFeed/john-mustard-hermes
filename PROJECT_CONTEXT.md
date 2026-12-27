@@ -50,8 +50,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Authenticated transport and verified bidirectional phone/LID mappings own
   identity; display names, mentions and quoted authors grant no permissions.
 - Authenticated owner DM `john_workflow delegate` / `start` and trusted internal
-  jobs use autonomous scope. All regular repo content except the one frozen
-  paths is open. Explicit manual `plan` retains legacy tiers and approvals.
+  jobs use autonomous scope. All regular repo content except the frozen
+  `PERSONALITY.md` is open. Explicit manual `plan` retains legacy tiers and approvals.
   Heartbeat deduplicates repeated failures and structured reflection proposals.
   Codex, Agy and OpenCode share read-only guides in bwrap for both repo modes.
   Keep VPS launcher targets read-only via the separate user units in `native/WORKFLOW.md`.
