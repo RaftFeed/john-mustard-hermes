@@ -1,0 +1,24 @@
+[Unit]
+Description=Remove write access from installed John CLI entry points
+
+[Service]
+Type=oneshot
+NoNewPrivileges=true
+# Codex normally resolves through two symlinks into the NVM package.
+# Ignore absent tools during upgrades and never chmod unrelated symlink targets.
+ExecStart=/bin/bash -ec '\
+    for name in codex opencode agy hermes; do \
+        path="%h/.local/bin/$$name"; \
+        target=$$(readlink -e -- "$$path") || continue; \
+        case "$$target" in \
+            "$$path") ;; \
+            "%h"/.nvm/versions/node/*/lib/node_modules/@openai/codex/bin/codex.js) [[ $$name == codex ]] || continue ;; \
+            *) continue ;; \
+        esac; \
+        if [[ -f $$target && -O $$target && -x $$target && -w $$target ]]; then \
+            chmod a-w -- "$$target"; \
+        fi; \
+    done'
+
+[Install]
+WantedBy=default.target

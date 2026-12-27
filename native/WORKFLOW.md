@@ -230,6 +230,32 @@ authorize completion, even with `acceptance_verified: true` or `verification`.
 It opens queue only after those gates pass. Active workers cannot be cancelled
 or completed through this interface.
 
+## Protecting VPS launchers
+
+Use `command -v codex opencode agy hermes` with the worker PATH. From
+PowerShell, pipe a literal here-string into `ssh <host> bash -s` for scripts.
+An arrow in a diagnostic label lost its quotes over SSH and the shell
+redirected output into the resolved executable. Avoid arrows in shell labels.
+
+Install the user units separately from the release, from the Linux checkout:
+
+```bash
+install -Dm644 -t ~/.config/systemd/user native/host/john-launcher-guard.{service,path}
+systemctl --user daemon-reload
+systemctl --user enable --now john-launcher-guard.service
+systemctl --user enable --now john-launcher-guard.path
+systemctl --user is-active john-launcher-guard.path
+```
+
+The service removes write bits at startup and the path unit reapplies them
+after replacement. It covers regular entry points in `~/.local/bin` and the
+Codex NVM target. Check new symlink layouts explicitly. The directory stays
+writable for atomic upgrades. This protects against accidental writes, not
+deliberate replacement. For an updater requiring in-place writes, stop the
+path unit, grant owner write on just the verified target and run the update.
+Restart the service then the path unit even after a failed upgrade. Verify
+the affected CLI version and check that `test ! -w` succeeds on its path.
+
 ## Worker isolation and GitHub
 
 The worker requires Linux Bubblewrap, user namespaces, and the configured

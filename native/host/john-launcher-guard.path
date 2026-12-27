@@ -1,0 +1,12 @@
+[Unit]
+Description=Recheck John CLI permissions after launcher replacement
+
+[Path]
+PathChanged=%h/.local/bin
+PathChanged=%h/.local/bin/codex
+PathChanged=%h/.local/bin/opencode
+PathChanged=%h/.local/bin/agy
+PathChanged=%h/.local/bin/hermes
+
+[Install]
+WantedBy=default.target
