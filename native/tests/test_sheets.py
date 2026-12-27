@@ -1,10 +1,13 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
+sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 from john.sheets import GoogleClient, sync_logbooks, sync_user_finance, FINANCE_HEADERS
+import install_sheets_retry
 import test_logbook as logbook_tests
 
 
@@ -35,6 +38,26 @@ class GoogleClientTests(unittest.TestCase):
             client.ensure_book({'id': 1, 'name': 'Fixture', 'spreadsheet_id': ''}, 'folder', 'instance:1')
         with self.assertRaises(ValueError):
             client.write_sheet('../outside', [['no']])
+
+
+class RetryInstallerTests(unittest.TestCase):
+    def test_retry_job_is_created_once_and_runs_the_sync_script(self):
+        jobs = []
+
+        def dispatch(_name, args):
+            if args['action'] == 'list':
+                return {'success': True, 'jobs': jobs}
+            jobs.append({'name': args['name'], 'job_id': 'job-1', **args})
+            return {'success': True, 'job_id': 'job-1'}
+
+        with tempfile.TemporaryDirectory() as home:
+            for _ in range(2):
+                self.assertEqual(install_sheets_retry.install(home, '/hermes', dispatch=dispatch), 'job-1')
+            script = (Path(home) / 'scripts' / jobs[0]['script']).read_text()
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual((jobs[0]['schedule'], jobs[0]['no_agent'], jobs[0]['deliver']), ('*/5 * * * *', True, 'local'))
+        self.assertIn("'/hermes'", script)
+        self.assertIn('sync_sheets.py', script)
 
 
 class SheetsSyncTests(unittest.TestCase):

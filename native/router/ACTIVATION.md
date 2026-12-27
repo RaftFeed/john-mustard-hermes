@@ -102,11 +102,8 @@ with synthetic accounts/executors; it does not claim full HTTP/live acceptance.
    --sha FULL_SHA --root NATIVE_ROOT`, using existing dependency interpreter from
    external operator/systemd unit (never gateway cgroup). This installs native Low
    exemption before changing live default. Verify healthy release/connected bridge.
-4. With idle barrier still satisfied, use same interpreter:
-   `python RELEASE/native/scripts/set_flash_low.py --root NATIVE_ROOT`.
-   This invokes native `set_config_value` for **model.default only**, once for each
-   existing default/owner profile; no YAML hand edit or broad provisioning. Restart
-   through existing native service only after safe-turn check. Read back Low in
+4. The official deployment sets `model.default` in both existing profiles through
+   `native/scripts/default_model.py`. Read back the expected model in
    both profiles, unchanged delegation/workers, alias mappings/counts and transport
    default=true/owner=false. Verify one WA consumer and unchanged data/history.
 5. Perform no-messaging isolated authenticated router acceptance before owner

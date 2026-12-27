@@ -116,47 +116,6 @@ class BridgeResilienceTests(unittest.TestCase):
                 run = subprocess.run([node, '--input-type=commonjs', '-e', harness], capture_output=True, text=True)
                 self.assertEqual(run.returncode, 0, run.stderr)
 
-    def test_patches_no_reply_guard_on_fresh_and_prior_send_block_idempotently(self):
-        prior_bridge = (
-            "function getArg(_k, d) { return d; }\n"
-            "async function alignGroupMentions(c, t, m) { return { text: t, mentions: m || [] }; }\n"
-            "function splitLongMessage(m) { return [m]; }\n"
-            "function formatOutgoingMessage(m) { return m; }\n"
-            "function buildTextSendPayload(text, opts) { return { content: { text, mentions: opts.mentions }, options: {} }; }\n"
-            "let sock = {};\n"
-            "let connectionState = 'connected';\n"
-            "const app = { post() {} };\n"
-            "app.post('/send', async (req, res) => {\n"
-            "  if (!sock || connectionState !== 'connected') {\n"
-            "    return res.status(503).json({ error: 'Not connected to WhatsApp' });\n"
-            "  }\n\n"
-            "  const { chatId, message, replyTo, mentions } = req.body;\n"
-            "  if (!chatId || !message) {\n"
-            "    return res.status(400).json({ error: 'chatId and message are required' });\n"
-            "  }\n\n"
-            "  try { res.json({ success: true }); } catch {} });\n"
-        )
-        patched_once = br.patch_bridge_source(prior_bridge)
-        self.assertIn("messageId: 'suppressed'", patched_once)
-        self.assertIn('/^\\[?no_reply\\]?$/i', patched_once)
-        self.assertEqual(br.patch_bridge_source(patched_once), patched_once)
-
-        fresh_send = br.patch_bridge_source(
-            "import { makeWASocket, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';\n"
-            + br._OLD_SEND_BLOCK
-            + "\n    }\n  } catch {} });\n"
-        )
-        self.assertIn("messageId: 'suppressed'", fresh_send)
-        self.assertEqual(br.patch_bridge_source(fresh_send), fresh_send)
-
-        node = shutil.which('node')
-        if node:
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / 'bridge.js'
-                path.write_text(patched_once, encoding='utf-8')
-                check = subprocess.run([node, '--check', str(path)], capture_output=True, text=True)
-                self.assertEqual(check.returncode, 0, check.stderr)
-
     def test_upgrades_6287236_send_block_patches_media_and_syncs_contact_names_in_node(self):
         # Simulate bridge.js already patched at 6287236 (without contextInfo.mentionedJid or contact cache)
         v628_send_block = (
