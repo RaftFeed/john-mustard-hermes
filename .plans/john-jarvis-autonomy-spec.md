@@ -108,10 +108,13 @@ Kandidat tidak di-push sebagai branch sementara ke GitHub. Tes di VPS lebih
 lengkap daripada CI, dan jalur ini sudah terbukti.
 
 Jika owner push ke `main` saat John bekerja, kandidat di-rebase ke `main` baru,
-lalu dites dan diaudit ulang, paling banyak dua kali. Konflik dilaporkan ke owner.
+lalu dites dan diaudit ulang, paling banyak dua kali. Konflik dilaporkan ke owner,
+kecuali di `PROJECT_CONTEXT.md`, yang memakai isi `main`.
 
 Perlindungan fitur lama: setiap perubahan kode wajib membawa tes baru, dan tes
-lama tidak boleh dilemahkan. `self_update_gate.py` sudah menegakkan keduanya.
+lama tidak boleh dilemahkan. Supervisor menolak keduanya
+dan mengembalikan tugas ke worker. Membuang perilaku lama butuh rencana manual
+yang kamu setujui.
 
 Pembagian kerja coding:
 

@@ -12,7 +12,9 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - Zero npm dependencies; Node.js 22+ built-ins only (ADR 001).
 - Frozen files: ONLY `native/host/PERSONALITY.md` requires explicit owner authorization (`frozen.py`, `workflow_sandbox.py`, `john_admin.py`). `SECRETARY_RULES.md`, `SOUL.md`, `OWNER_SOUL.md`, `agenda.py`, `jobs.py`, and `quick_lists.py` are open for autonomous evolution. `native/host/SOUL.md` remains intact for family/group `default` profile and legacy VPS `john-admin` compatibility until root upgrades `/usr/local/bin/john-admin`.
 - Owner Jarvis profile: `delegation` re-enabled (`max_concurrent_children=3`, `max_spawn_depth=2`), `agent.auto_recovery_cycles=2`, `terminal.timeout=300`, `compression.enabled=true` (`0.50`), `skills.write_approval=false`, `memory.write_approval=false`, `memory_char_limit=8000`, `user_char_limit=3000`.
-- Autonomous self-evolution pushes to branch `evolution` (never force-pushes `main`) via `native/scripts/evolve_push.py` or `john_workflow` (`publish_branch: "evolution"`), protected by `native/scripts/secret_guard.py`. Pre-push failures (`PrePushError`: `main_drifted`, `ssh_auth_failed`, `audit_stale`, `pre_push_hook_failed`) keep `uncertain_effects=false`.
+- `main` is the only live branch, for John and for manual coding (owner decision, 2026-12-27). John publishes through `john_workflow` without force. `workflow_supervisor.py` rebases onto a moved `main`, retests at most twice, keeps main's copy of `PROJECT_CONTEXT.md` on conflict and stops on any other conflict (`rebase_conflict`). It waits up to 30 minutes while the baseline is deploying. Never use `[skip ci]` on `main`. Pre-push failures (`PrePushError`) keep `uncertain_effects=false`.
+- Autonomous code changes need a test. Fewer assertions in an existing test send the job back to the worker (`missing_test_coverage`). Dropping old behavior needs a manual plan with owner approval.
+- Coding: explicit delegate requests, features, bugfixes, refactors, new projects and John repo changes go to `john_workflow`. One-off scripts, scraping and small commands run directly.
 - Direct DM shortcut `gas` is removed from `workflow_dm.py` (`acc`, `lanjut`, `setujui` remain).
 - `workflow_verify.py` pins `UserKnownHostsFile` when `github_known_hosts` exists and supports `JOHN_GITHUB_SSH_KEY`.
 - `native/scripts/boot_watchdog.py` + `native/host/john-watchdog.service` provide anti-brick rollback to `last-healthy-release.json`.
@@ -48,7 +50,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Authenticated transport and verified bidirectional phone/LID mappings own
   identity; display names, mentions and quoted authors grant no permissions.
 - Authenticated owner DM `john_workflow delegate` / `start` and trusted internal
-  jobs use autonomous scope. All regular repo content except the six frozen
+  jobs use autonomous scope. All regular repo content except the one frozen
   paths is open. Explicit manual `plan` retains legacy tiers and approvals.
   Heartbeat deduplicates repeated failures and structured reflection proposals.
   Codex, Agy and OpenCode share read-only guides in bwrap for both repo modes.
@@ -237,13 +239,11 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Current Status & Next Steps
 - Live is `2dc7385`. Deploy of `3129eb0` failed in CI on `test_heartbeat` and `test_knowledge` (they propose changes to files that are no longer frozen).
-- Active Work (`main`): spec `.plans/john-jarvis-autonomy-spec.md`. Owner chose `main` as the only live branch, VPS root, laptop SSH as `rafid`,
-  automatic delegation of substantial coding, and approval for spending, third-party messages, permanent deletion and access changes.
-  Off-host backup and paid media services are deferred. Remove the `evolution` path. Nothing implemented yet.
-  Next after owner go-ahead: `docs/superpowers/plans/2026-12-27-john-jarvis-phase-1.md`, Task 1.
+- Active Work (`main`): `docs/superpowers/plans/2026-12-27-john-jarvis-phase-1.md`. Tasks 1-4 done and tested.
+  Next: fresh judge approval, then Task 5 steps 4-9 (root policy backup and swap, push, live checks, cancel `t_58e57801`).
 
 ## Recent Checkpoints
-- 2026-12-27: Jarvis refactor committed, NOT deployed (CI failed; watchdog unwired, OWNER_SOUL tool names corrupted): PERSONALITY.md-only freeze + OWNER_SOUL.md, owner profile unlocked (delegation/300s/compression/memory limits), screenshot fixes (gas removed, SSH known_hosts, PrePushError uncertain_effects=false, evolution branch), secret_guard + evolve_push + boot_watchdog + apply_vps_jarvis, 5 Jarvis skills, Tailscale brain-style laptop broker.
+- 2026-12-27: Jarvis phase 1 on one `main` line. OWNER_SOUL tool names repaired, five more suites in CI, deploy waits 5 minutes for idle. VPS 955/955, npm 42 passed (1 skipped).
 - 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active. Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).
 - 2026-12-27: 128 guides installed. WA delegation, skill reads, tests and John audit passed on all three workers.
 - 2026-12-24: Heartbeat ticks wait up to 120s per lock. WSL 101/101, VPS 16/16.
