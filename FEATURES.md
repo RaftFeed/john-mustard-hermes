@@ -4,7 +4,7 @@
 
 DM owner, insiden heartbeat berulang dan usulan refleksi terstruktur bisa
 memulai perubahan tanpa ACC rutin. Perintah `delegate` dan `start` membuka
-berkas repo selain enam frozen. Jalur lama `plan` dengan persetujuan manual
+berkas repo selain `native/host/PERSONALITY.md`. Jalur lama `plan` dengan persetujuan manual
 tetap tersedia bila diminta. Aturan tier di bawah berlaku pada jalur manual.
 
 Codex, Antigravity dan OpenCode menerima katalog skill laptop tanpa Brain

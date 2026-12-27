@@ -97,13 +97,43 @@ class SecretGuardTests(unittest.TestCase):
             self.assertIn('openai_anthropic_key', kinds)
 
 
+PROMPTS = [*(NATIVE / 'host').glob('*.md'), *(REPO / 'skills').glob('john-*/SKILL.md')]
+
+
+class OwnerPromptIntegrityTests(unittest.TestCase):
+    def test_prompts_have_no_control_characters(self):
+        # A PowerShell string once turned `terminal` and `file` into tab and form feed.
+        for path in PROMPTS:
+            with self.subTest(path=str(path)):
+                self.assertNotRegex(path.read_text(encoding='utf-8'), r'[\x00-\x09\x0b-\x1f]')
+
+    def test_owner_prompt_names_real_tools_and_home(self):
+        soul = (NATIVE / 'host/OWNER_SOUL.md').read_text(encoding='utf-8')
+        for name in ('`terminal`', '`file`', '`browser`', '`vision`', '`video`', '`tts`',
+                     '`delegate_task`', '`native/host/PERSONALITY.md`', '`john_workflow`'):
+            self.assertIn(name, soul)
+        self.assertNotIn('~/.hermes/skills', soul)
+
+    def test_coding_router_delegates_substantial_work(self):
+        router = (REPO / 'skills/john-coding-router/SKILL.md').read_text(encoding='utf-8')
+        for text in ('Always delegate', 'Delegate automatically', 'Do it directly', 'origin/main'):
+            self.assertIn(text, router)
+
+    def test_no_guidance_mentions_the_evolution_branch(self):
+        for path in PROMPTS:
+            with self.subTest(path=str(path)):
+                text = path.read_text(encoding='utf-8')
+                self.assertNotIn('evolve_push', text)
+                self.assertNotRegex(text, r'(?i)`evolution`|evolution branch|branch evolution')
+
+
 class EvolutionAndOwnerSoulTests(unittest.TestCase):
     def test_owner_soul_preserves_exact_personality_body(self):
         personality = (NATIVE / 'host/PERSONALITY.md').read_text(encoding='utf-8').splitlines()
         body = '\n'.join(personality[1:] if personality[0].startswith('# ') else personality).strip()
         owner_soul = (NATIVE / 'host/OWNER_SOUL.md').read_text(encoding='utf-8')
         self.assertIn(body, owner_soul)
-        self.assertIn('evolution', owner_soul)
+        self.assertIn('john_workflow', owner_soul)
         self.assertIn('john-secretary', owner_soul)
 
     def test_evolve_push_blocks_personality_and_secrets_and_main(self):

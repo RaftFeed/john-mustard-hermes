@@ -11,4 +11,4 @@ independent audit decision for that exact result.
   and both roles. Missing required guidance stops launch.
 - The skill separates implementation, read-only judging and John's mandatory
   final audit. Judge approval alone cannot establish completion.
-- The skill names the six frozen files and requires a new audit after revision.
+- The skill names the frozen `PERSONALITY.md` and requires a new audit after revision.

@@ -5,7 +5,7 @@
 For owner DM coding use `john_workflow delegate` or direct `start`.
 A trusted heartbeat can queue a confirmed incident or a structured proposal
 from nightly reflection. Both routes serialize by repo and deduplicate.
-No routine owner approval is needed. The six frozen paths remain read-only.
+No routine owner approval is needed. `native/host/PERSONALITY.md` remains read-only.
 Autonomous jobs can edit ordinary repo files, add or delete files and update
 scripts, CI, skills and workflow code. Git metadata stays read-only for workers.
 
@@ -99,7 +99,7 @@ This amends the earlier one-approval-per-candidate rule at the owner's request.
    `setujui`). It may neither commit nor push. The supervisor snapshots the
    result after the worker stops. Keep the main baseline, candidate and active
    release SHA separate.
-2. **Verify before offering.** Review scope and diff, keep the six frozen files
+2. **Verify before offering.** Review scope and diff, keep `native/host/PERSONALITY.md`
    intact and refer protected changes for separate review. Require a changed,
    clean candidate and independent `npm test` and pinned native test results.
    A failed check, unknown effect, stale instruction or changed baseline

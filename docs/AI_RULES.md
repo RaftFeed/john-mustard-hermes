@@ -9,8 +9,8 @@ Read `AGENTS.md`, `FEATURES.md`, and `PROJECT_CONTEXT.md` before making changes.
 2. **Active Production Runtime (`native/`):**
    - Business logic, hooks, cron workflows, and Living Agent loops live in `native/plugins/john/`, `native/plugins/john_hour/`, `native/personal_wa/`, and `native/scripts/`.
    - `src/` contains only the SQLite/logbook/dashboard layer still used by `native/scripts/john_dashboard.mjs` (`john-dashboard.service` on port 4600) and legacy DB compatibility fixtures. Never copy legacy formatting into `native/`.
-3. **Frozen Files & Locked Behavior (`native/plugins/john/frozen.py`):**
-   - `PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, and `quick_lists.py` must not be modified without explicit owner approval.
+3. **Frozen File & Locked Behavior (`native/plugins/john/frozen.py`):**
+   - Only `native/host/PERSONALITY.md` is frozen. Never modify it without explicit owner approval.
    - Check `git log -n 5 -p <file>` before altering any existing output format or scheduler behavior.
 4. **Database & Safety:**
    - Use parameterized queries (`?` placeholders), atomic writes (`.new` + `replace`) with `exclusive_lock` where shared, and `busy_timeout` on SQLite WAL connections.

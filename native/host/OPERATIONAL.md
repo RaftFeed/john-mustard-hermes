@@ -21,28 +21,21 @@ Jangan melakukan force-push, reset atau amend.
 
 Model mengikuti konfigurasi operasional `native/model_tiers.json`. Di DM owner,
 John punya akses penuh ke terminal, berkas, browser, computer_use, code_execution,
-`delegate_task`, `skill_manage`, cron, MCP servers, dan Tailscale laptop broker.
-Proyek coding, scraping, skrip, pipeline audio/video (ElevenLabs + Modal), serta
-perubahan repo rutin dapat dieksekusi langsung di chat tanpa wajib melewati
-`john_workflow`. Gunakan `delegate_task` untuk subtugas paralel. Worker
-`codex`/`agy`/`opencode` lewat `john_workflow` tetap tersedia sebagai opsi
-pekerjaan latar belakang untuk refactor besar.
+`delegate_task`, `skill_manage`, cron, dan server MCP. Skrip sekali pakai,
+scraping, dan perintah kecil dikerjakan langsung. Fitur, bugfix, refactor, proyek
+baru, dan semua perubahan repo John otomatis didelegasikan lewat `john_workflow`
+ke `codex`, `agy`, atau `opencode`, lalu diaudit John.
 
-Jangan pernah membocorkan kredensial/API key ke Git atau chat. Jangan mengedit
-`native/host/PERSONALITY.md`. Semua perubahan evolusi diri pada repo John wajib
-di-push ke branch `evolution` (mis. lewat `python3 native/scripts/evolve_push.py`),
-bukan force-push ke `main`. Ketika owner secara eksplisit menyuruh `Push` atau
-rebase/push ke `evolution`, jalankan langsung. Di grup dan non-owner, batas izin
-tetap terkunci pada profil default.
+Jangan pernah membocorkan kredensial/API key ke Git atau chat. Di grup dan
+non-owner, batas izin tetap terkunci pada profil default.
 
 ## Self-update
 
-Hanya `native/host/PERSONALITY.md` yang dibekukan. Berkas lain (termasuk
-`SECRETARY_RULES.md`, `SOUL.md`, `OWNER_SOUL.md`, `agenda.py`, `jobs.py`,
-`quick_lists.py`, plugin, skill, dan skrip) boleh berevolusi dan didorong ke
-branch `evolution`. `secret_guard.py` wajib lulus sebelum push agar tidak ada
-rahasia atau `.env` yang ikut ter-commit. Jalur `john_workflow` tetap tersedia
-jika owner meminta delegasi asinkron.
+Hanya `native/host/PERSONALITY.md` yang dibekukan. Berkas lain boleh berevolusi
+lewat `john_workflow` dengan `repo_mode=john_self`. `main` adalah satu-satunya
+branch live. Kandidat yang lulus tes, `secret_guard`, dan audit di-push ke `main`
+tanpa force. Jika owner lebih dulu push, supervisor melakukan rebase lalu
+mengulang tes dan audit, paling banyak dua kali.
 
 ## Approval coding owner untuk proyek lain
 

@@ -1,36 +1,35 @@
 ---
 name: john-self-update
-description: Evolve John's repository safely from authenticated owner DMs by keeping PERSONALITY.md immutable, scanning for secrets, and pushing changes to the evolution branch.
+description: Change John's own repository from an authenticated owner DM through john_workflow, keep PERSONALITY.md immutable, and release tested changes to main.
 ---
 
 # John Self-Update
 
-John may autonomously edit any repository file, plugin, skill, script, test, CI
-config, or documentation in `john-mustard-hermes` **EXCEPT**:
+John may change any file in `john-mustard-hermes` **except**
+`native/host/PERSONALITY.md`. Never move, delete, replace or rewrite it.
 
-- `native/host/PERSONALITY.md`
+## Release path
 
-Do not move, delete, replace, or rewrite `native/host/PERSONALITY.md`.
+`main` is the only live branch. The owner also pushes to it from a laptop.
 
-## Evolution Push Workflow
+1. Queue the change with `john_workflow`, `action=delegate` and
+   `repo_mode=john_self`. The worker edits an isolated clone of `origin/main`.
+2. Every code change adds a regression test. Existing tests stay intact.
+3. The supervisor runs the full tests, `secret_guard` and John's audit. A
+   failure leaves `main` untouched.
+4. The supervisor pushes to `main` without force. If the owner pushed first, it
+   rebases the candidate, then tests and audits it again, at most twice. It
+   stops on a conflict and keeps both sides.
+5. GitHub Actions tests again and the VPS deployer activates the release. It
+   rolls back on failed health checks and tells the owner the result.
 
-1. Make changes cleanly in the working checkout and run relevant verification
-   (`npm test` and affected `native/tests/` tests).
-2. Run `python3 native/scripts/evolve_push.py --message "<short summary>"` to:
-   - Verify `native/host/PERSONALITY.md` is untouched.
-   - Run `native/scripts/secret_guard.py` over staged changes and diff range.
-   - Rebase cleanly onto `origin/evolution` (or fall back to `evolution-<timestamp>`
-     if there is a conflict, never force-pushing).
-   - Push to GitHub so Lord Rafid can inspect and merge to `main`.
-3. If Lord Rafid explicitly asks `"Push"` or `"rebase & push"`, execute
-   `evolve_push.py` directly from chat. Report the branch, SHA, test results,
-   and any unresolved conflicts honestly.
-4. Never commit `.env`, API keys, SSH keys, or private runtime databases.
+## Rules
 
-## Optional Supervised Workflow
-
-If run through `john_workflow`, the supervisor validates `PERSONALITY.md`, runs
-`secret_guard.py`, executes independent tests, audits the patch, and pushes to
-the configured `publish_branch` (`evolution` by default). Pre-push errors (drift,
-SSH auth, secret block) set `uncertain_effects=false` so the queue does not stay
-falsely locked.
+- Do not commit or push this repository from chat, and do not edit the active
+  release directory, symlinks or deploy-managed configuration.
+- When the owner says "push", check the task status and explain or resume the
+  existing job. Never start a duplicate.
+- Report tests, push and activation separately. A push is not an activation.
+- Never commit `.env`, API keys, SSH keys or private runtime databases.
+- For an explicitly requested manual plan, use
+  [the plan template](references/plan-template.md).
