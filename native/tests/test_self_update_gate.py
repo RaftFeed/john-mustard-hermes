@@ -52,11 +52,12 @@ class GateTests(unittest.TestCase):
         (self.root / 'autonomous').touch()
         self.commit('native/scripts/deploy_host.py')
         self.commit('native/plugins/john/workflow_scope.py')
+        self.commit('native/plugins/john/agenda.py')
         sha = self.commit('.github/workflows/deploy-native.yml')
         with patch.object(gate, 'check_host_policy') as check:
             self.assertEqual(gate.validate(self.work), (self.base, sha))
             check.assert_called_once_with(self.work)
-            self.commit('native/plugins/john/agenda.py')
+            self.commit('native/host/PERSONALITY.md')
             with self.assertRaises(RuntimeError):
                 gate.validate(self.work)
 
@@ -86,7 +87,7 @@ class GateTests(unittest.TestCase):
             gate.validate(self.work)
         sha = self.commit('native/tests/test_example.py')
         self.assertEqual(gate.validate(self.work), (self.base, sha))
-        self.commit('native/plugins/john/jobs.py')
+        self.commit('native/host/PERSONALITY.md')
         with self.assertRaises(RuntimeError):
             gate.validate(self.work)
 
@@ -143,6 +144,7 @@ class GateTests(unittest.TestCase):
             with self.subTest(healthy=healthy, remote=remote, final=final), \
                     patch.object(supervisor, 'validate_candidate', return_value=[self.base, sha]), \
                     patch.object(supervisor, 'command'), \
+                    patch.object(supervisor, 'policy', return_value={'publish_branch': 'main', 'test_timeout_seconds': 180}), \
                     patch('john.workflow_verify.release_healthy', return_value=healthy), \
                     patch('john.workflow_verify.git_environment', return_value={}), \
                     patch('john.workflow_verify.git', side_effect=refs), \

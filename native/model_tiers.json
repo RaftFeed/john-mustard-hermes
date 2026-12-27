@@ -25,14 +25,15 @@
       "key_env": "OPENAI_API_KEY"
     }
   ],
-  "delegation.max_spawn_depth": 1,
-  "delegation.max_concurrent_children": 1,
+  "delegation.max_spawn_depth": 2,
+  "delegation.max_concurrent_children": 3,
   "john.transport": {
     "default": true,
     "owner": false
   },
   "john.workflow": {
     "worker_engine": "codex",
+    "publish_branch": "evolution",
     "worker_codex_model": "gpt-6.3-astra",
     "worker_codex_effort": "medium",
     "worker_agy_model": "gemini-helium-high",

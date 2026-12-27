@@ -1,19 +1,14 @@
 """FROZEN_FILES enforcement for self-update paths.
 
-Personality (Layer 1), secretary rules (Layer 2) and the deterministic renderer
-are frozen: no self-update path may write to them. Extensible layers
-(``knowledge/``, ``plugins/_playground/``, ``skills/``) are not frozen.
+Only personality (``native/host/PERSONALITY.md``) is frozen: no self-update path
+may write to it. Operational rules, schedulers, plugins, skills, and knowledge
+are open for autonomous evolution.
 """
 
 import posixpath
 
 FROZEN_PATTERNS = frozenset({
     'native/host/PERSONALITY.md',
-    'native/host/SECRETARY_RULES.md',
-    'native/host/SOUL.md',
-    'native/plugins/john/agenda.py',
-    'native/plugins/john/jobs.py',
-    'native/plugins/john/quick_lists.py',
 })
 
 # Backwards-compatible public alias used by self-update wiring.

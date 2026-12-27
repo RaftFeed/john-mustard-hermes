@@ -69,7 +69,7 @@ class EvolutionBatch2Tests(unittest.TestCase):
                 captured.append(json.loads(payload))
                 return json.dumps({'summary': '- Owner progress', 'skill_draft': {
                     'slug': 'weekly-owner-check', 'description': 'Owner weekly check', 'instructions': 'Read owner tasks'},
-                    'core_proposal': {'target_file': 'native/host/SOUL.md', 'slug': 'weekly-tone',
+                    'core_proposal': {'target_file': 'native/host/PERSONALITY.md', 'slug': 'weekly-tone',
                                      'evidence': 'Repeated request', 'rationale': 'Clearer replies',
                                      'suggested_change': 'Shorter replies'}})
             result = run_weekly_review(store, self.owner_aliases, self.kroot, now=self.now_ms, llm_call=llm)

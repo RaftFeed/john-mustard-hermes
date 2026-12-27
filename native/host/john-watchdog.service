@@ -1,0 +1,8 @@
+[Unit]
+Description=John Mustard anti-brick boot watchdog recovery
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/boot_watchdog.py --root %h/.local/share/john-native
+UMask=0077
+NoNewPrivileges=true

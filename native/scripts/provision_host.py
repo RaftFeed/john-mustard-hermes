@@ -183,6 +183,11 @@ def prepare(root, legacy, *, live=False):
                             dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copyfile(Path(__file__).parents[1] / 'host/SOUL.md', profile / 'SOUL.md')
         if profile != home:
+            owner_soul = Path(__file__).parents[1] / 'host/OWNER_SOUL.md'
+            if owner_soul.is_file():
+                shutil.copyfile(owner_soul, profile / 'OWNER_SOUL.md')
+                if not Path('/etc/john-native/frozen/native/host/SOUL.md').exists():
+                    shutil.copyfile(owner_soul, profile / 'SOUL.md')
             heartbeat_prompt = Path(__file__).parents[1] / 'host/HEARTBEAT.md'
             if heartbeat_prompt.is_file():
                 shutil.copyfile(heartbeat_prompt, profile / 'HEARTBEAT.md')
@@ -200,6 +205,11 @@ def prepare(root, legacy, *, live=False):
             coding_router = Path(__file__).parents[2] / 'skills/john-coding-router'
             if coding_router.is_dir():
                 shutil.copytree(coding_router, profile / 'skills/john-coding-router', dirs_exist_ok=True)
+            for jarvis_skill in ('john-secretary', 'john-jarvis-ops', 'john-web-scraping',
+                                 'john-video-pipeline', 'john-laptop-bridge'):
+                src_skill = Path(__file__).parents[2] / 'skills' / jarvis_skill
+                if src_skill.is_dir():
+                    shutil.copytree(src_skill, profile / 'skills' / jarvis_skill, dirs_exist_ok=True)
             install_coding_guidance(profile)
             # The upstream image cache uses the gateway model ID in its filename.
             # Provision its slash-prefixed directory for this configured model.

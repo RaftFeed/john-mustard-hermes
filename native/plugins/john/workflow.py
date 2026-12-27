@@ -654,19 +654,33 @@ class Workflow:
                     or current['token'] != row['token']):
                 raise ValueError('Hasil publikasi sudah kedaluwarsa.')
             proof = json.loads(current['evidence'])
-            sha = proof['local_sha']
-            ok = (verified is True and evidence.get('local_sha', sha) == sha and
+            sha = evidence.get('local_sha', proof['local_sha'])
+            target_branch = evidence.get('publish_branch') or proof.get('publish_branch') or 'main'
+            ok = (verified is True and
                   evidence.get('baseline_sha', proof['baseline_sha']) == proof['baseline_sha'] and
                   evidence.get('remote_main_sha', proof.get('remote_main_sha')) == sha and
                   evidence.get('uncertain_effects', False) is False)
             if expected == 'publishing':
-                state, stage = ('deploying', 'deploying') if ok else ('blocked', 'publish_failed')
+                if ok and target_branch != 'main':
+                    state, stage = ('completed', 'pushed_evolution')
+                else:
+                    state, stage = ('deploying', 'deploying') if ok else ('blocked', 'publish_failed')
             else:
                 ok = ok and evidence.get('deploy_verified') is True
                 state, stage = ('completed', 'verified') if ok else ('blocked', 'deploy_failed')
-            updated = {**proof, **evidence, 'local_sha': sha, 'baseline_sha': proof['baseline_sha'],
-                       'uncertain_effects': not ok, 'acceptance_verified': state == 'completed',
-                       'deploy_verified': state == 'completed'}
+            pre_push_failure = (not ok and expected == 'publishing' and evidence.get('pre_push_failure') is True)
+            pushed_evolution = (ok and expected == 'publishing' and target_branch != 'main')
+            updated = {
+                **proof,
+                **evidence,
+                'local_sha': sha,
+                'baseline_sha': proof['baseline_sha'],
+                'uncertain_effects': False if (ok or pre_push_failure) else True,
+                'acceptance_verified': state == 'completed',
+                'deploy_verified': (state == 'completed' and not pushed_evolution),
+            }
+            if pushed_evolution:
+                updated['published_branch'] = target_branch
             if ok or updated.get('blocker') == 'main_not_pushed':
                 updated.pop('blocker', None)
             self.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',

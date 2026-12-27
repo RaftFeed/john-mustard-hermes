@@ -30,8 +30,7 @@ class DelegateCodingSkillTests(unittest.TestCase):
             self.assertLessEqual(len(Path(link).parts), 2)
             self.assertTrue((GUIDES / SKILL.parent / link).is_file())
         for term in ('john_workflow', 'codex', 'agy', 'using-skill.md', 'read-only judge',
-                     'independent audit', 'after every revision', 'PERSONALITY.md',
-                     'SECRETARY_RULES.md', 'SOUL.md', 'agenda.py', 'jobs.py', 'quick_lists.py'):
+                     'independent audit', 'after every revision', 'PERSONALITY.md'):
             self.assertIn(term, body)
 
     def test_owner_provision_uses_the_worker_sources(self):
@@ -133,10 +132,7 @@ class DelegateCodingSkillTests(unittest.TestCase):
             (home / '.codex').mkdir()
             (home / '.codex/auth.json').write_text('{}')
             work = home / 'task/worktree'
-            frozen = [work / 'native/host' / name for name in
-                      ('PERSONALITY.md', 'SECRETARY_RULES.md', 'SOUL.md')]
-            frozen.extend(work / 'native/plugins/john' / name for name in
-                          ('agenda.py', 'jobs.py', 'quick_lists.py'))
+            frozen = [work / 'native/host/PERSONALITY.md']
             for path in frozen:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
@@ -150,7 +146,7 @@ class DelegateCodingSkillTests(unittest.TestCase):
     def test_frozen_mount_rejects_linked_files_and_directories(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            for name in ('native', 'native/host', 'native/host/SOUL.md'):
+            for name in ('native', 'native/host', 'native/host/PERSONALITY.md'):
                 link = work / name
                 link.parent.mkdir(parents=True, exist_ok=True)
                 try:

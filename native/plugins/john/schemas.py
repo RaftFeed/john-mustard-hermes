@@ -26,12 +26,16 @@ SCHEMAS = [
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
             'max_chars': {'type': 'integer', 'minimum': 200, 'maximum': 3000},
             'include_superseded': {'type': 'boolean'}}),
-    schema('john_local_machine', 'Owner-DM-only bridge to the owner local Windows PC over a loopback SSH tunnel. '
-           'Default policy is ask-every-time: write_file and run_command ALWAYS require explicit owner approval '
+    schema('john_local_machine', 'Owner-DM-only bridge to the owner local Windows PC over loopback or Tailscale. '
+           'Includes brain_recall/brain_search (untrusted local memory), secret redaction, kill switch, audit log, '
+           'and pre-write undo snapshots. write_file and run_command ALWAYS require explicit owner approval '
            '(via approve action or Dashboard). When status shows pending_approval, ask the owner before approving.',
            ['status', 'list_dir', 'read_file', 'write_file', 'run_command',
+            'brain_recall', 'brain_search',
             'list_approvals', 'approve', 'reject', 'set_read_only'],
            {'path': STRING, 'content': STRING, 'command': STRING, 'cwd': STRING,
+            'query': STRING, 'domain': STRING, 'session': STRING,
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
             'reason': STRING, 'approval_id': STRING,
             'read_only_auto': {'type': 'boolean'},
             'ttl_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 240},
@@ -132,10 +136,10 @@ SCHEMAS = [
            'run_now: trigger one consolidation pass immediately.',
            ['status', 'configure', 'pause', 'run_now'],
            {'time': {'type': 'string', 'description': 'Daily WIB time HH:MM, e.g. 23:50.'}}),
-    schema('john_evolve', 'Owner-DM-only JARVIS evolution tools: frozen-core change proposals (for owner to review and edit core directly), '
+    schema('john_evolve', 'Owner-DM-only JARVIS evolution tools: frozen-personality change proposals (for owner to review and edit directly), '
            'autonomous skill drafts, open commitment tracker, and weekly review synthesis. '
            'status: summarize pending proposals, skill drafts, and open commitments. '
-           'propose_core_change: write a proposal for a frozen file (PERSONALITY.md, SECRETARY_RULES.md, SOUL.md, agenda.py, jobs.py, quick_lists.py) without modifying it. '
+           'propose_core_change: write a proposal for the frozen file (PERSONALITY.md) without modifying it. '
            'list_proposals / mark_proposal: review or mark applied_by_owner/dismissed. '
            'list_drafts / promote_draft / dismiss_draft: promote reviewed drafts into owner skills. '
            'commitments / close_commitment: view or close open commitments. '

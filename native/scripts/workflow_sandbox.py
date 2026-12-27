@@ -21,9 +21,7 @@ AGY_SESSION = ('/usr/bin/dbus-run-session', '--')
 # The sandbox runs from the installed release. Never import policy from the
 # worker's writable checkout.
 FROZEN_PATHS = (
-    'native/host/PERSONALITY.md', 'native/host/SECRETARY_RULES.md',
-    'native/host/SOUL.md', 'native/plugins/john/agenda.py',
-    'native/plugins/john/jobs.py', 'native/plugins/john/quick_lists.py',
+    'native/host/PERSONALITY.md',
 )
 
 

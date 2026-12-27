@@ -49,8 +49,7 @@ class EvolutionTests(unittest.TestCase):
     def test_core_proposals_accept_only_frozen_targets_deduplicate_and_never_touch_frozen_files(self):
         from john.evolution import create_core_proposal, list_proposals, mark_proposal
 
-        for target in ('native/host/PERSONALITY.md', 'native/host/SECRETARY_RULES.md',
-                       'native/host/SOUL.md', 'native/plugins/john/quick_lists.py'):
+        for target in ('native/host/PERSONALITY.md',):
             p = create_core_proposal(
                 self.kroot,
                 target_file=target,
@@ -73,7 +72,7 @@ class EvolutionTests(unittest.TestCase):
             suggested_change='Duplicate check',
             now=self.now_ms,
         )
-        self.assertEqual(len(list_proposals(self.kroot, status='pending')), 4)
+        self.assertEqual(len(list_proposals(self.kroot, status='pending')), 1)
         self.assertEqual(dup['status'], 'pending')
 
         # Reject non-frozen target
@@ -90,7 +89,7 @@ class EvolutionTests(unittest.TestCase):
 
         updated = mark_proposal(self.kroot, dup['id'], 'applied_by_owner')
         self.assertEqual(updated['status'], 'applied_by_owner')
-        self.assertEqual(len(list_proposals(self.kroot, status='pending')), 3)
+        self.assertEqual(len(list_proposals(self.kroot, status='pending')), 0)
 
     def test_skill_drafts_stage_promote_and_dismiss(self):
         from john.evolution import dismiss_skill_draft, list_skill_drafts, promote_skill_draft, save_skill_draft
@@ -159,7 +158,7 @@ class EvolutionTests(unittest.TestCase):
             record_commitment(self.kroot, 'besok gw kabarin Karimah soal jadwal', now=self.now_ms)
             save_skill_draft(self.kroot, slug='auto-rekap', description='rekap', instructions='step 1', now=self.now_ms)
             create_core_proposal(
-                self.kroot, target_file='native/host/SOUL.md', slug='short-greet',
+                self.kroot, target_file='native/host/PERSONALITY.md', slug='short-greet',
                 evidence='e', rationale='r', suggested_change='s', now=self.now_ms,
             )
 
@@ -223,9 +222,7 @@ class EvolutionTests(unittest.TestCase):
         from john import evolution, frozen, reflection
 
         expected_names = sorted(Path(p).name for p in frozen.FROZEN_PATTERNS)
-        self.assertEqual(len(expected_names), 6)
-        self.assertIn('agenda.py', expected_names)
-        self.assertIn('jobs.py', expected_names)
+        self.assertEqual(expected_names, ['PERSONALITY.md'])
 
         summary = evolution.evolution_context_summary(self.kroot)
         for name in expected_names:
@@ -287,7 +284,7 @@ class EvolutionTests(unittest.TestCase):
         long_slug = 'very-long-proposal-slug-exceeding-forty-eight-characters-total'
         prop = create_core_proposal(
             self.kroot,
-            target_file='native/host/SOUL.md',
+            target_file='native/host/PERSONALITY.md',
             slug=long_slug,
             evidence='Status: tetap terlihat di evidence',
             rationale='Rasional panjang',

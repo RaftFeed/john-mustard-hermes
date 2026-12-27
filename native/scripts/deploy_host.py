@@ -435,7 +435,18 @@ def activate_release(repo, sha, root):
             apply_media_models(home, root / 'hermes-source', soul_backups)
             soul = home / 'SOUL.md'
             soul_backups.append((soul, soul.read_bytes() if soul.exists() else None))
-            soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
+            owner_soul_src = release / 'native/host/OWNER_SOUL.md'
+            legacy_frozen_soul = Path('/etc/john-native/frozen/native/host/SOUL.md').exists()
+            if label == 'owner' and owner_soul_src.is_file():
+                staged_owner_soul = home / 'OWNER_SOUL.md'
+                soul_backups.append((staged_owner_soul, staged_owner_soul.read_bytes() if staged_owner_soul.exists() else None))
+                staged_owner_soul.write_bytes(owner_soul_src.read_bytes())
+                if not legacy_frozen_soul:
+                    soul.write_bytes(owner_soul_src.read_bytes())
+                else:
+                    soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
+            else:
+                soul.write_bytes((release / 'native/host/SOUL.md').read_bytes())
             if label == 'owner' and (release / 'native/host/HEARTBEAT.md').is_file():
                 hb_prompt = home / 'HEARTBEAT.md'
                 soul_backups.append((hb_prompt, hb_prompt.read_bytes() if hb_prompt.exists() else None))
@@ -468,6 +479,12 @@ def activate_release(repo, sha, root):
         if coding_router_skill.is_dir():
             install_managed_link(root / 'home/profiles/owner/skills/john-coding-router',
                                  coding_router_skill, root, 'owner-coding-router-skill', plugin_backups)
+        for jarvis_skill in ('john-secretary', 'john-jarvis-ops', 'john-web-scraping',
+                             'john-video-pipeline', 'john-laptop-bridge'):
+            skill_path = current / 'skills' / jarvis_skill
+            if skill_path.is_dir():
+                install_managed_link(root / 'home/profiles/owner/skills' / jarvis_skill,
+                                     skill_path, root, 'owner-' + jarvis_skill, plugin_backups)
         link_coding_guidance(root, current, plugin_backups)
         shutil.copyfile(release / 'native/host/john-native.service', unit)
         if dashboard_active:

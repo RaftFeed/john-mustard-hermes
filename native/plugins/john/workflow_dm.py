@@ -21,7 +21,7 @@ _shared = sys.modules.setdefault('_john_workflow_ingress', ModuleType('_john_wor
 _pending, _lock = vars(_shared).setdefault('evidence', ({}, threading.Lock()))
 _TASK = r'(t_[0-9a-f]{1,32})'
 _PREFIX = re.compile(r'(?:(?:perbaiki|update) john |(?:setujui|batal|revisi|acc) t_)', re.I | re.ASCII)
-_SHORTCUT = re.compile(r'(?:gas|acc|lanjut|setujui)\Z', re.I | re.ASCII)
+_SHORTCUT = re.compile(r'(?:acc|lanjut|setujui)\Z', re.I | re.ASCII)
 _ENGINE = re.compile(
     r'\b(?:pakai|pake|gunakan|via|lewat|use|engine\s*[:=])\s*(codex|agy|antigravity|opencode)\b',
     re.I | re.ASCII)
@@ -94,7 +94,6 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
                 'acc': {'awaiting_plan'},
                 'lanjut': {'awaiting_plan'},
                 'setujui': {'awaiting_approval'},
-                'gas': {'awaiting_plan', 'awaiting_approval'},
             }[text.lower()]
             with closing(Workflow(Path(home) / 'runtime/john-workflow.db')) as workflow:
                 items = workflow.status(caller)

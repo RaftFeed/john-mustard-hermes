@@ -48,5 +48,5 @@ class ModelTierTests(unittest.TestCase):
         self.assertNotIn('file', enabled)
         self.assertNotIn('delegation', enabled)
         self.assertTrue({'delegate_task', 'memory', 'send_message', 'cronjob_manage'} <= DELEGATE_BLOCKED_TOOLS)
-        self.assertEqual(self.settings['delegation.max_spawn_depth'], 1)
-        self.assertEqual(self.settings['delegation.max_concurrent_children'], 1)
+        self.assertEqual(self.settings['delegation.max_spawn_depth'], 2)
+        self.assertEqual(self.settings['delegation.max_concurrent_children'], 3)

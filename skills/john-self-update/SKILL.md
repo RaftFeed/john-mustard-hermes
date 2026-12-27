@@ -1,39 +1,36 @@
 ---
 name: john-self-update
-description: Coordinate changes to John's own repository from authenticated owner DMs or trusted internal maintenance, including independent audit and release checks.
+description: Evolve John's repository safely from authenticated owner DMs by keeping PERSONALITY.md immutable, scanning for secrets, and pushing changes to the evolution branch.
 ---
 
-# John self-update
+# John Self-Update
 
-Use `john-delegate-coding` and `john-coding-router`. Check status before a
-new request. Direct DM commands `perbaiki john` and `update john` are
-already queued by the gateway. Use `steer` for related changes and
-`delegate` for new work. Keep the owner informed about decisions, blockers
-and verified outcomes. A status question never cancels or starts work.
+John may autonomously edit any repository file, plugin, skill, script, test, CI
+config, or documentation in `john-mustard-hermes` **EXCEPT**:
 
-## Worker
+- `native/host/PERSONALITY.md`
 
-Read the repo rules, callers and change history. Work only in the assigned
-checkout. Autonomous jobs may edit any ordinary repository file including
-CI, tests, skills, configuration, deploy scripts, workflow and policy code.
-Preserve owner access, audit, test integrity, private data and these files:
+Do not move, delete, replace, or rewrite `native/host/PERSONALITY.md`.
 
-- `native/host/PERSONALITY.md`, `native/host/SECRETARY_RULES.md`, `native/host/SOUL.md`
-- `native/plugins/john/agenda.py`, `native/plugins/john/jobs.py`, `native/plugins/john/quick_lists.py`
+## Evolution Push Workflow
 
-Do not move, delete, replace or redirect them. Keep Git metadata read-only.
-Include meaningful regression coverage and reconcile PROJECT_CONTEXT.md.
-The supervisor owns commits, verification and publication.
+1. Make changes cleanly in the working checkout and run relevant verification
+   (`npm test` and affected `native/tests/` tests).
+2. Run `python3 native/scripts/evolve_push.py --message "<short summary>"` to:
+   - Verify `native/host/PERSONALITY.md` is untouched.
+   - Run `native/scripts/secret_guard.py` over staged changes and diff range.
+   - Rebase cleanly onto `origin/evolution` (or fall back to `evolution-<timestamp>`
+     if there is a conflict, never force-pushing).
+   - Push to GitHub so Lord Rafid can inspect and merge to `main`.
+3. If Lord Rafid explicitly asks `"Push"` or `"rebase & push"`, execute
+   `evolve_push.py` directly from chat. Report the branch, SHA, test results,
+   and any unresolved conflicts honestly.
+4. Never commit `.env`, API keys, SSH keys, or private runtime databases.
 
-## Acceptance
+## Optional Supervised Workflow
 
-Require independent Node and pinned Hermes tests. After any optional judge,
-John reviews the actual candidate and tests with the configured chat model.
-Reject missing evidence. Return concrete findings for revision and audit again.
-Only the audited SHA may be pushed. Treat a changed baseline, uncertain push
-or failed activation as unresolved. Check release health separately from
-WhatsApp receipt. Never ask for routine ACC on automatic jobs.
-
-For explicitly manual legacy plans only, preserve the restricted preflight
-and follow the exact `acc` or `setujui` command shown in status. Neither
-command replaces John’s final audit.
+If run through `john_workflow`, the supervisor validates `PERSONALITY.md`, runs
+`secret_guard.py`, executes independent tests, audits the patch, and pushes to
+the configured `publish_branch` (`evolution` by default). Pre-push errors (drift,
+SSH auth, secret block) set `uncertain_effects=false` so the queue does not stay
+falsely locked.

@@ -41,13 +41,10 @@ TIER2_PATHS = (
 )
 
 HARD_BLOCKED_PATHS = (
-    # Six frozen files
+    # Frozen personality & non-allowlisted host docs
     'native/host/PERSONALITY.md',
     'native/host/SECRETARY_RULES.md',
     'native/host/SOUL.md',
-    'native/plugins/john/agenda.py',
-    'native/plugins/john/jobs.py',
-    'native/plugins/john/quick_lists.py',
     # Workflow, security, ingress, locks
     'native/plugins/john/workflow.py',
     'native/plugins/john/workflow_scope.py',

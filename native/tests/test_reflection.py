@@ -383,7 +383,7 @@ class ReflectionTests(unittest.TestCase):
                     'instructions': '1. Panggil john_runtime inspect',
                 },
                 'core_proposal': {
-                    'target_file': 'native/host/SECRETARY_RULES.md',
+                    'target_file': 'native/host/PERSONALITY.md',
                     'slug': 'brief-ack',
                     'evidence': 'Owner minta konfirmasi lebih ringkas',
                     'rationale': 'Kurangi noise di WA',

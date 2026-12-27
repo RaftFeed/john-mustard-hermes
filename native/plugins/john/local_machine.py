@@ -1,5 +1,6 @@
 """Owner-DM-only client for the loopback-tunneled local Windows machine bridge."""
 
+import ipaddress
 import json
 import re
 import urllib.error
@@ -8,17 +9,30 @@ import urllib.request
 
 APPROVAL_ID_RE = re.compile(r'^[a-zA-Z0-9_-]{1,80}$')
 ALLOWED_HOSTS = frozenset({'127.0.0.1', 'localhost'})
+TAILSCALE_NET = ipaddress.ip_network('100.64.0.0/10')
+
+
+def is_allowed_bridge_host(host):
+    """Allow strictly loopback (127.0.0.1 / localhost) or Tailscale CGNAT (100.64.0.0/10)."""
+    cleaned = str(host or '').strip().lower()
+    if cleaned in ALLOWED_HOSTS:
+        return True
+    try:
+        ip = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return False
+    return ip.version == 4 and ip in TAILSCALE_NET
 
 
 def validate_bridge_url(raw_url):
-    """Ensure the local machine bridge URL is strictly loopback HTTP."""
+    """Ensure the local machine bridge URL is strictly loopback or Tailscale HTTP."""
     if not isinstance(raw_url, str) or not raw_url.strip():
         raise ValueError('JOHN_LOCAL_BRIDGE_URL kosong.')
     parsed = urllib.parse.urlparse(raw_url.strip())
     if parsed.scheme != 'http' or parsed.username or parsed.password:
-        raise ValueError('JOHN_LOCAL_BRIDGE_URL harus berupa http://127.0.0.1:<port> tanpa kredensial.')
-    if parsed.hostname not in ALLOWED_HOSTS:
-        raise ValueError('JOHN_LOCAL_BRIDGE_URL hanya mengizinkan host loopback (127.0.0.1 / localhost).')
+        raise ValueError('JOHN_LOCAL_BRIDGE_URL harus berupa http://<loopback|tailscale>:<port> tanpa kredensial.')
+    if not is_allowed_bridge_host(parsed.hostname):
+        raise ValueError('JOHN_LOCAL_BRIDGE_URL hanya mengizinkan loopback (127.0.0.1 / localhost) atau Tailscale (100.64.0.0/10).')
     if parsed.path not in {'', '/'} or parsed.query or parsed.fragment:
         raise ValueError('JOHN_LOCAL_BRIDGE_URL tidak boleh memiliki path atau query.')
     port = parsed.port or 4720
@@ -102,9 +116,10 @@ def execute_local_machine(name, args, *, caller, read_config):
             payload['ttl_minutes'] = args['ttl_minutes']
         return bridge_request(raw_url, token, 'POST', '/policy', payload)
 
-    if action in {'list_dir', 'read_file', 'write_file', 'run_command'}:
+    if action in {'list_dir', 'read_file', 'write_file', 'run_command', 'brain_recall', 'brain_search'}:
         payload = {'op': action}
-        for key in ('path', 'content', 'command', 'cwd', 'reason', 'timeout_sec'):
+        for key in ('path', 'content', 'command', 'cwd', 'reason', 'timeout_sec',
+                    'query', 'domain', 'session', 'limit'):
             if key in args:
                 payload[key] = args[key]
         return bridge_request(raw_url, token, 'POST', '/request', payload)

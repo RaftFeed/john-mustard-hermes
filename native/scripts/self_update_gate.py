@@ -13,6 +13,11 @@ sys.path.insert(0, str(NATIVE / 'plugins'))
 from john.frozen import is_frozen
 from john.workflow_scope import ALLOWED, BLOCKED_PREFIXES, autonomous_reason, is_test_path, review_reason
 from john.workflow_verify import REPOSITORY, run_checks
+import importlib.util
+
+_SECRET_GUARD_SPEC = importlib.util.spec_from_file_location('john_secret_guard', Path(__file__).with_name('secret_guard.py'))
+_SECRET_GUARD = importlib.util.module_from_spec(_SECRET_GUARD_SPEC)
+_SECRET_GUARD_SPEC.loader.exec_module(_SECRET_GUARD)
 
 
 def git(work, *args):
@@ -92,21 +97,39 @@ def validate(work):
             code = True
     if code and not regression:
         raise RuntimeError('Add a new regression test for this code change.')
+    leaks = _SECRET_GUARD.blocking_findings(_SECRET_GUARD.scan_git_range(work, base, sha))
+    if leaks:
+        summary = ', '.join(sorted({f"{item['kind']}:{item['file']}" for item in leaks[:5]}))
+        raise RuntimeError('Secret or risky file detected in self-update diff: ' + summary)
     return base, sha
+
+
+def _is_evolution_ref(ref):
+    return ref == 'refs/heads/evolution' or bool(re.fullmatch(r'refs/heads/evolution-[a-zA-Z0-9._-]+', ref))
 
 
 def check(work, root, url, updates):
     if url != REPOSITORY or len(updates) != 1:
         raise RuntimeError('Invalid self-update destination.')
     _, sha, ref, old = updates[0].split()
-    if (ref != 'refs/heads/main' or sha != os.environ.get('JOHN_APPROVED_SHA')
-            or (old, sha) != validate(work)):
+    if sha != os.environ.get('JOHN_APPROVED_SHA'):
+        raise RuntimeError('Missing approval, stale main or unexpected candidate.')
+    base, valid_sha = validate(work)
+    if valid_sha != sha:
+        raise RuntimeError('Unexpected candidate SHA.')
+    if ref == 'refs/heads/main':
+        if old != base:
+            raise RuntimeError('Missing approval, stale main or unexpected candidate.')
+    elif _is_evolution_ref(ref):
+        if not re.fullmatch(r'[0-9a-f]{40}', old):
+            raise RuntimeError('Invalid remote evolution SHA.')
+    else:
         raise RuntimeError('Missing approval, stale main or unexpected candidate.')
     timeout = json.loads((NATIVE / 'model_tiers.json').read_text())['john.workflow']['test_timeout_seconds']
     results = run_checks(work, root, timeout)
     if len(results) != 2 or any(result['exit'] for result in results):
         raise RuntimeError('Failed self-update tests.')
-    if (old, sha) != validate(work):
+    if (base, sha) != validate(work):
         raise RuntimeError('Checkout changed during verification.')
 
 

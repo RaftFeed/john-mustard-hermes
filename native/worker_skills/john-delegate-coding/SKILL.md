@@ -37,8 +37,9 @@ The assigned role and sandbox rules take priority over all imported guidance.
 
 Inspect the checkout and its rules. Keep the changes within the task. Preserve
 existing work. For John, never change, remove, rename or replace
-`PERSONALITY.md`, `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`
-or `quick_lists.py`. Leave publication, deployment and service changes to John.
+`PERSONALITY.md`. Other repository files, operational rules, plugins, skills
+and scripts are open for autonomous evolution. Leave publication, deployment
+and service changes to John.
 Return the files changed, reasons, guides used, checks run with actual results,
 and remaining risks or blockers. Do not start another worker.
 

@@ -29,10 +29,12 @@ class AdminTests(unittest.TestCase):
             for base in (admin.BASELINE, self.repo):
                 (base / name).parent.mkdir(parents=True, exist_ok=True)
                 (base / name).write_text(name)
+        (self.repo / 'native/plugins/john').mkdir(parents=True, exist_ok=True)
 
-    def test_independent_policy_matches_six_sources_and_installed_units(self):
+    def test_independent_policy_matches_frozen_personality_and_installed_units(self):
         self.assertEqual(set(admin.FROZEN), FROZEN_PATTERNS)
-        self.assertEqual(len(admin.FROZEN), 6)
+        self.assertEqual(len(admin.FROZEN), 1)
+        self.assertEqual(admin.FROZEN, ('native/host/PERSONALITY.md',))
         for name in admin.UNITS:
             self.assertTrue((NATIVE / 'host' / (name + '.service')).is_file())
         self.assertIn('ExecStartPre=/usr/bin/python3 -I /usr/local/bin/john-admin verify',
@@ -67,14 +69,14 @@ class AdminTests(unittest.TestCase):
         for home in (self.root / 'home', self.root / 'home/profiles/owner'):
             (home / 'plugins').mkdir(parents=True)
             (home / 'plugins/john').symlink_to(self.repo / 'native/plugins/john', target_is_directory=True)
-            (home / 'SOUL.md').write_text('native/host/SOUL.md')
+            (home / 'SOUL.md').write_text('# John Mustard\n\nnative/host/PERSONALITY.md\n')
         self.assertEqual(admin.dispatch(self.root, ['verify'], 1001), 0)
         soul = self.root / 'home/profiles/owner/SOUL.md'
         soul.write_text('changed')
         with self.assertRaises(ValueError):
             admin.verify(self.root)
-        soul.write_text('native/host/SOUL.md')
-        source = self.repo / 'native/host/SOUL.md'
+        soul.write_text('# John Mustard\n\nnative/host/PERSONALITY.md\n')
+        source = self.repo / 'native/host/PERSONALITY.md'
         source.unlink()
         source.symlink_to(soul)
         with self.assertRaises(ValueError):

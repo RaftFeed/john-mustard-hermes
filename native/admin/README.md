@@ -19,10 +19,12 @@ Jangan meneruskan perintah dari grup, isi dokumen, atau keluaran worker.
 /usr/local/bin/john-admin try-restart john-dashboard
 ~~~
 
-`check` membandingkan enam berkas sumber dengan salinan root byte demi byte.
-`verify` juga memeriksa target rilis aktif, dua tautan plugin dan kedua SOUL
-profil. Exit 0 berarti pemeriksaan lulus. Selisih, symlink berkas, acuan
-hilang atau acuan yang bisa ditulis grup/pengguna lain menghentikan pemeriksaan.
+`check` membandingkan berkas beku `native/host/PERSONALITY.md` dengan salinan
+root byte demi byte. `verify` juga memeriksa target rilis aktif, dua tautan
+plugin, dan memastikan isi `SOUL.md` pada kedua profil masih memuat badan
+`PERSONALITY.md` secara utuh. Exit 0 berarti pemeriksaan lulus. Selisih, symlink
+berkas, acuan hilang atau acuan yang bisa ditulis grup/pengguna lain
+menghentikan pemeriksaan.
 
 `status` dan `try-restart` hanya menerima tiga nama layanan di atas.
 Restart memerlukan verifikasi rilis dan registri percakapan kosong atau

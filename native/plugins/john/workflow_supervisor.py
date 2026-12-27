@@ -491,28 +491,113 @@ def validate_candidate(home, work):
                     'validate', str(work)]).split()
 
 
+class PrePushError(RuntimeError):
+    """Error raised strictly before any remote mutation occurred."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _classify_push_stderr(stderr_text):
+    low = str(stderr_text or '').lower()
+    if any(k in low for k in ('permission denied', 'repository not found', 'could not read from remote', 'publickey')):
+        return 'ssh_auth_failed'
+    if any(k in low for k in ('pre-push', 'hook declined', 'failed self-update tests', 'secret or risky file')):
+        return 'pre_push_hook_failed'
+    if any(k in low for k in ('non-fast-forward', 'fetch first', 'updates were rejected')):
+        return 'main_drifted'
+    return ''
+
+
 def publish(home, root, row):
     """One normal push, with a mandatory hook from the installed release."""
     from .workflow_verify import REPOSITORY, git, git_environment, release_healthy
     proof = json.loads(row['evidence'])
     receipt = proof.get('john_audit') or {}
     if receipt.get('approved') is not True or receipt.get('binding') != approval_binding(row, proof):
-        raise RuntimeError('John audit missing or stale.')
+        raise PrePushError('audit_stale', 'John audit missing or stale.')
     base, sha = proof['baseline_sha'], proof['local_sha']
     work = root / row['task_id'] / 'worktree'
-    if (validate_candidate(home, work) != [base, sha] or not release_healthy(home, base)
-            or git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [base, 'refs/heads/main']):
-        raise RuntimeError('Candidate, active release or main changed since review.')
+    if validate_candidate(home, work) != [base, sha]:
+        raise PrePushError('candidate_invalid', 'Candidate changed since review.')
+    settings = policy(home)
+    publish_branch = str(proof.get('publish_branch') or settings.get('publish_branch') or 'main').strip()
+    if publish_branch != 'main' and not re.fullmatch(r'evolution(?:-[a-zA-Z0-9._-]+)?', publish_branch):
+        raise PrePushError('candidate_invalid', f'Unsupported publish branch: {publish_branch}')
     install = home.parents[2] if home.name == 'owner' else home.parent
     command([str(install / 'python'), '-I', str(install / 'code/native/scripts/self_update_gate.py'),
              'install', str(work)])
     hooks = work / '.git/john-hooks'
     if not os.access(hooks / 'pre-push', os.X_OK):
-        raise RuntimeError('Pre-push guard unavailable.')
-    subprocess.run(['git', '-C', str(work), '-c', 'core.hooksPath=' + str(hooks), 'push',
-                    REPOSITORY, sha + ':refs/heads/main'], check=True, capture_output=True,
-                   env={**git_environment(), 'JOHN_APPROVED_SHA': sha},
-                   timeout=2 * policy(home)['test_timeout_seconds'] + 90)
+        raise PrePushError('pre_push_hook_failed', 'Pre-push guard unavailable.')
+
+    if publish_branch != 'main':
+        target_branch = publish_branch
+        pushed_sha = sha
+        remote_line = git(work, 'ls-remote', REPOSITORY, 'refs/heads/' + target_branch).split()
+        if len(remote_line) == 2 and re.fullmatch(r'[0-9a-f]{40}', remote_line[0]):
+            remote_tip = remote_line[0]
+            try:
+                git(work, 'fetch', REPOSITORY, 'refs/heads/' + target_branch)
+                is_anc = subprocess.run(
+                    ['git', '-C', str(work), 'merge-base', '--is-ancestor', remote_tip, pushed_sha],
+                    capture_output=True, timeout=30,
+                ).returncode == 0
+                if not is_anc:
+                    rebase = subprocess.run(
+                        ['git', '-C', str(work), '-c', 'user.name=John Workflow',
+                         '-c', 'user.email=john-workflow@localhost', 'rebase', 'FETCH_HEAD'],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    if rebase.returncode == 0:
+                        pushed_sha = git(work, 'rev-parse', 'HEAD')
+                    else:
+                        subprocess.run(['git', '-C', str(work), 'rebase', '--abort'],
+                                       capture_output=True, timeout=30)
+                        target_branch = f'evolution-{row["task_id"]}'
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                target_branch = f'evolution-{row["task_id"]}'
+        target_ref = 'refs/heads/' + target_branch
+        try:
+            subprocess.run(['git', '-C', str(work), '-c', 'core.hooksPath=' + str(hooks), 'push',
+                            REPOSITORY, pushed_sha + ':' + target_ref],
+                           check=True, capture_output=True, text=True,
+                           env={**git_environment(), 'JOHN_APPROVED_SHA': pushed_sha},
+                           timeout=2 * settings['test_timeout_seconds'] + 90)
+        except subprocess.CalledProcessError as exc:
+            code = _classify_push_stderr(exc.stderr)
+            if code:
+                raise PrePushError(code, (exc.stderr or str(exc))[:240]) from exc
+            raise
+        if git(work, 'ls-remote', REPOSITORY, target_ref).split() != [pushed_sha, target_ref]:
+            raise RuntimeError('Unexpected remote revision after push.')
+        return {
+            'remote_main_sha': pushed_sha,
+            'local_sha': pushed_sha,
+            'publish_branch': target_branch,
+            'uncertain_effects': False,
+        }
+
+    if not release_healthy(home, base):
+        raise PrePushError('release_unhealthy', 'Active release is not healthy at baseline.')
+    if git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [base, 'refs/heads/main']:
+        raise PrePushError('main_drifted', 'Remote main changed since review.')
+    try:
+        subprocess.run(['git', '-C', str(work), '-c', 'core.hooksPath=' + str(hooks), 'push',
+                        REPOSITORY, sha + ':refs/heads/main'], check=True, capture_output=True, text=True,
+                       env={**git_environment(), 'JOHN_APPROVED_SHA': sha},
+                       timeout=2 * settings['test_timeout_seconds'] + 90)
+    except subprocess.CalledProcessError as exc:
+        code = _classify_push_stderr(exc.stderr)
+        if code:
+            try:
+                still_base = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() == [base, 'refs/heads/main']
+            except Exception:
+                still_base = False
+            if still_base:
+                raise PrePushError(code, (exc.stderr or str(exc))[:240]) from exc
+        raise
     if git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [sha, 'refs/heads/main']:
         raise RuntimeError('Unexpected remote revision after push.')
     return {'remote_main_sha': sha}
@@ -538,6 +623,13 @@ def release_tick(workflow, home, root):
         try:
             _sync_planned_scope(root / row['task_id'], workflow, row)
             result = publish(home, root, row)
+        except PrePushError as exc:
+            workflow.publish_result(row, {
+                'pre_push_failure': True,
+                'publish_error': exc.code,
+                'publish_detail': str(exc)[:240],
+                'uncertain_effects': False,
+            }, pushed=False)
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
             workflow.publish_result(row, {}, pushed=False)
         else:

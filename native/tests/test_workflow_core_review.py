@@ -21,7 +21,6 @@ CLOSED = (
     'native/plugins/john/locks.py', 'native/plugins/john/local_machine.py', 'native/plugins/john/frozen.py',
     'native/plugins/john/workflow.py', 'native/plugins/john/workflow_scope.py',
     'native/plugins/john/workflow_verify.py', 'native/plugins/john/workflow_supervisor.py',
-    'native/plugins/john/jobs.py', 'native/plugins/john/agenda.py', 'native/plugins/john/quick_lists.py',
     'native/plugins/john/__init__.py', 'native/plugins/john/plugin.yaml', 'native/plugins/john_hour/__init__.py',
     'native/scripts/self_update_gate.py', 'native/scripts/workflow_sandbox.py', 'native/scripts/workflow_operator.py',
     'native/scripts/owner_approvals.py', 'native/scripts/owner_transport_identity.py',

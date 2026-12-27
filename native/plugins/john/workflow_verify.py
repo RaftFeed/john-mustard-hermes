@@ -25,12 +25,23 @@ def _load_test_runtime():
 
 def git_environment():
     """Use existing intended-repository identity, without reading/copying keys."""
-    key = Path.home() / '.ssh/john-native-github'
+    key_env = os.environ.get('JOHN_GITHUB_SSH_KEY', '').strip()
+    key = Path(key_env).expanduser() if key_env else (Path.home() / '.ssh/john-native-github')
     if not key.is_file():
         raise RuntimeError('Provisioned John GitHub identity unavailable.')
-    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_SSH_COMMAND': shlex.join([
+    ssh_cmd = [
         'ssh', '-i', str(key), '-o', 'IdentitiesOnly=yes', '-o',
-        'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes'])}
+        'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes',
+    ]
+    known_hosts_env = os.environ.get('JOHN_GITHUB_KNOWN_HOSTS', '').strip()
+    known_hosts = (
+        Path(known_hosts_env).expanduser()
+        if known_hosts_env
+        else (Path.home() / '.local/share/john-native/private/github_known_hosts')
+    )
+    if known_hosts.is_file():
+        ssh_cmd.extend(['-o', 'UserKnownHostsFile=' + str(known_hosts)])
+    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_SSH_COMMAND': shlex.join(ssh_cmd)}
 
 
 def run(argv, *, cwd=None, env=None, timeout=30):

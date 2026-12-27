@@ -10,9 +10,15 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   `john_hour` and a separate read-only Personal WA sidecar. Legacy `src/`
   behavior is not the specification for the native runtime.
 - Zero npm dependencies; Node.js 22+ built-ins only (ADR 001).
-- Frozen files require explicit owner authorization: `PERSONALITY.md`,
-  `SECRETARY_RULES.md`, `SOUL.md`, `agenda.py`, `jobs.py`, `quick_lists.py`.
-  `frozen.py` and workflow verification enforce this boundary.
+- Frozen files: ONLY `native/host/PERSONALITY.md` requires explicit owner authorization (`frozen.py`, `workflow_sandbox.py`, `john_admin.py`). `SECRETARY_RULES.md`, `SOUL.md`, `OWNER_SOUL.md`, `agenda.py`, `jobs.py`, and `quick_lists.py` are open for autonomous evolution. `native/host/SOUL.md` remains intact for family/group `default` profile and legacy VPS `john-admin` compatibility until root upgrades `/usr/local/bin/john-admin`.
+- Owner Jarvis profile: `delegation` re-enabled (`max_concurrent_children=3`, `max_spawn_depth=2`), `agent.auto_recovery_cycles=2`, `terminal.timeout=300`, `compression.enabled=true` (`0.50`), `skills.write_approval=false`, `memory.write_approval=false`, `memory_char_limit=8000`, `user_char_limit=3000`.
+- Autonomous self-evolution pushes to branch `evolution` (never force-pushes `main`) via `native/scripts/evolve_push.py` or `john_workflow` (`publish_branch: "evolution"`), protected by `native/scripts/secret_guard.py`. Pre-push failures (`PrePushError`: `main_drifted`, `ssh_auth_failed`, `audit_stale`, `pre_push_hook_failed`) keep `uncertain_effects=false`.
+- Direct DM shortcut `gas` is removed from `workflow_dm.py` (`acc`, `lanjut`, `setujui` remain).
+- `workflow_verify.py` pins `UserKnownHostsFile` when `github_known_hosts` exists and supports `JOHN_GITHUB_SSH_KEY`.
+- `native/scripts/boot_watchdog.py` + `native/host/john-watchdog.service` provide anti-brick rollback to `last-healthy-release.json`.
+- `native/scripts/apply_vps_jarvis.py` repairs VPS `~/.ssh/config` (`Host github.com` -> `john-native-github`), creates `~/projects/` & `~/john-workspace/`, cancels stuck tasks, and prints root commands for `john-admin`.
+- New on-demand skills in `skills/`: `john-secretary`, `john-jarvis-ops`, `john-web-scraping`, `john-video-pipeline`, `john-laptop-bridge`.
+- Tailscale laptop broker (`native/local_machine/`): accepts loopback (`127.0.0.1`/`localhost`) and Tailscale CGNAT (`100.64.0.0/10`) only, blocks risky files (`.env`, keys, `*.pem`), redacts secrets on egress via `secret_guard.py`, supports `remote.disabled` kill switch, `audit.jsonl`, `versions/` pre-write snapshots, `brain_recall`/`brain_search` ops, `laptop_broker.py` SSH `ForceCommand` mode, and `start_tailscale_bridge.ps1`.
 - Todo alerts use `⏰ _[H-1 DEADLINE]_` / `⏰ _[⚠️DEADLINE⚠️]_`, `🔔 *<title>*`,
   then `Senin, DD-MM-YYYY • HH.MM WIB` and optional description in tree branches.
   Neither alert includes a TERLEWAT line. Quick lists retain their overdue badge.
@@ -240,6 +246,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+- 2026-12-27: Full Jarvis refactor completed: PERSONALITY.md-only freeze + OWNER_SOUL.md, owner profile unlocked (delegation/300s/compression/memory limits), screenshot fixes (gas removed, SSH known_hosts, PrePushError uncertain_effects=false, evolution branch), secret_guard + evolve_push + boot_watchdog + apply_vps_jarvis, 5 Jarvis skills, Tailscale brain-style laptop broker.
 - 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active.
   Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).
 - 2026-12-27: 128 guides installed. WA delegation, skill reads, tests and John audit passed on all three workers.

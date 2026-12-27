@@ -11,10 +11,29 @@ import sys
 
 BASELINE = Path('/etc/john-native/frozen')
 FROZEN = (
-    'native/host/PERSONALITY.md', 'native/host/SECRETARY_RULES.md', 'native/host/SOUL.md',
-    'native/plugins/john/agenda.py', 'native/plugins/john/jobs.py', 'native/plugins/john/quick_lists.py',
+    'native/host/PERSONALITY.md',
 )
 UNITS = ('john-native', 'john-dashboard', 'john-personal-wa')
+
+
+def _personality_body(raw_bytes):
+    """Extract the immutable personality body after the first markdown heading."""
+    text = raw_bytes.decode('utf-8')
+    lines = text.splitlines()
+    if lines and lines[0].lstrip().startswith('# '):
+        lines = lines[1:]
+    return '\n'.join(lines).strip()
+
+
+def _compare_personality_in_soul(home, baseline_path):
+    _trusted(baseline_path)
+    soul = home / 'SOUL.md'
+    if soul.resolve(strict=True) != soul or not soul.is_file():
+        raise ValueError('Invalid SOUL.md path.')
+    expected_body = _personality_body(baseline_path.read_bytes())
+    actual_text = soul.read_text(encoding='utf-8')
+    if expected_body not in actual_text:
+        raise ValueError('SOUL.md does not preserve frozen PERSONALITY.md body.')
 
 
 def _trusted(path):
@@ -49,8 +68,9 @@ def verify(root):
     if release.parent != root / 'releases' or not (root / 'code').is_symlink():
         raise ValueError('Unexpected release link.')
     check(release)
+    baseline_personality = BASELINE / 'native/host/PERSONALITY.md'
     for home in (root / 'home', root / 'home/profiles/owner'):
-        _compare(home, 'SOUL.md', 'native/host/SOUL.md')
+        _compare_personality_in_soul(home, baseline_personality)
         if (home / 'plugins/john').resolve(strict=True) != release / 'native/plugins/john':
             raise ValueError('Unexpected plugin target.')
 

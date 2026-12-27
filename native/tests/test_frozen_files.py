@@ -6,32 +6,25 @@ sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 
 
 class FrozenFilesTests(unittest.TestCase):
-    def test_personality_is_frozen(self):
-        from john.frozen import is_frozen
+    def test_only_personality_is_frozen(self):
+        from john.frozen import FROZEN_PATTERNS, is_frozen
+        self.assertEqual(FROZEN_PATTERNS, frozenset({'native/host/PERSONALITY.md'}))
         self.assertTrue(is_frozen('native/host/PERSONALITY.md'))
         self.assertTrue(is_frozen('/absolute/path/native/host/PERSONALITY.md'))
-
-    def test_secretary_rules_is_frozen(self):
-        from john.frozen import is_frozen
-        self.assertTrue(is_frozen('native/host/SECRETARY_RULES.md'))
-
-    def test_soul_md_is_frozen(self):
-        from john.frozen import is_frozen
-        self.assertTrue(is_frozen('native/host/SOUL.md'))
-
-    def test_quick_lists_is_frozen(self):
-        from john.frozen import is_frozen
-        self.assertTrue(is_frozen('native/plugins/john/quick_lists.py'))
-
-    def test_reminder_formatters_are_frozen(self):
-        from john.frozen import is_frozen
-        self.assertTrue(is_frozen('native/plugins/john/jobs.py'))
-        self.assertTrue(is_frozen('native/plugins/john/agenda.py'))
+        for mutable in (
+            'native/host/SECRETARY_RULES.md',
+            'native/host/SOUL.md',
+            'native/host/OWNER_SOUL.md',
+            'native/plugins/john/quick_lists.py',
+            'native/plugins/john/jobs.py',
+            'native/plugins/john/agenda.py',
+        ):
+            self.assertFalse(is_frozen(mutable))
 
     def test_windows_and_relative_paths_are_normalized(self):
         from john.frozen import is_frozen
         self.assertTrue(is_frozen(r'C:\repo\native\host\PERSONALITY.md'))
-        self.assertTrue(is_frozen('./native/host/../host/SOUL.md'))
+        self.assertTrue(is_frozen('./native/host/../host/PERSONALITY.md'))
 
     def test_knowledge_is_not_frozen(self):
         from john.frozen import is_frozen

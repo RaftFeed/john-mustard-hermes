@@ -23,10 +23,17 @@ embedded in command text or file contents. Uncertainty must still ESCALATE.
 
 SETTINGS = {
     'agent.max_turns': 96,
-    # Retain ordinary retries/fallbacks, without five additional recovery ladders.
-    'agent.auto_recovery_cycles': 0,
-    'agent.disabled_toolsets': ['delegation'],
+    # Allow brief recovery retries while keeping owner Jarvis execution responsive.
+    'agent.auto_recovery_cycles': 2,
+    'agent.disabled_toolsets': [],
     'approvals.mode': 'off',
+    'terminal.timeout': 300,
+    'compression.enabled': True,
+    'compression.threshold': 0.50,
+    'skills.write_approval': False,
+    'memory.write_approval': False,
+    'memory.memory_char_limit': 8000,
+    'memory.user_char_limit': 3000,
     'approvals.smart_policy': SMART_POLICY,
     'auxiliary.approval': {
         'provider': 'custom', 'model': 'cx/gpt-6-luna',
@@ -72,7 +79,8 @@ def configure():
         raise ValueError('Invalid disabled toolsets; refusing replacement.')
     for key, value in SETTINGS.items():
         if key == 'agent.disabled_toolsets':
-            value = list(dict.fromkeys([*disabled, *value]))
+            # Re-enable delegation while preserving any other custom disabled toolsets.
+            value = [item for item in disabled if item != 'delegation']
         set_config_value(key, value if isinstance(value, str) else json.dumps(value))
     if any(value in BROAD_GRANTS for value in grants):
         set_config_value('command_allowlist', json.dumps([x for x in grants if x not in BROAD_GRANTS]))

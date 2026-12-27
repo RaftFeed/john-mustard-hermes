@@ -157,7 +157,7 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
         worker.status.return_value = [
             {'task_id': 't_plan01', 'state': 'awaiting_plan', 'plan_sha12': 'abcdef123456'}
         ]
-        for word in ('gas', 'Gas', 'acc', 'lanjut'):
+        for word in ('acc', 'lanjut'):
             worker.approve_plan.reset_mock()
             with patch.object(dm.workflow_tool, 'ensure_supervisor') as mock_sup:
                 self.capture(word)
@@ -169,6 +169,10 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
                 self.assertTrue(owner.owner)
                 self.assertEqual(args, ['t_plan01', 'abcdef123456', 'wa-123'])
                 mock_sup.assert_called_once()
+        # 'gas' shortcut was intentionally removed.
+        for word in ('gas', 'Gas'):
+            self.capture(word)
+            self.assertIsNone(self.admit(word))
         # Supervisor setup failure falls back cleanly like explicit acc.
         worker.approve_plan.reset_mock()
         worker.supervisor_setup.reset_mock()
@@ -184,7 +188,7 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
         worker.status.return_value = [
             {'task_id': 't_app01', 'state': 'awaiting_approval', 'sha12': '012345abcdef'}
         ]
-        for word in ('setujui', 'Setujui', 'gas'):
+        for word in ('setujui', 'Setujui'):
             worker.approve.reset_mock()
             self.capture(word)
             res = self.admit(word)
@@ -194,6 +198,8 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
             owner, *args = worker.approve.call_args.args
             self.assertTrue(owner.owner)
             self.assertEqual(args, ['t_app01', '012345abcdef', 'wa-123'])
+        self.capture('gas')
+        self.assertIsNone(self.admit('gas'))
 
     def test_shortcut_rejects_ambiguous_missing_or_mismatched_states(self):
         worker = self.workflow.return_value
@@ -207,20 +213,10 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
         self.assertEqual(res['action'], 'handled')
         self.assertIn('<id> <sha12>', res['reply'])
 
-        # 1 awaiting_plan + 1 awaiting_approval with 'gas' -> ambiguous.
-        worker.status.return_value = [
-            {'task_id': 't_a', 'state': 'awaiting_plan', 'plan_sha12': '111111111111'},
-            {'task_id': 't_b', 'state': 'awaiting_approval', 'sha12': '222222222222'},
-        ]
-        self.capture('gas')
-        res = self.admit('gas')
-        self.assertEqual(res['action'], 'handled')
-        self.assertIn('<id> <sha12>', res['reply'])
-
         # Zero matching jobs.
         worker.status.return_value = []
-        self.capture('gas')
-        res = self.admit('gas')
+        self.capture('acc')
+        res = self.admit('acc')
         self.assertEqual(res['action'], 'handled')
         self.assertIn('<id> <sha12>', res['reply'])
 
@@ -245,21 +241,21 @@ assert.equal(extract({forwardingScore: 1}, false).isForwarded, true);
         worker.approve.assert_not_called()
 
     def test_shortcut_rejects_unverified_trailing_newline_or_non_owner(self):
-        # Trailing newline or extra words must not match shortcut.
-        for bad_text in ('gas\n', 'gas dong', 'lanjutkan'):
+        # Trailing newline, extra words, or removed 'gas' shortcut must not match.
+        for bad_text in ('gas', 'gas\n', 'gas dong', 'lanjutkan', 'acc\n'):
             self.capture(bad_text)
             self.assertIsNone(self.admit(bad_text))
         # Malformed explicit prefix is consumed with format hint, never approved.
         self.capture('acc t_nope')
         self.assertEqual(self.admit('acc t_nope')['action'], 'handled')
         # Forwarded / quoted / non-owner DM rejected.
-        self.capture('gas', raw_message={**self.raw, 'body': 'gas', 'isForwarded': True})
-        res = self.admit('gas')
+        self.capture('acc', raw_message={**self.raw, 'body': 'acc', 'isForwarded': True})
+        res = self.admit('acc')
         self.assertEqual(res['action'], 'handled')
-        self.capture('gas', reply_to_text='quoted')
-        res = self.admit('gas')
+        self.capture('acc', reply_to_text='quoted')
+        res = self.admit('acc')
         self.assertEqual(res['action'], 'handled')
         with patch.dict(self.source, {'chat_id': '999@lid', 'user_id': '999@lid'}):
-            self.capture('gas')
-            self.assertIsNone(self.admit('gas'))
+            self.capture('acc')
+            self.assertIsNone(self.admit('acc'))
         self.workflow.assert_not_called()

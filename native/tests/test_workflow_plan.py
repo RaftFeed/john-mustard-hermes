@@ -83,10 +83,10 @@ class PlanTests(unittest.TestCase):
 
     def test_scope_names_every_reason_a_worker_would_be_stopped_later(self):
         reasons = {p['path']: p['reason'] for p in check_scope([
-            'native/scripts/deploy_host.py', 'native/plugins/john/jobs.py', 'native/plugins/john/identity.py',
+            'native/scripts/deploy_host.py', 'native/host/PERSONALITY.md', 'native/plugins/john/identity.py',
             'native/worker_skills/ponytail.md', '../etc/passwd', '/abs.py', 'skills/john-self-update/SKILL.md'], ROOT)}
         self.assertEqual(len(reasons), 7)
-        self.assertIn('frozen', reasons['native/plugins/john/jobs.py'])
+        self.assertIn('frozen', reasons['native/host/PERSONALITY.md'])
         self.assertIn('worker_skills', reasons['native/worker_skills/ponytail.md'])
         self.assertEqual(check_scope([SAMPLE, SAMPLE_TEST, 'docs/notes.md'], ROOT), [])
         self.assertTrue(check_scope([f'native/plugins/john/m{i}.py' for i in range(41)], ROOT))

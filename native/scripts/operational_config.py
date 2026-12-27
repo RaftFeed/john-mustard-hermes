@@ -24,8 +24,11 @@ def drift(config, profile):
         actual = config
         for part in key.split('.'):
             actual = actual.get(part) if isinstance(actual, dict) else None
-        if key == 'agent.disabled_toolsets' and isinstance(actual, list) and set(expected).issubset(actual):
-            continue
+        if key == 'agent.disabled_toolsets' and isinstance(actual, list):
+            if not expected and 'delegation' not in actual:
+                continue
+            if expected and set(expected).issubset(actual):
+                continue
         if actual != expected:
             differences.append(key)
     return differences
