@@ -237,8 +237,10 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Current Status & Next Steps
 - Live is `2dc7385`. Deploy of `3129eb0` failed in CI on `test_heartbeat` and `test_knowledge` (they propose changes to files that are no longer frozen).
-- Active Work (`main`): owner chose root on VPS plus off-host backup, live `evolution` releases with rollback, laptop SSH as `rafid`, and approval for spending, third-party messages, permanent deletion and access changes.
-  Design awaits owner approval in `.plans/john-jarvis-autonomy-spec.md`. Next after approval: write the plan, then its step 1. Nothing implemented yet.
+- Active Work (`main`): spec `.plans/john-jarvis-autonomy-spec.md`. Owner chose `main` as the only live branch, VPS root, laptop SSH as `rafid`,
+  automatic delegation of substantial coding, and approval for spending, third-party messages, permanent deletion and access changes.
+  Off-host backup and paid media services are deferred. Remove the `evolution` path. Nothing implemented yet.
+  Next after owner go-ahead: `docs/superpowers/plans/2026-12-27-john-jarvis-phase-1.md`, Task 1.
 
 ## Recent Checkpoints
 - 2026-12-27: Jarvis refactor committed, NOT deployed (CI failed; watchdog unwired, OWNER_SOUL tool names corrupted): PERSONALITY.md-only freeze + OWNER_SOUL.md, owner profile unlocked (delegation/300s/compression/memory limits), screenshot fixes (gas removed, SSH known_hosts, PrePushError uncertain_effects=false, evolution branch), secret_guard + evolve_push + boot_watchdog + apply_vps_jarvis, 5 Jarvis skills, Tailscale brain-style laptop broker.

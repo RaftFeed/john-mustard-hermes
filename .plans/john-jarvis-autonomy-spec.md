@@ -1,6 +1,6 @@
 # John sebagai agen otonom penuh (Jarvis)
 
-Status: menunggu persetujuan owner. Belum ada yang diimplementasikan.
+Status: keputusan desain lengkap. Belum ada yang diimplementasikan.
 Tanggal: 2026-12-27.
 Setelah disetujui, dokumen ini menggantikan `john-autonomy-spec.md` dan
 `john-self-update-spec.md` pada poin yang bertentangan.
@@ -15,9 +15,11 @@ Kerusakan boleh terjadi selama perubahannya ada di GitHub dan bisa dipulihkan.
 
 | Topik | Keputusan |
 |---|---|
-| Kuasa VPS | Root penuh, disertai backup di luar VPS |
+| Kuasa VPS | Root penuh. Backup luar ditunda sampai owner punya host sendiri |
 | Berkas beku | Hanya `native/host/PERSONALITY.md` |
-| Evolusi diri | Push ke `evolution`, langsung live, rollback otomatis |
+| Evolusi diri | `main` satu-satunya versi live, tanpa menunggu review, rollback otomatis |
+| Coding | Otomatis delegate untuk pekerjaan substansial atau saat diminta |
+| ElevenLabs dan Modal | Hanya contoh kemampuan, bukan syarat |
 | Laptop | SSH tetap memakai akun `rafid` |
 | Wajib izin | Keluar uang, pesan ke orang lain, hapus data permanen, ubah akses atau kredensial |
 
@@ -36,7 +38,9 @@ Kerusakan boleh terjadi selama perubahannya ada di GitHub dan bisa dipulihkan.
 4. Watchdog tidak terhubung: tidak ada `OnFailure` di unit mana pun dan unitnya
    belum terpasang. Skripnya juga dibaca dari rilis yang mungkin sedang rusak.
 5. `NoNewPrivileges=true` memblokir `sudo`. Approval owner sudah `off`.
-6. Penerima deploy dan workflow hanya mengenal `main`. Branch `evolution` belum ada.
+6. Penerima deploy dan workflow hanya mengenal `main`, sedangkan `3129eb0`
+   mengarahkan hasil kerja John ke `evolution`, yang tidak pernah di-deploy.
+   Jalur lama `john_workflow` ke `main` sudah pernah berhasil sampai live.
 7. Tidak ditemukan jadwal backup John di crontab atau timer pengguna.
 8. Key ElevenLabs dan Modal belum ada di `.env` owner.
 9. SSH laptop aktif sebagai `rafid`, anggota Administrators. Firewall hanya
@@ -87,25 +91,45 @@ Kerusakan boleh terjadi selama perubahannya ada di GitHub dan bisa dipulihkan.
 
 ### 4. Evolusi diri
 
-1. John bekerja di clone terpisah pada branch `evolution`, bukan di rilis aktif.
-2. Tes lokal lulus, `secret_guard` lulus, `PERSONALITY.md` tidak berubah.
-3. Commit dan push ke `evolution`. Push gagal berarti tidak ada deploy.
-4. GitHub Actions yang sudah ada mengetes, lalu memanggil penerima di VPS.
-   Pemicu deploy dan pemeriksaan penerima dipindah dari `main` ke `evolution`.
-5. Deployer membuat snapshot database, menunggu percakapan idle, mengaktifkan
-   rilis, memeriksa kesehatan, dan rollback jika gagal.
-6. John mengirim hasil ke DM owner: ringkasan, SHA, status tes, dan status live.
+`main` adalah satu-satunya versi live, untuk perubahan John maupun coding manual
+owner di laptop.
 
-Aturan branch: `evolution` adalah satu-satunya branch yang live. Push ke `main`
-hanya menjalankan CI. Perubahan manual owner masuk lewat merge ke `evolution`.
-Setelah direview, owner memajukan `main` ke `evolution`.
+1. John mendelegasikan perubahan repo lewat `john_workflow`. Worker bekerja di
+   clone terisolasi dari `main` terbaru.
+2. Seluruh tes dijalankan di VPS, lalu John mengaudit diff. Gagal berarti
+   `main` tidak tersentuh.
+3. `secret_guard` lulus dan `PERSONALITY.md` tidak berubah.
+4. Supervisor push biasa ke `main`. Force-push tidak pernah dipakai.
+5. GitHub Actions mengetes lagi dan memanggil penerima di VPS. Deployer
+   mengaktifkan rilis, memeriksa kesehatan, dan rollback jika gagal.
+6. Deployer mengirim hasilnya ke DM owner.
+
+Kandidat tidak di-push sebagai branch sementara ke GitHub. Tes di VPS lebih
+lengkap daripada CI, dan jalur ini sudah terbukti.
+
+Jika owner push ke `main` saat John bekerja, kandidat di-rebase ke `main` baru,
+lalu dites dan diaudit ulang, paling banyak dua kali. Konflik dilaporkan ke owner.
+
+Perlindungan fitur lama: setiap perubahan kode wajib membawa tes baru, dan tes
+lama tidak boleh dilemahkan. `self_update_gate.py` sudah menegakkan keduanya.
+
+Pembagian kerja coding:
+
+| Permintaan | Tindakan John |
+|---|---|
+| "delegate", atau menyebut Codex, agy, opencode | Selalu delegate |
+| Fitur, bugfix, refactor, proyek baru, semua perubahan repo John | Otomatis delegate, lalu diaudit |
+| Skrip sekali pakai, scraping, perintah kecil | Langsung dikerjakan |
+
+Skill dari `skill_manage` aktif seketika di profil dan harus disalin ke repo.
 
 Watchdog: `OnFailure` pada `john-native.service` memanggil salinan milik root di
 luar direktori rilis. Jika rilis sehat terakhir juga gagal, watchdog berhenti
-setelah satu percobaan dan memberi tahu lewat jalur selain WhatsApp.
+setelah satu percobaan.
 
-Batasnya: health check tidak menangkap bug logika. Rollback kode tidak menarik
-pesan terkirim. Pemulihan database adalah langkah manual dari snapshot.
+Batasnya: tes hanya melindungi perilaku yang punya tes. Health check tidak
+menangkap bug logika. Rollback kode tidak menarik pesan terkirim atau
+memulihkan data.
 
 ### 5. Tindakan wajib izin
 
@@ -115,10 +139,10 @@ error berarti tidak dijalankan.
 
 | Kategori | Dikenali dari | Batas keras di luar VPS |
 |---|---|---|
-| Keluar uang | checkout, langganan, pekerjaan berbayar di atas plafon | plafon Modal, batas kredit key ElevenLabs |
+| Keluar uang | checkout, langganan, pekerjaan berbayar di atas plafon | plafon di akun penyedia |
 | Pesan ke orang lain | tujuan di luar owner dan penerima yang sudah disetujui, termasuk POST langsung ke bridge `:3010` | tidak ada |
-| Hapus permanen | hapus database, vault, backup, volume Docker, repo | backup yang tidak bisa dihapus dari VPS |
-| Akses dan kredensial | SSH, sudoers, firewall, Tailscale, whitelist, token | proteksi branch `main` |
+| Hapus permanen | hapus database, vault, backup, volume Docker, repo | belum ada sampai backup luar tersedia |
+| Akses dan kredensial | SSH, sudoers, firewall, Tailscale, whitelist, token | tidak ada |
 
 - Pengingat, briefing, dan balasan rutin yang sudah dikonfigurasi tidak meminta
   izin ulang. Penerima Threads referral yang ada dianggap sudah disetujui.
@@ -154,32 +178,28 @@ Risiko yang diterima owner: kompromi VPS atau John yang tertipu berarti akses ke
 seluruh akun `rafid`, termasuk sesi login dan kemungkinan hak admin. Log dan kill
 switch melacak dan memutus akses, bukan mencegah.
 
-### 7. Video dan media
+### 7. Layanan baru
 
-- Key ElevenLabs: izin text-to-speech saja, dengan batas kredit.
-- Modal: environment khusus John dengan budget bulanan.
-- Owner membuat kedua key dan mengisinya sendiri ke `.env` owner.
-- Alur: naskah, suara, render, `ffprobe`, lalu kirim MP4 ke DM owner.
+Tidak ada layanan berbayar yang wajib. Saat owner meminta kemampuan baru, John
+memasang tool atau MCP, menulis skill, dan menyebut key yang dibutuhkan. Owner
+mengisi key sendiri ke `.env`, dengan plafon di akun penyedia.
 
-### 8. Backup
+### 8. Data
 
-- Harian: snapshot SQLite, knowledge, vault, konfigurasi, dan unit systemd.
-  `.env` dan kredensial hanya masuk dalam bentuk terenkripsi.
-- Tujuan: object storage dengan versi atau retensi terkunci. Kredensial VPS
-  hanya bisa menambah, tidak bisa menghapus.
-- Laptop bukan tujuan utama karena John juga punya akses ke sana.
-- Backup layanan lain di VPS berada di luar scope ini, padahal root John bisa
-  memengaruhinya.
-- Uji pemulihan ke direktori sementara wajib lulus sebelum `sudo` dibuka.
+- GitHub menyimpan kode dan skill. Database, chat, dan `.env` tidak masuk Git.
+- Snapshot lokal dibuat sebelum setiap deploy memakai `native/scripts/backup.py`.
+  Simpan tujuh terakhir. Uji pemulihan ke direktori sementara wajib lulus
+  sebelum `sudo` dibuka.
+- Risiko yang diterima: snapshot lokal hilang jika VPS hilang atau dihapus oleh
+  proses root, termasuk John.
 
 ## Urutan kerja
 
-1. **Hidupkan Jarvis.** Perbaiki dua tes, prompt, path skill, dan `john-admin`.
-   Deploy lewat jalur `main` yang sekarang.
-2. **Jaring pengaman.** Backup, uji pemulihan, watchdog, hook izin, tes batas profil.
-3. **Kuasa penuh.** Hapus `NoNewPrivileges`, lalu pindahkan deploy ke `evolution`.
-4. **Laptop.** Wrapper, log, kill switch, uji pembatasan key.
-5. **Media.** Aktif setelah owner mengisi key.
+1. **Hidupkan Jarvis.** Tes, prompt, routing coding, jalur `main`, `john-admin`.
+   Rencana: `docs/superpowers/plans/2026-12-27-john-jarvis-phase-1.md`.
+2. **Jaring pengaman dan kuasa penuh.** Snapshot, watchdog, hook izin, tes batas
+   profil, sinkronisasi skill ke repo, lalu hapus `NoNewPrivileges`.
+3. **Laptop.** Wrapper, log, kill switch, uji pembatasan key.
 
 Dua tes pada langkah 1 mengubah perilaku yang sudah diputuskan owner. Tes
 diarahkan ke `PERSONALITY.md`, bukan dihapus atau dilonggarkan.
@@ -194,17 +214,14 @@ diarahkan ke `PERSONALITY.md`, bukan dihapus atau dilonggarkan.
 5. Rilis dengan push gagal tidak pernah aktif.
 6. Setiap kategori wajib izin meminta persetujuan, dan timeout berarti batal.
 7. Perubahan pada `PERSONALITY.md` ditolak di hook, push, dan deploy.
-8. Backup berhasil dipulihkan, dan VPS tidak dapat menghapus salinannya.
+8. Snapshot lokal berhasil dipulihkan ke direktori sementara.
 9. Kill switch memutus John dari laptop. Cron dan grup tidak dapat memakainya.
 10. Pengingat, briefing, dan format daftar yang ada tetap lulus tesnya.
 
 ## Yang dibutuhkan dari owner
 
-- Memilih penyedia backup. Usulan: Cloudflare R2 atau Backblaze B2.
-- Membuat key ElevenLabs dan environment Modal, termasuk plafonnya.
-- Menjalankan satu skrip admin di laptop untuk kill switch dan key.
-- Mengaktifkan proteksi branch `main`. Ketersediaannya untuk repo privat
-  bergantung pada paket GitHub.
+- Menjalankan satu skrip admin di laptop pada tahap 3.
+- Backup luar VPS saat host sendiri sudah siap.
 
 ## Di luar scope
 
@@ -218,5 +235,3 @@ otomatis, dan perubahan kepribadian.
 - [Konfigurasi OpenSSH Windows](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration)
 - [sshd(8)](https://man.openbsd.org/sshd.8)
 - [Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh)
-- [API key ElevenLabs](https://elevenlabs.io/docs/overview/administration/workspaces/api-keys)
-- [Budget Modal](https://modal.com/docs/guide/budgets)
