@@ -58,6 +58,7 @@ class OwnerApprovalTests(unittest.TestCase):
             expected['agent'] = {'max_turns': 96, 'auto_recovery_cycles': 2,
                                  'disabled_toolsets': []}
             expected['terminal'] = {'timeout': 300}
+            expected['delegation'] = {'max_spawn_depth': 2, 'max_concurrent_children': 3}
             expected['compression'] = {'enabled': True, 'threshold': 0.50}
             expected['skills'] = {'write_approval': False}
             expected['memory'] = {'write_approval': False, 'memory_char_limit': 8000, 'user_char_limit': 3000}

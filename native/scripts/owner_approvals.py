@@ -28,6 +28,8 @@ SETTINGS = {
     'agent.disabled_toolsets': [],
     'approvals.mode': 'off',
     'terminal.timeout': 300,
+    'delegation.max_spawn_depth': 2,
+    'delegation.max_concurrent_children': 3,
     'compression.enabled': True,
     'compression.threshold': 0.50,
     'skills.write_approval': False,

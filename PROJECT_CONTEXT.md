@@ -10,7 +10,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   `john_hour` and a separate read-only Personal WA sidecar. Legacy `src/`
   behavior is not the specification for the native runtime.
 - Zero npm dependencies; Node.js 22+ built-ins only (ADR 001).
-- Frozen files: ONLY `native/host/PERSONALITY.md` requires explicit owner authorization (`frozen.py`, `workflow_sandbox.py`, `john_admin.py`). `SECRETARY_RULES.md`, `SOUL.md`, `OWNER_SOUL.md`, `agenda.py`, `jobs.py`, and `quick_lists.py` are open for autonomous evolution. `native/host/SOUL.md` remains intact for family/group `default` profile and legacy VPS `john-admin` compatibility until root upgrades `/usr/local/bin/john-admin`.
+- Frozen files: ONLY `native/host/PERSONALITY.md` requires explicit owner authorization (`frozen.py`, `workflow_sandbox.py`, `john_admin.py`). `SECRETARY_RULES.md`, `SOUL.md`, `OWNER_SOUL.md`, `agenda.py`, `jobs.py`, and `quick_lists.py` are open for autonomous evolution. `native/host/SOUL.md` remains intact for family/group `default` profile and as the base prompt.
 - Owner Jarvis profile: `delegation` re-enabled (`max_concurrent_children=3`, `max_spawn_depth=2`), `agent.auto_recovery_cycles=2`, `terminal.timeout=300`, `compression.enabled=true` (`0.50`), `skills.write_approval=false`, `memory.write_approval=false`, `memory_char_limit=8000`, `user_char_limit=3000`.
 - `main` is the only live branch, for John and for manual coding (owner decision, 2026-12-27). John publishes through `john_workflow` without force. `workflow_supervisor.py` rebases onto a moved `main`, retests at most twice (durable stage `retest_pending`, run once the new `main` is live), keeps main's copy of `PROJECT_CONTEXT.md` on conflict and stops on any other conflict (`rebase_conflict`). It waits up to 30 minutes while the baseline is deploying. Never use `[skip ci]` on `main`. Pre-push failures (`PrePushError`) keep `uncertain_effects=false`.
 - Autonomous code changes need a test. Fewer assertions in an existing test send the job back to the worker (`missing_test_coverage`). Dropping old behavior needs a manual plan with owner approval.
@@ -238,9 +238,10 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Current Status & Next Steps
-- Live is `2dc7385`. Deploy of `3129eb0` failed in CI on `test_heartbeat` and `test_knowledge` (they propose changes to files that are no longer frozen).
-- Active Work (`main`): `docs/superpowers/plans/2026-12-27-john-jarvis-phase-1.md`. Tasks 1-4 done and tested.
-  Next: fresh judge approval, then Task 5 steps 4-9 (root policy backup and swap, push, live checks, cancel `t_58e57801`).
+- Jarvis phase 1 is live since `20f4509` (2026-12-27): owner prompt, tools and timeout verified, default profile unchanged, root policy freezes one file. The old policy is backed up in `/root/john-policy-20261227/`.
+- Active Work (`main`): owner sends `batal t_58e57801`, then one small self-change request in DM to prove delegate, push and deploy end to end.
+  Next phase: snapshots, watchdog, approval hook, profile boundary tests, skill sync, then `sudo` (spec section "Urutan kerja").
+- Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
 - 2026-12-27: Jarvis phase 1 on one `main` line. OWNER_SOUL tool names repaired, five more suites in CI, deploy waits 5 minutes for idle. VPS 960/960, npm 42 passed (1 skipped).
