@@ -597,6 +597,7 @@ Patuhi aturan: Fitur baru dilarang melanggar "Kontrak Tabu" fitur lama.
 
 ## 11. Main branch CI/CD (Hermes)
 
+John sekarang rilis lewat main
 - Pushes to `main` run CI and automatically deploy the tested SHA if it is still main. Pull requests run CI. The **Deploy John Native** workflow also supports a manual status check and retry on `main`.
 - The VPS SSH key is scoped to native check/deploy commands. The receiver confirms the selected SHA is still main and invokes the official native deployer from a temporary checkout in an external systemd user unit. The deployer handles its native tests, idle check, health check and rollback.
 - See [native deployment](native/MANUAL_DEPLOY.md) for the one-time receiver setup.
