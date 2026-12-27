@@ -111,6 +111,12 @@ def _append_skills_mounts(args, *, include_codex=False):
         if not _mount_source(skills_dir, required).is_file():
             raise RuntimeError(f'Missing required coding guidance: {required}')
     args.extend(['--ro-bind', str(skills_dir), SANDBOX_SKILLS_AGENTS])
+    # Separate from both Hermes profiles and the worker's writable checkout.
+    library = Path.home() / '.local/share/john-native/private/worker-skills'
+    if library.exists():
+        if not _mount_source(library, 'INDEX.md').is_file() or (library / 'brain').exists():
+            raise RuntimeError('Invalid private worker skill library.')
+        args.extend(['--ro-bind', str(library), '/tmp/home/.john-worker-skills'])
     for name in CODING_REFERENCES:
         source = _mount_source(skills_dir.parents[1] / 'skills', name)
         if not _mount_source(source, 'SKILL.md').is_file():
@@ -545,6 +551,8 @@ def build_vps_test_args(repo, home, test_cmd, *, install_root=None):
 
 
 def vps_worker(repo, task_root, argv):
+    if Path(argv[0]).name == 'opencode':
+        return _opencode_worker(repo, task_root, argv, external=True)
     install_root = _discover_install_root()
     args, exec_argv, stdin_path = build_vps_worker_args(
         repo, task_root, argv, install_root=install_root,
@@ -599,24 +607,45 @@ def worker(work, argv):
         else:
             subprocess.run([*args, *exec_argv], check=True)
         return
+    if exe_name != 'opencode':
+        raise RuntimeError('Unsupported coding worker.')
+    _opencode_worker(work, task, argv, external=False)
+
+
+def _opencode_worker(work, task, argv, *, external):
     # Only provider configuration goes into the private namespace. No host
     # plugins, sessions, SSH agent, systemd socket, workflow DB or Git writes.
     provider = json.loads((Path.home() / '.config/opencode/opencode.jsonc').read_text())['provider']['9router']
     config = {'provider': {'9router': provider}, 'enabled_providers': ['9router'],
               'permission': {'*': 'deny', 'read': 'allow', 'glob': 'allow',
-                             'grep': 'allow', 'edit': 'allow', 'todowrite': 'allow'}}
+                             'grep': 'allow', 'edit': 'allow', 'todowrite': 'allow',
+                             'external_directory': {'/tmp/home/.john-worker-skills/**': 'allow',
+                                                    '/tmp/home/.agents/skills/**': 'allow',
+                                                    '/tmp/home/.john-coding-skills/**': 'allow'}}}
     with tempfile.TemporaryFile() as stream:
         stream.write(json.dumps(config).encode())
         stream.seek(0)
         args = sandbox() + ['--share-net', '--ro-bind', '/etc/resolv.conf', '/etc/resolv.conf',
             '--ro-bind', '/etc/hosts', '/etc/hosts', '--setenv', 'PATH', '/usr/bin:/bin',
-            '--ro-bind-data', str(stream.fileno()), '/tmp/home/.config/opencode/opencode.json',
+            '--setenv', 'OPENCODE_DISABLE_PROJECT_CONFIG', '1',
+            '--setenv', 'OPENCODE_DISABLE_DEFAULT_PLUGINS', '1',
+            # A fresh HOME otherwise triggers an npm plugin install on every job.
+            # Bun can ignore offline mode, so also disable registry downloads.
+            '--setenv', 'npm_config_offline', 'true',
+            '--setenv', 'npm_config_registry', 'http://127.0.0.1:1',
+            '--setenv', 'OPENCODE_CONFIG', '/tmp/john-opencode.json',
+            '--ro-bind-data', str(stream.fileno()), '/tmp/john-opencode.json',
             '--ro-bind', argv[0], argv[0]]
         _append_skills_mounts(args, include_codex=False)
-        _append_john_checkout(args, work)
+        if external:
+            git = _mount_source(work, '.git')
+            args.extend(['--bind', str(work), str(work), '--ro-bind', str(git), str(git),
+                         '--chdir', str(work)])
+        else:
+            _append_john_checkout(args, work)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
-        subprocess.run([*args, *argv], pass_fds=(stream.fileno(),), check=True)
+        subprocess.run([*args, *argv], stdin=subprocess.DEVNULL, pass_fds=(stream.fileno(),), check=True)
 
 
 def test_args(root, work, home, command):

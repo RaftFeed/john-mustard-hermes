@@ -11,8 +11,9 @@ SCHEMA = {
     'description': (
         'Authenticated owner DM only. Unified async coding queue for both John repository self-updates '
         "(repo_mode='john_self', default) and other allowed VPS repositories (repo_mode='vps_repo'). "
-        'Check status first. Use delegate with goal and acceptance criteria for automatic coding. '
-        'John may change any repository content except the six frozen files. Tests and independent John audit '
+        'Check status first. Delegate every code change, even one file, and any coding task needing a worker '
+        'or explicitly delegated by the owner. Honor the named engine. Include goal, requested skills and '
+        'acceptance tests. John coordinates and audits. Workers may edit all but six frozen files. Tests and independent John audit '
         'are mandatory before publication, including after optional judge. Use plan only for explicit manual '
         'approval requests (legacy restricted scope). For vps_repo specify repo_path and test_cmd. '
         'External changes remain local. Never edit or push directly from chat. '
@@ -37,8 +38,8 @@ SCHEMA = {
                            'description': "Absolute path to external VPS repository (required when repo_mode='vps_repo')."},
                        'test_cmd': {'type': 'string',
                            'description': "Optional single-line offline test command to verify vps_repo changes (e.g. 'pytest' or 'npm test')."},
-                       'engine': {'type': 'string', 'enum': ['codex', 'agy'],
-                           'description': "Optional worker engine override ('codex' or 'agy')."},
+                       'engine': {'type': 'string', 'enum': ['codex', 'agy', 'opencode'],
+                           'description': 'Codex (default), agy for Antigravity, or opencode for OpenCode.'},
                        'judge': {'type': 'boolean', 'description': 'Opt-in Fresh Zero-Memory Judge loop (default false). Set true only when owner explicitly asks for loop-judge.'},
                        'recent': {'type': 'boolean', 'description': 'Include up to 20 recent jobs, including terminal jobs, for continuity.'}},
         'required': ['action']}}

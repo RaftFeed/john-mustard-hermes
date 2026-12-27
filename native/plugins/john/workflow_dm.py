@@ -22,6 +22,9 @@ _pending, _lock = vars(_shared).setdefault('evidence', ({}, threading.Lock()))
 _TASK = r'(t_[0-9a-f]{1,32})'
 _PREFIX = re.compile(r'(?:(?:perbaiki|update) john |(?:setujui|batal|revisi|acc) t_)', re.I | re.ASCII)
 _SHORTCUT = re.compile(r'(?:gas|acc|lanjut|setujui)\Z', re.I | re.ASCII)
+_ENGINE = re.compile(
+    r'\b(?:pakai|pake|gunakan|via|lewat|use|engine\s*[:=])\s*(codex|agy|antigravity|opencode)\b',
+    re.I | re.ASCII)
 
 
 def capture_workflow_dm(event, **kwargs):
@@ -136,6 +139,9 @@ def workflow_dm(*, source, text, message_id=None, read_config=None, home=None, *
             return _ready('kerjain')
         if re.fullmatch(r'(?:perbaiki|update) john \S.*', text, re.I | re.ASCII | re.S):
             args = dict(action='start', title=text.splitlines()[0][:240], instructions=text)
+            if match := _ENGINE.search(text):
+                engine = match[1].lower()
+                args['engine'] = 'agy' if engine == 'antigravity' else engine
         elif match := re.fullmatch(r'batal ' + _TASK, text):
             args = dict(action='cancel', id=match[1])
         elif match := re.fullmatch(r'revisi ' + _TASK + r' (\S.*)', text, re.S):

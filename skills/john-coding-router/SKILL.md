@@ -14,7 +14,8 @@ and hybrid `john-delegate-opencode` guidance.
 
 ## 4-Step Pre-Action Gate (Mandatory)
 
-Run these four steps before planning, editing, or delegating:
+John scopes and delegates. The worker performs steps 1 and 2 before edits.
+John verifies the result in step 4. Never implement directly in chat.
 
 1. **Inspect repository rules.** Read `AGENTS.md`, `PROJECT_CONTEXT.md`,
    `docs/AI_RULES.md`, and `FEATURES.md` (when present) in the target repo.
@@ -40,7 +41,11 @@ Load `john-delegate-coding` and the relevant owner worker guides. Check
 copy of an owner command already handled by the gateway. For a new change,
 use `action=delegate`, a concise title and instructions with the observed
 failure, affected callers, expected behavior, acceptance criteria and tests.
-Use Codex by default or `engine=agy` for Antigravity. Set `judge=true` for an
+Delegate even single-file edits, investigations needing a worker and explicit
+coding delegation. Answer simple conceptual questions directly. Preserve
+requested skill names in instructions. For review only, prohibit edits.
+Use Codex by default, `engine=agy` for Antigravity or `engine=opencode` for
+OpenCode. Respect an explicit selection. Set `judge=true` for an
 explicit loop-judge request. John's final audit always runs.
 
 ## Route A (John)

@@ -75,6 +75,18 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual(argv[-2:], ['--file', str(task / 'task.md')])
             self.assertIn('--setenv=GIT_TERMINAL_PROMPT=0', argv)
             self.assertTrue(any('StandardOutput=append:' in arg for arg in argv))
+            self.assertIn('.john-worker-skills/INDEX.md', (task / 'task.md').read_text())
+            repo = root / 'other'
+            (repo / '.git').mkdir(parents=True)
+            row.update(engine='opencode', repo_mode='vps_repo', repo_path=str(repo), test_cmd='npm test')
+            with patch.object(Path, 'home', return_value=root), patch(
+                    'john.workflow_supervisor.command', side_effect=command), patch(
+                    'john.workflow_audit._git', side_effect=[str(repo), 'a' * 40]):
+                launch(root, root, row, policy(root))
+            self.assertIn('--vps-worker', calls[-1])
+            self.assertIn('run', calls[-1])
+            self.assertEqual(calls[-1][calls[-1].index('--dir') + 1], str(repo))
+            self.assertIn('.john-worker-skills/INDEX.md', (task / 'task.md').read_text())
 
     def test_structured_read_and_test_progress_but_duplicate_not_progress(self):
         def event(stamp, tool, output):

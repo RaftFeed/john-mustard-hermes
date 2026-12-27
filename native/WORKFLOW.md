@@ -10,7 +10,14 @@ Autonomous jobs can edit ordinary repo files, add or delete files and update
 scripts, CI, skills and workflow code. Git metadata stays read-only for workers.
 
 The release supplies `john-delegate-coding`, shared Markdown guides and
-read-only coding references. Codex and Agy prepare changes. Agy requires
+read-only coding references. Codex, Agy and OpenCode prepare changes in either
+repo mode. Direct commands support e.g. `update john pakai OpenCode ...`.
+The private snapshot at `~/.local/share/john-native/private/worker-skills`
+contains `INDEX.md` and one directory per guide. Keep Brain, credentials,
+profile data and caches out. Copy vetted files separately from deployments.
+Only coding sandboxes bind it read-only at `/tmp/home/.john-worker-skills`.
+Guides do not install plugins, grant access or enable laptop-only tooling.
+Agy requires
 `/usr/bin/dbus-run-session` inside bwrap for both workers and judges. A private
 bus selects the unified login without mounting the host session bus. Test
 `agy models` from the systemd user context because raw SSH may select a

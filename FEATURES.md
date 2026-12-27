@@ -7,7 +7,8 @@ memulai perubahan tanpa ACC rutin. Perintah `delegate` dan `start` membuka
 berkas repo selain enam frozen. Jalur lama `plan` dengan persetujuan manual
 tetap tersedia bila diminta. Aturan tier di bawah berlaku pada jalur manual.
 
-Codex dan Antigravity menerima skill `john-delegate-coding`, panduan bersama
+Codex, Antigravity dan OpenCode menerima katalog skill laptop tanpa Brain
+di sandbox coding saja. Ketiganya mendapat `john-delegate-coding`, panduan bersama
 dan referensi coding dari rilis. John menilai diff serta bukti tes sesudah
 judge opsional dan meminta revisi bila perlu. Kegagalan audit memblokir
 publikasi. Repo VPS lain tetap lokal. Operasi `admin` untuk tiga layanan dan

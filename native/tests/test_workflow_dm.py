@@ -42,6 +42,18 @@ class WorkflowDMTests(unittest.TestCase):
                        read_config=self.config.get, home=self.home)
         return dm.workflow_dm(**{**payload, **changes})
 
+    def test_direct_worker_selection(self):
+        for body, expected in [('pakai OpenCode cek UI', 'opencode'), ('via Antigravity', 'agy'),
+                               ('engine=codex', 'codex'), ('cek error OpenCode', None)]:
+            text = 'update john ' + body
+            self.capture(text)
+            self.admit(text)
+            args = self.execute.call_args.args[0]
+            self.assertEqual(args.get('engine'), expected)
+            self.assertEqual(args['instructions'], text)
+            if expected:
+                self.assertIn(expected, dm.workflow_tool.SCHEMA['parameters']['properties']['engine']['enum'])
+
     def test_original_message_required_and_consumed_once(self):
         self.admit()
         self.capture()

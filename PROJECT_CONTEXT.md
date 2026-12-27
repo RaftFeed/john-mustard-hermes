@@ -45,7 +45,9 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   jobs use autonomous scope. All regular repo content except the six frozen
   paths is open. Explicit manual `plan` retains legacy tiers and approvals.
   Heartbeat deduplicates repeated failures and structured reflection proposals.
-  Codex and Agy share coding guides in bwrap. Only the supervisor publishes.
+  Codex, Agy and OpenCode share read-only guides in bwrap for both repo modes.
+  Private laptop guides exclude Brain and stay outside Hermes profiles and Git.
+  Delegate edits and requested worker tasks. Only the supervisor publishes.
   Independent tests, optional judge and final chat-model audit by John precede
   publication. VPS repo changes stay local. See `native/admin/README.md` for
   external root-managed verification and limited service operations. Root
@@ -237,6 +239,9 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Recent Checkpoints
+- 2026-12-27: Installed 128 private guides. VPS bwrap checked for Codex and
+  Agy, OpenCode read frontend-design and wrote the expected disposable file.
+  Workflow/guide/frozen tests 159/159, npm 42 passed and 1 skipped. No WA trial.
 - 2026-12-24: Overlapping heartbeat ticks wait up to 120s per lock acquisition.
   WSL 101/101, VPS jobs/dashboard 16/16, npm 42 passed and 1 skipped.
 - 2026-12-24: WA/email opt-in, snapshot and reminders verified locally (WSL 99/99, npm 42 passed, 1 skipped).
@@ -244,6 +249,3 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
   WSL persona/frozen/deploy 45/45. Live reply length unmeasured.
 - 2026-12-23: Agy 1.6.1 worker and judge ran on VPS after f9767c8. Parse
   successful terminal result.response. Verified with the actual JSONL stream.
-- 2026-12-23: Root policy and john-admin installed. Six tamper probes rejected,
-  restart connected. Codex, judge and John audit passed on disposable VPS repo.
-  Agy needs private dbus-run-session in bwrap. Python 71/71, WSL 21/21, npm 42+1 skip.

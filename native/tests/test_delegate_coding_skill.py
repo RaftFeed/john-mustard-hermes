@@ -89,6 +89,33 @@ class DelegateCodingSkillTests(unittest.TestCase):
                             self.assertEqual(args[index - 2:index], ['--ro-bind', str(NATIVE.parent / 'skills' / name)])
                         self.assertNotIn('/tmp/home/.john-coding-skills/email-inbox-triage', args)
 
+    def test_private_library_is_worker_only_and_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, 'home', return_value=Path(tmp)):
+            home = Path(tmp)
+            library = home / '.local/share/john-native/private/worker-skills'
+            library.mkdir(parents=True)
+            (library / 'INDEX.md').write_text('frontend-design')
+            profile = home / 'profile'
+            provision_host.install_coding_guidance(profile)
+            self.assertFalse(list(profile.rglob('INDEX.md')))
+            repo = home / 'repo'
+            (repo / '.git').mkdir(parents=True)
+            config = home / '.config/opencode/opencode.jsonc'
+            config.parent.mkdir(parents=True)
+            config.write_text('{"provider":{"9router":{}}}')
+            for run in (sandbox.worker, sandbox.vps_worker):
+                with patch.object(sandbox.subprocess, 'run') as launch:
+                    run(repo, *([home] if run is sandbox.vps_worker else []), ['opencode'])
+                    args = launch.call_args.args[0]
+                    self.assertEqual(args[args.index('npm_config_offline') + 1], 'true')
+                    self.assertEqual(args[args.index('OPENCODE_DISABLE_PROJECT_CONFIG') + 1], '1')
+                    index = args.index('/tmp/home/.john-worker-skills')
+                    self.assertEqual(args[index-2:index], ['--ro-bind', str(library)])
+                    self.assertEqual(args[args.index(str(repo / '.git'))-1], '--ro-bind')
+            (library / 'brain').mkdir()
+            with self.assertRaisesRegex(RuntimeError, 'Invalid private'):
+                sandbox._append_skills_mounts([])
+
     def test_missing_required_files_stop_launch(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
                 sandbox, '_worker_skills_dir', return_value=Path(tmp)):
