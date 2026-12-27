@@ -225,32 +225,23 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 
 1. Record branch/status/staged changes/remotes; preserve unrelated work.
 2. Before behavior/output changes run `git log -n 5 -p -- <file>`; read callers.
-3. Run `npm test` (`node --test tests/*.test.js`) and affected Python modules.
-   This npm script no longer runs deleted runner/legacy bridge suites.
-4. Full Hermes integration uses the pinned source/dependency interpreter and
-   `python native/scripts/test_runtime.py --source <pinned-Hermes-source>`.
-   It creates a disposable profile and strips service settings. Upstream pin:
+3. Run `npm test` (`node --test tests/*.test.js`) and affected Python modules. This npm script no longer runs deleted runner/legacy bridge suites.
+4. Full Hermes integration uses the pinned source/dependency interpreter and `python native/scripts/test_runtime.py --source <pinned-Hermes-source>`. It creates a disposable profile and strips service settings. Upstream pin:
    `native/upstream.lock.json`, `4e724ccad491be155fb7cbb8e64eaaee059bf80d`.
-5. Review diff/callers, whitespace and frozen-file boundaries. Reconcile this
-   snapshot; stage task-owned paths only; commit and push directly to `main`
-   unless the owner explicitly requests a separate branch.
-6. Pushes to main trigger CI and the forced-command native receiver/deployer.
-   Check Actions/ledgers/health before claiming deployment. Receipt is separate.
-   Already installed+active dashboard shares the tested release, with tracked
-   unit refresh, asset verification and unit/link rollback on failure; absent
-   or inactive dashboard stays untouched. Pruning protects its fallback release.
+5. Review diff/callers, whitespace and frozen-file boundaries. Reconcile this snapshot; stage task-owned paths only; commit and push directly to `main` unless the owner explicitly requests a separate branch.
+6. Pushes to main trigger CI and the forced-command native receiver/deployer. Check Actions/ledgers/health before claiming deployment. Receipt is separate. Already installed+active dashboard shares the tested release, with tracked
+   unit refresh, asset verification and unit/link rollback on failure; absent or inactive dashboard stays untouched. Pruning protects its fallback release.
 
-References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`,
-`native/OWNER_ROUTING.md`, `native/WORKFLOW.md`, `native/MANUAL_DEPLOY.md`,
-`native/HOST_MIGRATION.md`, `native/MERGE_AUDIT.md`, `native/FIRECRAWL.md`,
+References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native/OWNER_ROUTING.md`, `native/WORKFLOW.md`, `native/MANUAL_DEPLOY.md`, `native/HOST_MIGRATION.md`, `native/MERGE_AUDIT.md`, `native/FIRECRAWL.md`,
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
+## Current Status & Next Steps
+- Live is `2dc7385`. Deploy of `3129eb0` failed in CI on `test_heartbeat` and `test_knowledge` (they propose changes to files that are no longer frozen).
+- Active Work (`main`): owner chose root on VPS plus off-host backup, live `evolution` releases with rollback, laptop SSH as `rafid`, and approval for spending, third-party messages, permanent deletion and access changes.
+  Design awaits owner approval in `.plans/john-jarvis-autonomy-spec.md`. Next after approval: write the plan, then its step 1. Nothing implemented yet.
+
 ## Recent Checkpoints
-- 2026-12-27: Full Jarvis refactor completed: PERSONALITY.md-only freeze + OWNER_SOUL.md, owner profile unlocked (delegation/300s/compression/memory limits), screenshot fixes (gas removed, SSH known_hosts, PrePushError uncertain_effects=false, evolution branch), secret_guard + evolve_push + boot_watchdog + apply_vps_jarvis, 5 Jarvis skills, Tailscale brain-style laptop broker.
-- 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active.
-  Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).
+- 2026-12-27: Jarvis refactor committed, NOT deployed (CI failed; watchdog unwired, OWNER_SOUL tool names corrupted): PERSONALITY.md-only freeze + OWNER_SOUL.md, owner profile unlocked (delegation/300s/compression/memory limits), screenshot fixes (gas removed, SSH known_hosts, PrePushError uncertain_effects=false, evolution branch), secret_guard + evolve_push + boot_watchdog + apply_vps_jarvis, 5 Jarvis skills, Tailscale brain-style laptop broker.
+- 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active. Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).
 - 2026-12-27: 128 guides installed. WA delegation, skill reads, tests and John audit passed on all three workers.
 - 2026-12-24: Heartbeat ticks wait up to 120s per lock. WSL 101/101, VPS 16/16.
-- 2026-12-24: WA/email opt-in, snapshot and reminders verified locally (WSL 99/99, npm 42 passed, 1 skipped).
-- 2026-12-24: Casual reply guidance synced to SOUL. npm 42 passed/1 skipped,
-  WSL persona/frozen/deploy 45/45. Live reply length unmeasured.
