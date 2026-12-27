@@ -239,8 +239,8 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Current Status & Next Steps
 - Jarvis phase 1 is live since `20f4509` (2026-12-27): owner prompt, tools and timeout verified, default profile unchanged, root policy freezes one file. The old policy is backed up in `/root/john-policy-20261227/`.
-- Active Work (`main`): `t_12deb75c` (John's own reflection job) stopped at handoff and fences the self queue until the owner resumes or cancels it. Then one small self-change request in DM proves delegate, push and deploy end to end.
-  Next phase: snapshots, watchdog, approval hook, profile boundary tests, skill sync, then `sudo` (spec section "Urutan kerja").
+- Phase 1 proven end to end (2026-12-27): a plain DM request (`t_2d587538`) was delegated, tested, audited, pushed as `d132472`, deployed and completed. The deploy notice used a LID as a phone number until the fix that follows, so its arrival was never proven. The job also recovered by itself from another push to `main` during its run.
+- Next phase: snapshots, watchdog, approval hook, profile boundary tests, skill sync, then `sudo` (spec section "Urutan kerja").
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints

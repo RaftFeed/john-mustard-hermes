@@ -1,12 +1,14 @@
 """Deployment ordering and best-effort completion reporting on disposable profiles."""
 
 import io
+import json
 import os
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 import sys
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 if os.name != 'nt':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,6 +60,23 @@ class DeployNotifyIdleTests(unittest.TestCase):
             fixture.DeploySoulTests().exercise(False)
         # Wait before the switch, but never between the switch and the restart.
         self.assertEqual([call.kwargs for call in idle.call_args_list], [{'timeout': 300}, {}])
+
+    def test_notice_uses_the_owner_address_that_names_its_domain(self):
+        for owners, expected in (
+                ('111,111@lid,628222,628222@s.whatsapp.net', '111@lid'),
+                ('628222', '628222@s.whatsapp.net')):
+            with self.subTest(owners=owners), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / 'home/profiles/owner').mkdir(parents=True)
+                (root / 'home/profiles/owner/.env').write_text(f'JOHN_OWNER_IDS="{owners}"\n', encoding='utf-8')
+                notice = Mock()
+                notice.render_deploy_notice.return_value = 'fixture'
+                with patch.object(deploy_host, '_load_workflow_notice', return_value=notice), \
+                        patch.object(deploy_host.urllib.request, 'urlopen') as send:
+                    send.return_value.__enter__.return_value.status = 200
+                    self.assertTrue(deploy_host.notify_owner(root, 'a' * 40, success=True))
+                self.assertEqual(json.loads(send.call_args.args[0].data)['chatId'], expected)
+                notice.mirror_owner_delivery.assert_called_once_with(root, expected, 'fixture')
 
     def test_notification_failure_preserves_success_and_original_failure(self):
         for failed in (False, True):

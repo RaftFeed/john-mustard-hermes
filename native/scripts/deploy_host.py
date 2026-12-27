@@ -309,12 +309,10 @@ def notify_owner(root, sha, *, success):
         env_values = _read_env(root / 'home/profiles/owner/.env')
         if not env_values:
             env_values = _read_env(root / 'home/.env')
-        raw_owners = env_values.get('JOHN_OWNER_IDS', '')
-        for token in raw_owners.split(','):
-            cleaned = token.strip()
-            if cleaned:
-                chat_id = cleaned if '@' in cleaned else cleaned + '@s.whatsapp.net'
-                break
+        owners = [token.strip() for token in env_values.get('JOHN_OWNER_IDS', '').split(',') if token.strip()]
+        if owners:
+            # Bare digits may be a LID, so prefer an identity that names its domain.
+            chat_id = next((owner for owner in owners if '@' in owner), owners[0] + '@s.whatsapp.net')
         if not chat_id:
             return False
         notice_mod = None
