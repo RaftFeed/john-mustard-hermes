@@ -9,10 +9,35 @@ import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 
 REPOSITORY = 'git@github.com:RaftFeed/john-mustard-hermes.git'
 SHA = r'[0-9a-f]{40}'
+SUPERSEDED_EXIT = 75  # Also handled by .github/workflows/deploy-native.yml.
+
+
+class Superseded(RuntimeError):
+    def __init__(self):
+        super().__init__('Requested commit is no longer GitHub main. Start a fresh workflow run.')
+
+
+def test_failures(root, commit, started, limit=20):
+    """Summarize this run's failed tests without exposing the whole log."""
+    log = root / f'tests-{commit}.log'
+    if not log.is_file() or log.stat().st_mtime < started:
+        return []
+    text = log.read_text(encoding='utf-8', errors='replace')
+    failures = []
+    for block in re.split(r'^={70}$', text, flags=re.M)[1:]:
+        header = re.match(r'\s*((?:ERROR|FAIL): .+)', block)
+        if header:
+            errors = re.findall(r'^[\w.]*(?:Error|Exception|Expired|Exit)\b.*', block, flags=re.M)
+            failures.append([header[1][:300], *(line[:300] for line in errors[-1:])])
+    lines = [line for failure in failures[:limit] for line in failure]
+    if len(failures) > limit:
+        lines.append(f'... and {len(failures) - limit} more')
+    return lines + re.findall(r'^FAILED \(.+\)$', text, flags=re.M)[-1:]
 
 
 def git_environment(operator_home):
@@ -79,7 +104,7 @@ def activate(root, operator_home, commit):
         head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'],
                                        text=True, timeout=15).strip()
         if head != commit or main_commit(env) != commit:
-            raise RuntimeError('Requested commit is no longer GitHub main. Start a fresh workflow run.')
+            raise Superseded()
         subprocess.run([str(python), '-Es', str(repo / 'native/scripts/deploy_host.py'),
                         '--repo', str(repo), '--sha', commit, '--root', str(root)], check=True)
 
@@ -95,12 +120,21 @@ def run(argv, original, operator_home):
         raise ValueError('Allowed commands are john-native-check and john-native-deploy with a full SHA.')
     operation, commit = requested.groups()
     if main_commit(git_environment(operator_home)) != commit:
-        raise RuntimeError('Requested commit is no longer GitHub main. Start a fresh workflow run.')
+        raise Superseded()
     check_deploy_python(root)
     if operation == 'deploy':
-        subprocess.run(['systemd-run', '--user', '--wait', '--collect',
-                        '--property=RuntimeMaxSec=10min', sys.executable, '-I',
-                        str(Path(__file__).resolve()), '--activate', commit], check=True)
+        started = time.time()
+        try:
+            subprocess.run(['systemd-run', '--user', '--wait', '--collect',
+                            '--property=RuntimeMaxSec=10min', sys.executable, '-I',
+                            str(Path(__file__).resolve()), '--activate', commit], check=True)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == SUPERSEDED_EXIT:
+                raise Superseded() from exc
+            for line in test_failures(root, commit, started):
+                # The prefix keeps test output from being read as an Actions command.
+                print('| ' + line, flush=True)
+            raise
     active = active_commit(root)
     if operation == 'deploy' and active != commit:
         raise RuntimeError('Deployment returned without the requested healthy release.')
@@ -110,5 +144,8 @@ def run(argv, original, operator_home):
 if __name__ == '__main__':
     try:
         run(sys.argv[1:], os.environ.get('SSH_ORIGINAL_COMMAND', ''), Path.home())
+    except Superseded as exc:
+        print(exc, file=sys.stderr)
+        raise SystemExit(SUPERSEDED_EXIT) from None
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc)) from None

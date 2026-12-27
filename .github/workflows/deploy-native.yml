@@ -54,8 +54,15 @@ jobs:
           trap 'rm -f -- "$credentials/key" "$credentials/known_hosts"; rmdir -- "$credentials"' EXIT
           printf '%s\n' "$DEPLOY_KEY" > "$credentials/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$credentials/known_hosts"
+          status=0
           ssh -T -n -F /dev/null -i "$credentials/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
             -o "UserKnownHostsFile=$credentials/known_hosts" \
             -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            -l "$DEPLOY_USER" -- "$DEPLOY_HOST" "john-native-$OPERATION $GITHUB_SHA"
+            -l "$DEPLOY_USER" -- "$DEPLOY_HOST" "john-native-$OPERATION $GITHUB_SHA" || status=$?
+          # receive_deploy.py exits 75 when a newer push already replaced this commit.
+          if [[ "$OPERATION" == deploy && "$status" == 75 ]]; then
+            echo '::notice::Skipped: a newer commit is on main and has its own deployment.'
+            exit 0
+          fi
+          exit "$status"

@@ -244,7 +244,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-27: Actions lists failed VPS tests, and superseded commits exit 75 and skip without failing. Receiver tests 7/7, npm 42 passed (1 skipped). The VPS receiver copy still needs a manual reinstall (`native/MANUAL_DEPLOY.md`).
 - 2026-12-27: Jarvis phase 1 on one `main` line. OWNER_SOUL tool names repaired, five more suites in CI, deploy waits 5 minutes for idle. VPS 960/960, npm 42 passed (1 skipped).
 - 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active. Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).
 - 2026-12-27: 128 guides installed. WA delegation, skill reads, tests and John audit passed on all three workers.
-- 2026-12-24: Heartbeat ticks wait up to 120s per lock. WSL 101/101, VPS 16/16.

@@ -24,6 +24,10 @@ allowed DM, that a previously unlisted group reaches the normal mention rules,
 and that no group can use owner tools. Keep the owner transport disabled.
 Do not enable the gateway-wide flag as a workaround.
 
+When native tests fail, Actions lists the failed tests and their final error
+lines. The full output is in `tests-<sha>.log` in the native installation. A
+commit replaced by a newer push exits 75 and the workflow skips it with a notice.
+
 If Actions reports only a systemd unit failure, inspect that unit and
 `john-native` in the operator's user journal. Compare the requested SHA with
 the release records and code link. A rollback can restore the code while the
@@ -36,7 +40,8 @@ Use the native operator account that owns the `john-native` user service.
 Install [receive_deploy.py](scripts/receive_deploy.py) from a reviewed main
 revision into the existing native installation's `launchers` directory, owned
 by that operator. Point only the GitHub Actions deploy key entry in the
-operator's SSH authorized keys at this installed file. Use the actual absolute
+operator's SSH authorized keys at this installed file. Releases do not update
+this copy, so reinstall it whenever `receive_deploy.py` changes. Use the actual absolute
 path to system Python and to the receiver. Keep the rest of the authorized keys.
 
 ```text

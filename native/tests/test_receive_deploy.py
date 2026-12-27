@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -78,6 +80,45 @@ class NativeReleaseReceiverTests(unittest.TestCase):
         self.assertEqual(deploy[2], str(Path(clone[-1]) / 'native/scripts/deploy_host.py'))
         self.assertEqual(deploy[0], sys.executable)
         self.assertEqual(deploy[3:], ['--repo', clone[-1], '--sha', self.main, '--root', str(self.root)])
+
+    def deploy_with_exit(self, code, log=None, age=0):
+        def launch(*args, **kwargs):
+            if log is not None:
+                path = self.root / f'tests-{self.main}.log'
+                path.write_text(log, encoding='utf-8')
+                stamp = path.stat().st_mtime + 5 - age
+                os.utime(path, (stamp, stamp))
+            raise subprocess.CalledProcessError(code, 'systemd-run')
+        with patch.object(receiver, 'git_environment'), \
+                patch.object(receiver, 'main_commit', return_value=self.main), \
+                patch.object(receiver, 'check_deploy_python'), \
+                patch.object(receiver.subprocess, 'run', side_effect=launch), \
+                patch('builtins.print') as output:
+            with self.assertRaises((RuntimeError, subprocess.CalledProcessError)) as raised:
+                receiver.run([], f'john-native-deploy {self.main}', self.home)
+        return raised.exception, [call.args[0] for call in output.call_args_list]
+
+    def test_failed_vps_tests_are_named_without_dumping_the_log(self):
+        log = ('private setup output\n' + '=' * 70 + '\nFAIL: test_a (native.tests.test_x.X.test_a)\n'
+               + '-' * 70 + '\nTraceback (most recent call last):\n  File "x.py", line 1\n'
+               'AssertionError: 1 != 2\n\n' + '=' * 70 + '\nERROR: test_b (native.tests.test_x.X.test_b)\n'
+               + '-' * 70 + '\nTraceback (most recent call last):\n  File "x.py", line 2\n'
+               'FileNotFoundError: missing\n\n' + '-' * 70 + '\nRan 2 tests in 0.1s\n\nFAILED (failures=1, errors=1)\n')
+        error, lines = self.deploy_with_exit(1, log)
+        self.assertIsInstance(error, subprocess.CalledProcessError)
+        self.assertEqual(lines, ['| FAIL: test_a (native.tests.test_x.X.test_a)', '| AssertionError: 1 != 2',
+                                 '| ERROR: test_b (native.tests.test_x.X.test_b)', '| FileNotFoundError: missing',
+                                 '| FAILED (failures=1, errors=1)'])
+        self.assertEqual(self.deploy_with_exit(1, log, age=3600)[1], [])
+        many = ''.join('=' * 70 + f'\nFAIL: test_{i} (x)\n' for i in range(25))
+        self.assertEqual(self.deploy_with_exit(1, many)[1][-1], '| ... and 5 more')
+
+    def test_superseded_commit_has_its_own_result(self):
+        error, lines = self.deploy_with_exit(receiver.SUPERSEDED_EXIT)
+        self.assertIsInstance(error, receiver.Superseded)
+        self.assertEqual(lines, [])
+        workflow = (Path(__file__).parents[2] / '.github/workflows/deploy-native.yml').read_text(encoding='utf-8')
+        self.assertIn(f'"$status" == {receiver.SUPERSEDED_EXIT} ', workflow)
 
     def test_receiver_rejects_missing_or_relative_interpreter(self):
         self.selection.unlink()
