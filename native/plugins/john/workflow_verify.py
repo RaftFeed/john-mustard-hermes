@@ -44,6 +44,14 @@ def git_environment():
     return {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_SSH_COMMAND': shlex.join(ssh_cmd)}
 
 
+def systemd_environment():
+    """John's process carries the desktop D-Bus address, which has no systemd manager.
+
+    Without it, systemd tools use $XDG_RUNTIME_DIR/bus.
+    """
+    return {key: value for key, value in os.environ.items() if key != 'DBUS_SESSION_BUS_ADDRESS'}
+
+
 def run(argv, *, cwd=None, env=None, timeout=30):
     result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, timeout=timeout)
     return {'argv': argv, 'exit': result.returncode,
@@ -212,7 +220,7 @@ def release_healthy(home, sha, not_before=0):
     try:
         ledger = json.loads((root / 'active-release.json').read_text())
         healthy_ledger = json.loads((root / 'last-healthy-release.json').read_text())
-        active, _ = run(['systemctl', '--user', 'is-active', '--quiet', 'john-native'])
+        active, _ = run(['systemctl', '--user', 'is-active', '--quiet', 'john-native'], env=systemd_environment())
         with urllib.request.urlopen('http://127.0.0.1:3010/health', timeout=3) as response:
             health = json.load(response)
         return (ledger.get('sha') == sha == healthy_ledger.get('sha') and

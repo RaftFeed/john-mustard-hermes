@@ -199,6 +199,40 @@ class GateTests(unittest.TestCase):
         self.assertNotIn('private', ' '.join(argv))
 
 
+class SystemdBusTests(unittest.TestCase):
+    def test_systemd_calls_never_use_the_desktop_bus(self):
+        seen = []
+
+        def fake_run(argv, **kwargs):
+            seen.append((argv[0], kwargs.get('env')))
+            return Mock(returncode=0, stdout='LoadState=loaded\nActiveState=active\n', stderr='')
+
+        desktop = {'DBUS_SESSION_BUS_ADDRESS': 'unix:abstract=/tmp/desktop', 'XDG_RUNTIME_DIR': '/run/user/1001'}
+        with patch.dict(os.environ, desktop), patch.object(subprocess, 'run', side_effect=fake_run):
+            supervisor.command(['systemd-run', '--user', '--unit=fixture', 'true'])
+            supervisor.command(['systemctl', '--user', 'stop', 'fixture'])
+            self.assertTrue(supervisor.unit_alive('fixture'))
+            supervisor.command(['git', 'status'])
+        self.assertEqual([name for name, _ in seen], ['systemd-run', 'systemctl', 'systemctl', 'git'])
+        for name, env in seen[:3]:
+            self.assertIsNotNone(env, name)
+            self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', env)
+            self.assertEqual(env['XDG_RUNTIME_DIR'], '/run/user/1001')
+        self.assertIsNone(seen[3][1])
+
+    def test_release_health_never_uses_the_desktop_bus(self):
+        from john import workflow_verify as verify
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': 'unix:abstract=/tmp/desktop'}), \
+                patch.object(verify, 'run', return_value=({'exit': 3}, '')) as run, \
+                patch.object(verify.urllib.request, 'urlopen', side_effect=OSError):
+            root = Path(tmp)
+            for name in ('active-release.json', 'last-healthy-release.json'):
+                (root / name).write_text('{}')
+            self.assertFalse(verify.release_healthy(root / 'home', 'a' * 40))
+        self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', run.call_args.kwargs['env'])
+
+
 class MainReleaseLineTests(unittest.TestCase):
     """The owner and John both push to main. Uses real Git with a local remote."""
 

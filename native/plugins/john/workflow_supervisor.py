@@ -13,6 +13,7 @@ import time
 from .identity import owner_aliases
 from .locks import exclusive_lock
 from .workflow import Workflow, approval_binding
+from .workflow_verify import systemd_environment
 
 
 def _row_value(row, key, default=''):
@@ -33,6 +34,8 @@ def _resolve_engine(row, settings, *, for_judge=False):
 
 
 def command(args, **kwargs):
+    if args[0] in {'systemctl', 'systemd-run'}:
+        kwargs.setdefault('env', systemd_environment())
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=30, **kwargs).stdout.strip()
 
 
@@ -224,7 +227,8 @@ def policy(home):
 
 def unit_alive(unit):
     result = subprocess.run(['systemctl', '--user', 'show', unit, '--property=ActiveState',
-                             '--property=LoadState'], capture_output=True, text=True, timeout=30)
+                             '--property=LoadState'], capture_output=True, text=True, timeout=30,
+                            env=systemd_environment())
     values = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
     if values.get('LoadState') == 'not-found':
         return False

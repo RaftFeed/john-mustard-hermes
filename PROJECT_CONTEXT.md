@@ -239,12 +239,12 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Current Status & Next Steps
 - Jarvis phase 1 is live since `20f4509` (2026-12-27): owner prompt, tools and timeout verified, default profile unchanged, root policy freezes one file. The old policy is backed up in `/root/john-policy-20261227/`.
-- Active Work (`main`): owner sends `batal t_58e57801`, then one small self-change request in DM to prove delegate, push and deploy end to end.
+- Active Work (`main`): `t_12deb75c` (John's own reflection job) stopped at handoff and fences the self queue until the owner resumes or cancels it. Then one small self-change request in DM proves delegate, push and deploy end to end.
   Next phase: snapshots, watchdog, approval hook, profile boundary tests, skill sync, then `sudo` (spec section "Urutan kerja").
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-27: Supervisor systemd calls drop the inherited desktop D-Bus address. Workers could not start once the user manager's private socket refused connections (since 08:51 UTC). Regression fails without the fix.
 - 2026-12-27: Actions lists failed VPS tests, and superseded commits exit 75 and skip without failing. Receiver tests 7/7, npm 42 passed (1 skipped). The VPS receiver copy still needs a manual reinstall (`native/MANUAL_DEPLOY.md`).
 - 2026-12-27: Jarvis phase 1 on one `main` line. OWNER_SOUL tool names repaired, five more suites in CI, deploy waits 5 minutes for idle. VPS 960/960, npm 42 passed (1 skipped).
 - 2026-12-27: SSH overwrite reproduced. Three CLIs restored, user guard active. Replacement/write probes, VPS 159/159 and npm 42 passed (1 skipped).
-- 2026-12-27: 128 guides installed. WA delegation, skill reads, tests and John audit passed on all three workers.
