@@ -7,10 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
+sys.path[:0] = [str(Path(__file__).parents[1] / 'scripts'), str(Path(__file__).parent)]
 import self_update_gate as gate
 import workflow_sandbox
 from john import workflow_supervisor as supervisor
+from test_workflow_plan import BOARD
 
 
 class GateTests(unittest.TestCase):
@@ -75,7 +76,8 @@ class GateTests(unittest.TestCase):
     def test_no_approval_drift_wrong_candidate_or_branch_cannot_push(self):
         sha = self.commit('docs/notes.md')
         for approval, old, ref in [('', self.base, 'main'), ('a'*40, self.base, 'main'),
-                                   (sha, 'c'*40, 'main'), (sha, self.base, 'codex/test')]:
+                                   (sha, 'c'*40, 'main'), (sha, self.base, 'codex/test'),
+                                   (sha, self.base, 'evolution')]:
             with self.subTest(approval=approval, old=old, ref=ref), patch.dict(os.environ, JOHN_APPROVED_SHA=approval), \
                     patch.object(gate, 'run_checks') as run, self.assertRaises(RuntimeError):
                 gate.check(self.work, self.root, gate.REPOSITORY, [f'HEAD {sha} refs/heads/{ref} {old}'])
@@ -195,3 +197,240 @@ class GateTests(unittest.TestCase):
         self.assertIn(str(self.root / 'code/native/scripts/workflow_sandbox.py'), argv)
         self.assertNotIn('GIT_SSH_COMMAND', ' '.join(argv))
         self.assertNotIn('private', ' '.join(argv))
+
+
+class MainReleaseLineTests(unittest.TestCase):
+    """The owner and John both push to main. Uses real Git with a local remote."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.remote = self.root / 'remote.git'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(self.remote)], check=True)
+        self.enterContext(patch('john.workflow_verify.REPOSITORY', str(self.remote)))
+        self.enterContext(patch('john.workflow_verify.git_environment', return_value=dict(os.environ)))
+        self.owner = self.root / 'owner'
+        self.clone(self.owner)
+        self.write(self.owner, 'PROJECT_CONTEXT.md', 'start\n')
+        self.write(self.owner, 'app.py', 'value = 1\n')
+        self.write(self.owner, 'native/tests/test_app.py', 'assert 1\nassert 2\n')
+        self.base = self.save(self.owner, push=True)
+        self.task = self.root / 'engineering/t_1'
+        self.task.mkdir(parents=True)
+        self.work = self.task / 'worktree'
+        self.clone(self.work)
+        (self.task / 'baseline.sha').write_text(self.base + '\n')
+
+    def clone(self, path):
+        subprocess.run(['git', 'clone', '-q', '-c', 'core.autocrlf=false', str(self.remote), str(path)], check=True, capture_output=True)
+        for key, value in (('user.name', 'Fixture'), ('user.email', 'test@example.invalid')):
+            self.git(path, 'config', key, value)
+        self.git(path, 'checkout', '-q', '-B', 'main')
+
+    def git(self, path, *args):
+        return subprocess.check_output(['git', '-C', str(path), *args], text=True).strip()
+
+    def write(self, path, name, text):
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text, newline='\n')
+
+    def save(self, path, push=False):
+        self.git(path, 'add', '-A')
+        self.git(path, 'commit', '-qm', 'Fixture')
+        if push:
+            self.git(path, 'push', '-q', 'origin', 'main')
+        return self.git(path, 'rev-parse', 'HEAD')
+
+    def remote_main(self):
+        return self.git(self.remote, 'rev-parse', 'refs/heads/main')
+
+    def baseline(self):
+        return (self.task / 'baseline.sha').read_text().strip()
+
+    def test_policy_publishes_to_main(self):
+        self.assertEqual(supervisor.policy(self.root)['publish_branch'], 'main')
+
+    def test_rebase_moves_candidate_and_baseline(self):
+        self.write(self.work, 'john.py', 'john = 1\n')
+        self.save(self.work)
+        self.write(self.owner, 'laptop.py', 'owner = 1\n')
+        pushed = self.save(self.owner, push=True)
+        self.assertTrue(supervisor.rebase_onto_main(self.task))
+        self.assertEqual(self.baseline(), pushed)
+        self.assertTrue((self.work / 'john.py').is_file() and (self.work / 'laptop.py').is_file())
+        self.assertEqual(self.remote_main(), pushed)
+
+    def test_rebase_conflict_keeps_candidate(self):
+        self.write(self.work, 'app.py', 'value = "john"\n')
+        candidate = self.save(self.work)
+        self.write(self.owner, 'app.py', 'value = "owner"\n')
+        pushed = self.save(self.owner, push=True)
+        self.assertFalse(supervisor.rebase_onto_main(self.task))
+        self.assertEqual(self.git(self.work, 'rev-parse', 'HEAD'), candidate)
+        self.assertEqual(self.git(self.work, 'status', '--porcelain'), '')
+        self.assertFalse((self.work / '.git/rebase-merge').exists())
+        self.assertEqual(self.baseline(), self.base)
+        self.assertEqual(self.remote_main(), pushed)
+
+    def test_context_file_conflict_keeps_main_and_the_code_change(self):
+        self.write(self.work, 'PROJECT_CONTEXT.md', 'john\n')
+        self.write(self.work, 'john.py', 'john = 1\n')
+        self.save(self.work)
+        self.write(self.work, 'PROJECT_CONTEXT.md', 'john again\n')
+        self.save(self.work)
+        self.write(self.owner, 'PROJECT_CONTEXT.md', 'owner\n')
+        pushed = self.save(self.owner, push=True)
+        self.assertTrue(supervisor.rebase_onto_main(self.task))
+        self.assertEqual((self.work / 'PROJECT_CONTEXT.md').read_text(), 'owner\n')
+        self.assertTrue((self.work / 'john.py').is_file())
+        self.assertEqual(self.git(self.work, 'status', '--porcelain'), '')
+        self.assertEqual(self.baseline(), pushed)
+
+    def test_coverage_rules_for_autonomous_changes(self):
+        def problem():
+            return supervisor.missing_test_coverage(self.work, self.base, self.save(self.work))
+        self.write(self.work, 'docs/notes.md', 'x\n')
+        self.assertIsNone(problem())
+        self.write(self.work, 'app.py', 'value = 2\n')
+        self.assertIn('regression test', problem())
+        self.write(self.work, 'native/tests/test_new.py', 'assert 3\n')
+        self.assertIsNone(problem())
+        self.write(self.work, 'native/tests/test_app.py', 'assert 1\n')
+        self.assertIn('native/tests/test_app.py', problem())
+        (self.work / 'native/tests/test_app.py').unlink()
+        self.assertIn('native/tests/test_app.py', problem())
+
+    def job(self):
+        """An audited autonomous candidate, stopped and approved."""
+        from john.workflow import Workflow
+        from john.identity import Caller
+        self.enterContext(patch.dict(sys.modules, BOARD))
+        workflow = Workflow(self.root / 'workflow.db')
+        self.addCleanup(workflow.close)
+        ident = workflow.enqueue(Caller('12345', ('12345',), True), 'k', 'Fix', 'Body',
+                                 judge=False, autonomous=True)['task_id']
+        self.task.rename(self.task.with_name(ident))
+        self.task = self.task.with_name(ident)
+        self.work = self.task / 'worktree'
+        row = workflow.claim()
+        (self.task / f"worker-ok-{row['attempt']}").touch()
+        (self.task / 'started-steering.json').write_text(row['steering'])
+        self.write(self.work, 'docs/john.md', 'john\n')
+        return workflow, ident, row
+
+    def settle(self, workflow, row):
+        supervisor.automatic_settle(workflow, self.root, self.task.parent, row, supervisor.policy(self.root))
+
+    def passing(self, before=None):
+        """Everything around Git passes. `before` runs while the tests would run."""
+        def checks(*args, **kwargs):
+            if before:
+                before()
+            return [{'exit': 0, 'argv': ['a']}, {'exit': 0, 'argv': ['b']}]
+        self.enterContext(patch.object(supervisor, 'validate_candidate'))
+        # The real digest covers both revisions, so every candidate gets its own.
+        self.enterContext(patch('john.workflow_audit.audit', side_effect=lambda home, root, row, proof, plan: {
+            'approved': True, 'summary': 'ok', 'digest': proof['local_sha']}))
+        return self.enterContext(patch('john.workflow_verify.run_checks', side_effect=checks))
+
+    def owner_push(self, name):
+        self.write(self.owner, name, 'owner\n')
+        return self.save(self.owner, push=True)
+
+    def state(self, workflow, ident):
+        row = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (ident,)).fetchone()
+        return row['state'], row['stage']
+
+    def test_owner_push_while_worker_edits_is_rebased_before_tests(self):
+        workflow, ident, row = self.job()
+        pushed = self.owner_push('docs/owner.md')
+        checks = self.passing()
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
+        self.assertEqual(self.baseline(), pushed)
+        checks.assert_called_once()
+
+    def test_owner_push_during_tests_retests_the_new_candidate(self):
+        workflow, ident, row = self.job()
+        pushes = []
+        checks = self.passing(lambda: pushes or pushes.append(self.owner_push('docs/owner.md')))
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
+        self.assertEqual(self.baseline(), pushes[0])
+        self.assertEqual(checks.call_count, 2)
+
+    def test_conflict_with_owner_blocks_without_testing_or_pushing(self):
+        workflow, ident, row = self.job()
+        self.write(self.work, 'app.py', 'value = "john"\n')
+        self.write(self.owner, 'app.py', 'value = "owner"\n')
+        pushed = self.save(self.owner, push=True)
+        checks = self.passing()
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'rebase_conflict'))
+        checks.assert_not_called()
+        self.assertEqual(self.remote_main(), pushed)
+
+    def test_untested_code_goes_back_to_the_worker_with_the_reason(self):
+        workflow, ident, row = self.job()
+        self.write(self.work, 'app.py', 'value = 2\n')
+        self.passing()
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident)[0], 'queued')
+        self.assertIn('regression test', (self.task / 'revision.md').read_text())
+
+    def test_drift_reverifies_at_most_twice(self):
+        workflow, ident, row = self.job()
+        self.passing()
+        self.settle(workflow, row)
+        pushes = []
+
+        def drift(*args):
+            pushes.append(self.owner_push(f'docs/owner{len(pushes)}.md'))
+            raise supervisor.PrePushError('main_drifted', 'moved')
+
+        with patch.object(supervisor, 'publish', side_effect=drift), \
+                patch.object(supervisor, 'release_pending', return_value=False), \
+                patch.object(supervisor, 'automatic_settle', wraps=supervisor.automatic_settle) as settle:
+            for _ in range(4):
+                supervisor.release_tick(workflow, self.root, self.task.parent)
+            self.assertEqual(settle.call_count, 2)
+        self.assertEqual(self.remote_main(), pushes[-1])
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+
+    def test_waits_while_owner_release_is_deploying(self):
+        workflow, ident, row = self.job()
+        self.passing()
+        self.settle(workflow, row)
+        unhealthy = supervisor.PrePushError('release_unhealthy', 'not live')
+        with patch('john.workflow_verify.release_healthy', return_value=False), \
+                patch.object(supervisor, 'publish', side_effect=unhealthy) as push:
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            push.assert_not_called()
+            self.assertEqual(self.state(workflow, ident)[0], 'approved')
+            with workflow.transaction():
+                workflow.db.execute('UPDATE john_workflow SET updated=updated-1900')
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            push.assert_called_once()
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+
+    def test_drift_is_reported_before_release_health(self):
+        sha, base = 'a' * 40, 'b' * 40
+        proof = {'local_sha': sha, 'baseline_sha': base}
+        row = {'task_id': 't_1', 'origin': 'owner', 'steering': '[]', 'token': 'fixture', 'evidence': json.dumps(proof)}
+        proof['john_audit'] = {'approved': True, 'binding': supervisor.approval_binding(row, proof)}
+        row['evidence'] = json.dumps(proof)
+        with patch.object(supervisor, 'validate_candidate', return_value=[base, sha]), \
+                patch.object(supervisor, 'command'), patch.object(supervisor.os, 'access', return_value=True), \
+                patch('john.workflow_verify.git', return_value='c' * 40 + '\trefs/heads/main'), \
+                patch('john.workflow_verify.release_healthy', return_value=False), \
+                self.assertRaises(supervisor.PrePushError) as caught:
+            supervisor.publish(self.root, self.root, row)
+        self.assertEqual(caught.exception.code, 'main_drifted')
+
+    def test_secret_in_candidate_blocks_the_gate(self):
+        self.git(self.work, 'remote', 'set-url', 'origin', gate.REPOSITORY)
+        self.write(self.work, 'docs/bad.md', 'ghp_' + 'Z' * 24 + '\n')
+        self.save(self.work)
+        with self.assertRaisesRegex(RuntimeError, 'Secret or risky file'):
+            gate.validate(self.work)

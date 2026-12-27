@@ -14,12 +14,15 @@ John may change any file in `john-mustard-hermes` **except**
 
 1. Queue the change with `john_workflow`, `action=delegate` and
    `repo_mode=john_self`. The worker edits an isolated clone of `origin/main`.
-2. Every code change adds a regression test. Existing tests stay intact.
+2. Every code change adds a regression test. Removing existing assertions is
+   rejected. If the owner wants old behavior dropped, use `action=plan` and
+   their explicit approval.
 3. The supervisor runs the full tests, `secret_guard` and John's audit. A
    failure leaves `main` untouched.
 4. The supervisor pushes to `main` without force. If the owner pushed first, it
    rebases the candidate, then tests and audits it again, at most twice. It
-   stops on a conflict and keeps both sides.
+   stops on a conflict and keeps both sides. Then cancel that job and delegate
+   the request again so it starts from the new `main`.
 5. GitHub Actions tests again and the VPS deployer activates the release. It
    rolls back on failed health checks and tells the owner the result.
 

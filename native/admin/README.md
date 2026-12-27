@@ -55,12 +55,9 @@ getent group "$JOHN_GROUP"
 test ! -e /etc/john-native/frozen
 test ! -e /usr/local/bin/john-admin
 install -d -o root -g "$JOHN_GROUP" -m 0750 /etc/john-native/frozen
-for path in native/host/PERSONALITY.md native/host/SECRETARY_RULES.md native/host/SOUL.md \
-            native/plugins/john/agenda.py native/plugins/john/jobs.py native/plugins/john/quick_lists.py
-do
-    test -f "$path" && test ! -L "$path" || exit 1
-    install -D -o root -g "$JOHN_GROUP" -m 0440 "$path" "/etc/john-native/frozen/$path"
-done
+path=native/host/PERSONALITY.md
+test -f "$path" && test ! -L "$path" || exit 1
+install -D -o root -g "$JOHN_GROUP" -m 0440 "$path" "/etc/john-native/frozen/$path"
 install -o root -g root -m 0555 native/admin/john_admin.py /usr/local/bin/john-admin
 ~~~
 
@@ -73,8 +70,8 @@ set -eu
 scratch=$(mktemp -d)
 cp -R /etc/john-native/frozen/native "$scratch/"
 /usr/local/bin/john-admin check "$scratch"
-chmod u+w "$scratch/native/host/SOUL.md"
-printf '\n' >> "$scratch/native/host/SOUL.md"
+chmod u+w "$scratch/native/host/PERSONALITY.md"
+printf '\n' >> "$scratch/native/host/PERSONALITY.md"
 if /usr/local/bin/john-admin check "$scratch"; then exit 1; fi
 ~~~
 

@@ -51,6 +51,14 @@ class DeployNotifyIdleTests(unittest.TestCase):
             fixture.DeploySoulTests().exercise(True, busy=True)
         self.assertEqual(checkpoints, ['previous', 'a' * 40])
 
+    def test_deploy_waits_five_minutes_for_idle(self):
+        self.assertEqual(deploy_host.IDLE_WAIT_SECONDS, 300)
+        with patch.object(deploy_host, 'ensure_idle') as idle, \
+                patch.object(deploy_host, 'notify_owner', create=True):
+            fixture.DeploySoulTests().exercise(False)
+        # Wait before the switch, but never between the switch and the restart.
+        self.assertEqual([call.kwargs for call in idle.call_args_list], [{'timeout': 300}, {}])
+
     def test_notification_failure_preserves_success_and_original_failure(self):
         for failed in (False, True):
             with self.subTest(failed=failed):

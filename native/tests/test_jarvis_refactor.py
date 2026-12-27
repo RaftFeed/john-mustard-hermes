@@ -22,7 +22,6 @@ sys.path.insert(0, str(NATIVE / 'local_machine'))
 import apply_vps_jarvis  # noqa: E402
 import boot_watchdog  # noqa: E402
 from bridge_daemon import LocalBridgeError, LocalMachineDaemon, start_server  # noqa: E402
-import evolve_push  # noqa: E402
 from john import workflow_supervisor as supervisor  # noqa: E402
 from john.identity import Caller  # noqa: E402
 from john.local_machine import execute_local_machine, validate_bridge_url  # noqa: E402
@@ -136,49 +135,6 @@ class EvolutionAndOwnerSoulTests(unittest.TestCase):
         self.assertIn('john_workflow', owner_soul)
         self.assertIn('john-secretary', owner_soul)
 
-    def test_evolve_push_blocks_personality_and_secrets_and_main(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            _init_repo(repo)
-            (repo / 'native/host').mkdir(parents=True)
-            (repo / 'native/host/PERSONALITY.md').write_text('# P\nbody\n', encoding='utf-8')
-            subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
-            subprocess.run(['git', '-C', str(repo), 'commit', '-qm', 'init'], check=True)
-
-            with self.assertRaises(ValueError):
-                evolve_push.evolve_push(repo, branch='main', dry_run=True)
-
-            (repo / 'native/host/PERSONALITY.md').write_text('# P\nmutated\n', encoding='utf-8')
-            with self.assertRaises(PermissionError):
-                evolve_push.evolve_push(repo, dry_run=True)
-            subprocess.run(['git', '-C', str(repo), 'checkout', '--', 'native/host/PERSONALITY.md'], check=True)
-
-            (repo / 'bad.txt').write_text('ghp_' + 'Z' * 24 + '\n', encoding='utf-8')
-            with self.assertRaises(ValueError):
-                evolve_push.evolve_push(repo, dry_run=True)
-
-    def test_evolve_push_pushes_to_evolution_bare_remote(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            remote = root / 'remote.git'
-            subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
-            repo = root / 'work'
-            _init_repo(repo)
-            subprocess.run(['git', '-C', str(repo), 'remote', 'add', 'origin', str(remote)], check=True)
-            (repo / 'note.md').write_text('v1\n', encoding='utf-8')
-            subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
-            subprocess.run(['git', '-C', str(repo), 'commit', '-qm', 'base'], check=True)
-            subprocess.run(['git', '-C', str(repo), 'push', '-q', 'origin', 'main'], check=True)
-
-            (repo / 'note.md').write_text('v2\n', encoding='utf-8')
-            res = evolve_push.evolve_push(repo, message='feat: evolve', branch='evolution')
-            self.assertTrue(res['ok'])
-            self.assertEqual(res['branch'], 'evolution')
-            remote_ref = subprocess.check_output(
-                ['git', '--git-dir', str(remote), 'rev-parse', 'refs/heads/evolution'], text=True,
-            ).strip()
-            self.assertEqual(remote_ref, res['sha'])
-
     def test_apply_vps_jarvis_ssh_config_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             ssh_dir = Path(tmp) / '.ssh'
@@ -235,40 +191,6 @@ class WorkflowPublishFixTests(unittest.TestCase):
                 self.assertEqual(cur['stage'], 'publish_failed')
                 self.assertFalse(ev['uncertain_effects'])
                 self.assertEqual(ev['publish_error'], 'main_drifted')
-            finally:
-                w.close()
-
-    def test_evolution_branch_publish_completes_without_waiting_for_main_deploy(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            w = _workflow_open(Path(tmp) / 'wf.db')
-            try:
-                owner = Caller('12345', ('12345',), True)
-                w.enqueue(owner, 'k2', 'Evolve', 'Body')
-                row = w.claim()
-                proof = dict(
-                    local_sha='c' * 40, baseline_sha='b' * 40, remote_main_sha='b' * 40,
-                    files=['skills/demo/SKILL.md'], tests=[{'exit': 0}, {'exit': 0}],
-                    dirty=False, has_change=True, candidate_verified=True, worker_stopped=True,
-                    uncertain_effects=False,
-                )
-                with w.transaction():
-                    w.transition(row, 'blocked', 'worker_exit_verifying')
-                w.reconcile(row['task_id'], proof)
-                self.assertTrue(w.offer(row, proof))
-                w.approve(owner, row['task_id'], 'c' * 12, 'msg2')
-                claimed = w.take_approval()
-                w.publish_result(claimed, {
-                    'local_sha': 'c' * 40,
-                    'remote_main_sha': 'c' * 40,
-                    'publish_branch': 'evolution',
-                    'uncertain_effects': False,
-                }, pushed=True)
-                cur = w.owned(owner, row['task_id'])
-                ev = json.loads(cur['evidence'])
-                self.assertEqual(cur['state'], 'completed')
-                self.assertEqual(cur['stage'], 'pushed_evolution')
-                self.assertEqual(ev['published_branch'], 'evolution')
-                self.assertFalse(ev['uncertain_effects'])
             finally:
                 w.close()
 

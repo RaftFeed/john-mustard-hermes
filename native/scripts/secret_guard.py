@@ -2,7 +2,6 @@
 
 Used by:
 - ``native/scripts/self_update_gate.py`` (pre-push secret gate)
-- ``native/scripts/evolve_push.py`` (evolution branch commit/push gate)
 - ``native/local_machine/bridge_daemon.py`` & ``laptop_broker.py`` (egress filter)
 
 Modeled on the local ``brain`` skill ``secret_scan.py`` patterns.

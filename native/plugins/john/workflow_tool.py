@@ -11,9 +11,10 @@ SCHEMA = {
     'description': (
         'Authenticated owner DM only. Unified async coding queue for both John repository self-updates '
         "(repo_mode='john_self', default) and other allowed VPS repositories (repo_mode='vps_repo'). "
-        'Check status first. Delegate every code change, even one file, and any coding task needing a worker '
-        'or explicitly delegated by the owner. Honor the named engine. Include goal, requested skills and '
-        'acceptance tests. John coordinates and audits. Workers may edit all but six frozen files. Tests and independent John audit '
+        'Check status first. Delegate features, bugfixes, refactors, new projects, every change to the John repository '
+        'and anything the owner says to delegate. Do one-off scripts, scraping and small commands directly.'
+        ' Honor the named engine. Include goal, requested skills and '
+        'acceptance tests. John coordinates and audits. Workers may edit all files except native/host/PERSONALITY.md. Tests and independent John audit '
         'are mandatory before publication, including after optional judge. Use plan only for explicit manual '
         'approval requests (legacy restricted scope). For vps_repo specify repo_path and test_cmd. '
         'External changes remain local. Never edit or push directly from chat. '

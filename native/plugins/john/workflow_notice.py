@@ -472,6 +472,7 @@ def owner_notice(payload, home):
         reason = {
             'deploy_failed': 'gw belum bisa pastiin versi barunya udah aktif.',
             'publish_failed': 'gw belum bisa pastiin perubahannya udah terkirim.',
+            'rebase_conflict': 'perubahan ini bentrok sama commit baru di main, jadi belum gw push. suruh gw kerjain ulang dari main terbaru kalo masih perlu.',
             'approval_invalid': 'persetujuan sebelumnya udah gak berlaku. Perlu ditinjau lagi.',
             'judge_exhausted': 'perubahannya belum lolos pemeriksaan. Mau kita revisi?',
             'handoff_failed': 'gw belum bisa mulai ngerjainnya.',

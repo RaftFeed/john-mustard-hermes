@@ -104,10 +104,6 @@ def validate(work):
     return base, sha
 
 
-def _is_evolution_ref(ref):
-    return ref == 'refs/heads/evolution' or bool(re.fullmatch(r'refs/heads/evolution-[a-zA-Z0-9._-]+', ref))
-
-
 def check(work, root, url, updates):
     if url != REPOSITORY or len(updates) != 1:
         raise RuntimeError('Invalid self-update destination.')
@@ -117,13 +113,7 @@ def check(work, root, url, updates):
     base, valid_sha = validate(work)
     if valid_sha != sha:
         raise RuntimeError('Unexpected candidate SHA.')
-    if ref == 'refs/heads/main':
-        if old != base:
-            raise RuntimeError('Missing approval, stale main or unexpected candidate.')
-    elif _is_evolution_ref(ref):
-        if not re.fullmatch(r'[0-9a-f]{40}', old):
-            raise RuntimeError('Invalid remote evolution SHA.')
-    else:
+    if ref != 'refs/heads/main' or old != base:
         raise RuntimeError('Missing approval, stale main or unexpected candidate.')
     timeout = json.loads((NATIVE / 'model_tiers.json').read_text())['john.workflow']['test_timeout_seconds']
     results = run_checks(work, root, timeout)

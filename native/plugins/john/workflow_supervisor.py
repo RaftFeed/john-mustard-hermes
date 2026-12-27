@@ -459,7 +459,7 @@ def launch(home, root, row, settings):
         'No new credentials, npm dependencies, permissions bypass or outbound messages. '
         'Read skills/john-self-update/SKILL.md. Prepare a patch only. Git metadata is read-only. '
         'Run `git log -n 5 -p -- <file>` and inspect callers before changing any existing behavior or output format. '
-        'Include regression coverage. Never weaken assertions. Never change the six frozen files. '
+        'Include regression coverage. Never weaken assertions. Never change native/host/PERSONALITY.md. '
         'Tier 2 restrictions apply only to legacy manual plans. '
         + ('All other repository files are open for the requested task. '
            if _row_value(row, 'autonomous', 0) else 'Respect legacy approved scope and allowlist. ') +
@@ -510,6 +510,102 @@ def _classify_push_stderr(stderr_text):
     return ''
 
 
+MAX_RETESTS = 2
+RELEASE_WAIT_SECONDS = 30 * 60
+CONTEXT_FILE = 'PROJECT_CONTEXT.md'
+
+
+def rebase_onto_main(task_root):
+    """Move the stopped candidate onto current remote main. False on conflict.
+
+    Local only: the remote is never written. Both writers update the project
+    context in most commits, so main's copy of that one file wins.
+    """
+    from .workflow_verify import REPOSITORY, git, git_environment
+    task_root = Path(task_root)
+    work, baseline = task_root / 'worktree', task_root / 'baseline.sha'
+    remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    if len(remote) != 2 or not re.fullmatch(r'[0-9a-f]{40}', remote[0]):
+        raise RuntimeError('Cannot read remote main.')
+    if remote[0] == baseline.read_text().strip():
+        return True
+    identity = ['git', '-C', str(work), '-c', 'user.name=John Workflow',
+                '-c', 'user.email=john-workflow@localhost', '-c', 'core.editor=true']
+
+    def run(*args, **kwargs):
+        return subprocess.run([*identity, *args], capture_output=True, text=True, timeout=120, **kwargs)
+
+    if run('fetch', REPOSITORY, 'refs/heads/main', env=git_environment()).returncode:
+        raise RuntimeError('Cannot fetch remote main.')
+    target = run('rev-parse', 'FETCH_HEAD').stdout.strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', target):
+        raise RuntimeError('Cannot read fetched main.')
+    result = run('rebase', target)
+    while result.returncode:
+        conflicts = run('diff', '--name-only', '--diff-filter=U').stdout.split()
+        # In a rebase "ours" is the branch being rebased onto.
+        if (conflicts != [CONTEXT_FILE] or run('checkout', '--ours', '--', CONTEXT_FILE).returncode
+                or run('add', '--', CONTEXT_FILE).returncode):
+            run('rebase', '--abort')
+            return False
+        # A commit that only touched the context file becomes empty here.
+        empty = not run('diff', '--cached', '--name-only').stdout.strip()
+        result = run('rebase', '--skip' if empty else '--continue')
+    temporary = baseline.with_suffix('.new')
+    temporary.write_text(target + '\n')
+    temporary.replace(baseline)
+    return True
+
+
+def retest_allowed(task_root):
+    """Bound the retests caused by main moving under a finished candidate."""
+    counter = Path(task_root) / 'retests'
+    used = int(counter.read_text()) if counter.is_file() else 0
+    if used >= MAX_RETESTS:
+        return False
+    counter.write_text(str(used + 1))
+    return True
+
+
+def release_pending(home, row):
+    """True while the main commit this candidate is based on is still deploying."""
+    from .workflow_verify import release_healthy
+    base = json.loads(row['evidence']).get('baseline_sha')
+    return time.time() - row['updated'] < RELEASE_WAIT_SECONDS and not release_healthy(home, base)
+
+
+def main_at_baseline(root, row):
+    from .workflow_verify import REPOSITORY, git
+    base = json.loads(row['evidence']).get('baseline_sha')
+    try:
+        return git(root / row['task_id'] / 'worktree', 'ls-remote', REPOSITORY,
+                   'refs/heads/main').split() == [base, 'refs/heads/main']
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return False
+
+
+def missing_test_coverage(work, base, sha):
+    """Return why an autonomous change is not protected by tests, or None."""
+    from .workflow_scope import is_test_path
+    fields = command(['git', '-C', str(work), 'diff', '--no-renames', '--name-status', '-z', base, sha]).rstrip('\0').split('\0')
+    changes = list(zip(fields[1::2], fields[::2]))
+    tests = [(path, status) for path, status in changes if is_test_path(path)]
+
+    def assertions(revision, path):
+        source = command(['git', '-C', str(work), 'show', revision + ':' + path])
+        return len(re.findall(r'\bassert|\bself\.fail\(|\bexpect\(', source))
+
+    for path, status in tests:
+        if status == 'D' or (status == 'M' and assertions(sha, path) < assertions(base, path)):
+            return ('Existing coverage was removed from ' + path + '. Restore it. '
+                    'Dropping old behavior needs a manual plan approved by the owner.')
+    code = [path for path, status in changes if status != 'D' and not is_test_path(path)
+            and path.endswith(('.py', '.js', '.mjs', '.html'))]
+    if code and not tests:
+        return 'Add a regression test for the changed code: ' + ', '.join(code[:5])
+    return None
+
+
 def publish(home, root, row):
     """One normal push, with a mandatory hook from the installed release."""
     from .workflow_verify import REPOSITORY, git, git_environment, release_healthy
@@ -522,8 +618,8 @@ def publish(home, root, row):
     if validate_candidate(home, work) != [base, sha]:
         raise PrePushError('candidate_invalid', 'Candidate changed since review.')
     settings = policy(home)
-    publish_branch = str(proof.get('publish_branch') or settings.get('publish_branch') or 'main').strip()
-    if publish_branch != 'main' and not re.fullmatch(r'evolution(?:-[a-zA-Z0-9._-]+)?', publish_branch):
+    publish_branch = str(settings.get('publish_branch') or 'main').strip()
+    if publish_branch != 'main':
         raise PrePushError('candidate_invalid', f'Unsupported publish branch: {publish_branch}')
     install = home.parents[2] if home.name == 'owner' else home.parent
     command([str(install / 'python'), '-I', str(install / 'code/native/scripts/self_update_gate.py'),
@@ -532,57 +628,10 @@ def publish(home, root, row):
     if not os.access(hooks / 'pre-push', os.X_OK):
         raise PrePushError('pre_push_hook_failed', 'Pre-push guard unavailable.')
 
-    if publish_branch != 'main':
-        target_branch = publish_branch
-        pushed_sha = sha
-        remote_line = git(work, 'ls-remote', REPOSITORY, 'refs/heads/' + target_branch).split()
-        if len(remote_line) == 2 and re.fullmatch(r'[0-9a-f]{40}', remote_line[0]):
-            remote_tip = remote_line[0]
-            try:
-                git(work, 'fetch', REPOSITORY, 'refs/heads/' + target_branch)
-                is_anc = subprocess.run(
-                    ['git', '-C', str(work), 'merge-base', '--is-ancestor', remote_tip, pushed_sha],
-                    capture_output=True, timeout=30,
-                ).returncode == 0
-                if not is_anc:
-                    rebase = subprocess.run(
-                        ['git', '-C', str(work), '-c', 'user.name=John Workflow',
-                         '-c', 'user.email=john-workflow@localhost', 'rebase', 'FETCH_HEAD'],
-                        capture_output=True, text=True, timeout=60,
-                    )
-                    if rebase.returncode == 0:
-                        pushed_sha = git(work, 'rev-parse', 'HEAD')
-                    else:
-                        subprocess.run(['git', '-C', str(work), 'rebase', '--abort'],
-                                       capture_output=True, timeout=30)
-                        target_branch = f'evolution-{row["task_id"]}'
-            except (OSError, RuntimeError, subprocess.SubprocessError):
-                target_branch = f'evolution-{row["task_id"]}'
-        target_ref = 'refs/heads/' + target_branch
-        try:
-            subprocess.run(['git', '-C', str(work), '-c', 'core.hooksPath=' + str(hooks), 'push',
-                            REPOSITORY, pushed_sha + ':' + target_ref],
-                           check=True, capture_output=True, text=True,
-                           env={**git_environment(), 'JOHN_APPROVED_SHA': pushed_sha},
-                           timeout=2 * settings['test_timeout_seconds'] + 90)
-        except subprocess.CalledProcessError as exc:
-            code = _classify_push_stderr(exc.stderr)
-            if code:
-                raise PrePushError(code, (exc.stderr or str(exc))[:240]) from exc
-            raise
-        if git(work, 'ls-remote', REPOSITORY, target_ref).split() != [pushed_sha, target_ref]:
-            raise RuntimeError('Unexpected remote revision after push.')
-        return {
-            'remote_main_sha': pushed_sha,
-            'local_sha': pushed_sha,
-            'publish_branch': target_branch,
-            'uncertain_effects': False,
-        }
-
-    if not release_healthy(home, base):
-        raise PrePushError('release_unhealthy', 'Active release is not healthy at baseline.')
     if git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [base, 'refs/heads/main']:
         raise PrePushError('main_drifted', 'Remote main changed since review.')
+    if not release_healthy(home, base):
+        raise PrePushError('release_unhealthy', 'Active release is not healthy at baseline.')
     try:
         subprocess.run(['git', '-C', str(work), '-c', 'core.hooksPath=' + str(hooks), 'push',
                         REPOSITORY, sha + ':refs/heads/main'], check=True, capture_output=True, text=True,
@@ -618,6 +667,12 @@ def release_tick(workflow, home, root):
             workflow.deploy_result(row, {'deploy_verified': True}, success=True)
         elif time.time() - row['updated'] > 30 * 60:
             workflow.deploy_result(row, {}, success=False)
+    # The owner may have just pushed. Let that release settle before claiming.
+    waiting = workflow.db.execute(
+        "SELECT * FROM john_workflow WHERE state='approved' AND repo_mode='john_self' "
+        'ORDER BY sequence LIMIT 1').fetchall()
+    if waiting and release_pending(home, waiting[0]) and main_at_baseline(root, waiting[0]):
+        return
     row = workflow.take_approval()
     if row:
         try:
@@ -630,6 +685,10 @@ def release_tick(workflow, home, root):
                 'publish_detail': str(exc)[:240],
                 'uncertain_effects': False,
             }, pushed=False)
+            task_root = root / row['task_id']
+            if (exc.code == 'main_drifted' and (task_root / 'worktree/.git').exists()
+                    and retest_allowed(task_root)):
+                automatic_settle(workflow, home, root, row, policy(home))
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
             workflow.publish_result(row, {}, pushed=False)
         else:
@@ -1150,9 +1209,24 @@ def automatic_settle(workflow, home, root, row, settings):
                          '-c', 'user.email=john-workflow@localhost', 'commit', '-m',
                          'fix(john): prepare owner request ' + row['task_id']])
             _sync_planned_scope(task, workflow, row)
+            if not rebase_onto_main(task):
+                with workflow.transaction():
+                    current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
+                                                  (row['task_id'],)).fetchone()
+                    workflow.transition(current, 'blocked', 'rebase_conflict')
+                workflow.reconcile(row['task_id'], {'stage': 'rebase_conflict', 'uncertain_effects': False,
+                                                    'worker_stopped': True, 'acceptance_verified': False})
+                return
             validate_candidate(home, work)
         evidence = verify(work, home, settings,
                           events=events.read_text() if events.is_file() else None)
+        if ((work / '.git').exists() and evidence.get('candidate_verified')
+                and _row_value(row, 'autonomous', 0)):
+            problem = missing_test_coverage(work, evidence['baseline_sha'], evidence['local_sha'])
+            if problem:
+                evidence.update(candidate_verified=False, safe_local_retry=True, stage='independent_verification',
+                                blocker='verification_tests_failed')
+                (task / 'verify-failure.log').write_text(problem, encoding='utf-8')
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         evidence = {'stage': 'verification_unavailable', 'uncertain_effects': True, 'worker_stopped': True}
     with workflow.transaction():
@@ -1160,6 +1234,11 @@ def automatic_settle(workflow, home, root, row, settings):
         if current['state'] in {'starting', 'running'}:
             workflow.transition(current, 'blocked', 'worker_exit_verifying')
     workflow.reconcile(row['task_id'], evidence)
+    # Main moved while the tests ran. The candidate itself is fine, so retest it.
+    if ((work / '.git').exists() and evidence.get('blocker') == 'main_not_pushed'
+            and not evidence.get('candidate_verified') and evidence.get('has_change')
+            and evidence.get('uncertain_effects') is False and retest_allowed(task)):
+        return automatic_settle(workflow, home, root, row, settings)
     if evidence.get('candidate_verified'):
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?',
                                       (row['task_id'],)).fetchone()

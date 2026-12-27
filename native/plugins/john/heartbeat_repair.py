@@ -68,7 +68,7 @@ Buat fixture sintetis untuk {feature}. Pastikan fitur memang belum ada.
 ## Hasil yang diharapkan
 Hasil lint khusus owner menyertakan saran yang jelas, deterministik, dan terbatas.
 ## Dipertahankan
-Jaga enam file frozen, struktur respons lama, izin baca dan pemisahan data per chat.
+Jaga native/host/PERSONALITY.md, struktur respons lama, izin baca dan pemisahan data per chat.
 ## Berkas
 {scope}
 ## Langkah
@@ -90,7 +90,7 @@ Periksa {source} dan pemanggilnya. Reproduksi gejala di tes lokal dengan fixture
 ## Hasil yang diharapkan
 Tes menunjukkan perilaku yang benar ketika layanan bermasalah dan kembali pulih.
 ## Dipertahankan
-Jaga enam file frozen, data, autentikasi, batas akses, deduplikasi dan semua asersi lama.
+Jaga native/host/PERSONALITY.md, data, autentikasi, batas akses, deduplikasi dan semua asersi lama.
 ## Berkas
 {paths}
 ## Langkah
@@ -146,7 +146,7 @@ Buktikan kebutuhan di kode dan buat fixture sintetis. Berhenti bila sudah tersed
 ## Hasil yang diharapkan
 {criteria}
 ## Dipertahankan
-Jaga enam berkas frozen, privasi, batas akses, seluruh tes serta audit independen.
+Jaga native/host/PERSONALITY.md, privasi, batas akses, seluruh tes serta audit independen.
 ## Berkas
 {scope}
 ## Langkah

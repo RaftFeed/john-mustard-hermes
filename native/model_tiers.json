@@ -33,7 +33,7 @@
   },
   "john.workflow": {
     "worker_engine": "codex",
-    "publish_branch": "evolution",
+    "publish_branch": "main",
     "worker_codex_model": "gpt-6.3-astra",
     "worker_codex_effort": "medium",
     "worker_agy_model": "gemini-helium-high",

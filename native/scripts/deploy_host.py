@@ -82,6 +82,10 @@ def ensure_external_deploy(cgroup_file=Path('/proc/self/cgroup')):
         raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not a John service.')
 
 
+# The receiver unit allows ten minutes and its tests take about two and a half.
+IDLE_WAIT_SECONDS = 300
+
+
 def ensure_idle(root, timeout=0):
     """Fail closed before switching releases if foreground work is active/unknown."""
     deadline = time.time() + timeout
@@ -397,7 +401,7 @@ def activate_release(repo, sha, root):
     restart_attempted = False
     dashboard_restart_attempted = False
     # This check is after test gates, before any live release or policy mutation.
-    ensure_idle(root, timeout=60)
+    ensure_idle(root, timeout=IDLE_WAIT_SECONDS)
     check_whatsapp_policy(root / 'home')
     try:
         launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
