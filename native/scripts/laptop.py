@@ -25,10 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from secret_guard import is_risky_filename, redact_text  # noqa: E402
 
 ROOT = Path.home() / '.local/share/john-native'
-# The door says this only before it runs anything, so one retry cannot repeat a command.
-# Windows sshd loses stdin now and then (2 in about 140 requests, 2026-12-28).
-NOT_RECEIVED = 'Permintaan tidak lengkap.'
-REQUEST_LIMIT = 50_000  # Larger input over stdin can stall in Windows sshd.
+REQUEST_LIMIT = 28_000  # Windows allows about 32,000 characters in the SSH command.
 OUTPUT_LIMIT = 40_000
 UNREACHABLE = ('Laptop tidak terjangkau: mati, tidur, atau Lord Rafid memutus aksesnya. '
                'Laporkan saja, jangan mencari jalan lain.')
@@ -51,17 +48,16 @@ def settings(root):
     return json.loads((Path(root) / 'laptop.json').read_text(encoding='utf-8'))
 
 
-def call(root, request, *, timeout=60, runner=subprocess.run, retry=True):
+def call(root, request, *, timeout=60, runner=subprocess.run):
     config = settings(root)
-    line = json.dumps(request) + '\n'
-    if len(line) > REQUEST_LIMIT:
+    encoded = base64.b64encode(json.dumps(request).encode('ascii')).decode('ascii')
+    if len(encoded) > REQUEST_LIMIT:
         raise LaptopError('Perintah terlalu panjang. Kirim skripnya dengan `laptop put`, lalu jalankan.')
     argv = ['ssh', '-F', '/dev/null', '-T', '-i', config['key'], '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
             '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15',
-            '-o', 'ServerAliveCountMax=4', config['host'], 'john-door-1']
+            '-o', 'ServerAliveCountMax=4', config['host'], 'john-door-1 ' + encoded]
     try:
-        result = runner(argv, input=line.encode('ascii'),
-                        capture_output=True, timeout=timeout + 45)
+        result = runner(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout + 45)
     except subprocess.TimeoutExpired:
         raise LaptopError('Laptop tidak menjawab tepat waktu. Hasil perintahnya tidak diketahui.') from None
     if result.returncode == 255:
@@ -71,8 +67,6 @@ def call(root, request, *, timeout=60, runner=subprocess.run, retry=True):
         reply = json.loads(head)
     except ValueError:
         raise LaptopError('Jawaban laptop tidak bisa dibaca: ' + redact_text(head[:200])) from None
-    if retry and reply.get('error') == NOT_RECEIVED:
-        return call(root, request, timeout=timeout, runner=runner, retry=False)
     if not reply.get('ok'):
         raise LaptopError(redact_text(str(reply.get('error', 'gagal'))))
     return reply, body.strip()

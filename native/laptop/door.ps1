@@ -1,5 +1,6 @@
 # The only thing John's SSH key can start on this laptop (command= in the key file).
-# stdin: one JSON line. stdout: one JSON line, then one base64 line for file contents.
+# Request: 'john-door-1 <base64 JSON>' as the SSH command, because Windows sshd now and then
+# loses stdin. stdout: one JSON line, then one base64 line for file contents.
 param([string]$State = 'C:\ProgramData\john-laptop')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -72,15 +73,13 @@ function Save-Version([string]$path) {
 }
 
 try {
-    if ($env:SSH_ORIGINAL_COMMAND -ne 'john-door-1') {
+    if ($env:SSH_ORIGINAL_COMMAND -cnotmatch '^john-door-1 ([A-Za-z0-9+/=]+)$') {
         Write-Log @{ op = 'ditolak'; command = (Hide-Secret "$env:SSH_ORIGINAL_COMMAND") }
         Send-Reply @{ ok = $false; error = 'Akses langsung ditolak. Pakai perintah laptop di VPS.' }
         exit 1
     }
-    $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)
-    $line = $reader.ReadLineAsync()
-    if (-not $line.Wait(30000)) { throw 'Permintaan tidak lengkap.' }  # Never wait forever on a dead connection.
-    $request = ConvertFrom-Json $line.Result
+    $request = ConvertFrom-Json ([Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($Matches[1])))
+    $env:SSH_ORIGINAL_COMMAND = $null  # Commands started below do not need it.
     $op = [string]$request.op
     $path = [string]$request.path
     $watch = [Diagnostics.Stopwatch]::StartNew()

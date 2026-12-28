@@ -1,5 +1,6 @@
 """The laptop wrapper, and on Windows the real door script with a temporary state folder."""
 
+import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
@@ -18,6 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import laptop  # noqa: E402
 
 DOOR = Path(__file__).resolve().parents[1] / 'laptop/door.ps1'
+
+
+def sent(argv):
+    door, _, encoded = argv[-1].partition(' ')
+    assert door == 'john-door-1', argv[-1]
+    return json.loads(base64.b64decode(encoded))
 
 
 class LaptopCase(unittest.TestCase):
@@ -41,9 +48,8 @@ class WrapperTests(LaptopCase):
     def reply(self, reply, code=0):
         self.requests = []
 
-        def runner(argv, *, input, **_):
-            self.assertEqual(argv[-1], 'john-door-1')
-            self.requests.append(json.loads(input.split(b'\n')[0]))
+        def runner(argv, **_):
+            self.requests.append(sent(argv))
             return SimpleNamespace(returncode=code, stdout=(json.dumps(reply) + '\n\n').encode())
         return runner
 
@@ -70,21 +76,6 @@ class WrapperTests(LaptopCase):
             self.assertEqual(self.laptop(*argv, runner=runner)[0], 1, argv)
         self.assertEqual(self.requests, [])
 
-    def test_request_that_never_arrived_is_sent_once_more(self):
-        for lost, expected in ((1, 0), (2, 1)):
-            calls = []
-
-            def runner(argv, *, input, **_):
-                calls.append(input)
-                arrived = len(calls) > lost
-                reply = {'ok': True, 'out': '', 'err': '', 'exit': 0} if arrived else {'ok': False, 'error': laptop.NOT_RECEIVED}
-                return SimpleNamespace(returncode=0, stdout=json.dumps(reply).encode() + b'\n\n')
-
-            with self.subTest(lost=lost):
-                self.assertEqual(self.laptop('run', 'whoami', runner=runner)[0], expected)
-                self.assertEqual(len(calls), 2)
-        self.assertIn(laptop.NOT_RECEIVED, (laptop.Path(__file__).parents[1] / 'laptop/door.ps1').read_text(encoding='utf-8'))
-
     def test_other_failures_are_never_repeated(self):
         code, _, _ = self.laptop('run', 'whoami', runner=self.reply({'ok': False, 'error': 'gagal'}))
         self.assertEqual((code, len(self.requests)), (1, 1))
@@ -99,8 +90,8 @@ class WrapperTests(LaptopCase):
         source.write_bytes(b'isi')
         seen = []
 
-        def runner(argv, *, input, **_):
-            url = json.loads(input)['url']
+        def runner(argv, **_):
+            url = sent(argv)['url']
             with urllib.request.urlopen(url) as response:
                 seen.append(response.read())
             with self.assertRaises(urllib.error.HTTPError):
@@ -120,10 +111,10 @@ class WrapperTests(LaptopCase):
 
 @unittest.skipUnless(os.name == 'nt', 'The door runs on Windows.')
 class DoorTests(LaptopCase):
-    def door(self, argv, *, input, original='john-door-1', **_):
-        env = {**os.environ, 'SSH_ORIGINAL_COMMAND': original}
+    def door(self, argv, **_):
+        env = {**os.environ, 'SSH_ORIGINAL_COMMAND': argv[-1]}
         return subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                               '-File', str(DOOR), '-State', str(self.root)], input=input, env=env,
+                               '-File', str(DOOR), '-State', str(self.root)], stdin=subprocess.DEVNULL, env=env,
                               capture_output=True, timeout=90)
 
     def door_log(self):
@@ -154,10 +145,16 @@ class DoorTests(LaptopCase):
         self.assertIn('Get-Location', first['command'])
 
     def test_plain_ssh_is_refused_and_logged(self):
-        result = self.door([], input=b'', original='whoami')
-        self.assertEqual(result.returncode, 1)
-        self.assertFalse(json.loads(result.stdout.split(b'\n')[0])['ok'])
-        self.assertEqual((self.door_log()[0]['op'], self.door_log()[0]['command']), ('ditolak', 'whoami'))
+        for command in ('whoami', 'john-door-1', 'john-door-1 e30=; whoami'):
+            result = self.door([command])
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(json.loads(result.stdout.split(b'\n')[0])['ok'])
+            entry = self.door_log()[-1]
+            self.assertEqual((entry['op'], entry['command']), ('ditolak', command))
+
+    def test_longest_allowed_command_arrives_whole(self):
+        code, out, err = self.laptop('run', "'" + 'x' * 20_000 + "'.Length", runner=self.door)
+        self.assertEqual((code, out.strip()), (0, '20000'), err)
 
     def test_timeout_ends_the_command(self):
         code, out, err = self.laptop('run', '--timeout', '3', "'mulai'; Start-Sleep 60; 'akhir'", runner=self.door)
@@ -179,9 +176,9 @@ class DoorTests(LaptopCase):
         source = self.root / 'b.txt'
         source.write_bytes(b'baru')
 
-        def runner(argv, *, input, **options):
-            request = {**json.loads(input), 'sha256': hashlib.sha256(b'lain').hexdigest()}
-            return self.door(argv, input=json.dumps(request).encode() + b'\n')
+        def runner(argv, **_):
+            request = {**sent(argv), 'sha256': hashlib.sha256(b'lain').hexdigest()}
+            return self.door(['john-door-1 ' + base64.b64encode(json.dumps(request).encode()).decode()])
 
         code, _, err = self.laptop('put', str(source), str(target), runner=runner)
         self.assertEqual(code, 1)
