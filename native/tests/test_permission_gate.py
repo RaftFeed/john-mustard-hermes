@@ -184,6 +184,33 @@ class GuardTests(unittest.TestCase):
         for tool in ('john_tasks', 'web_search', 'vision_analyze', 'clarify'):
             self.assertIsNone(call(tool, {}, session=group, home=Path('/srv/home')))
 
+    def test_laptop_is_for_the_owner_dm_through_one_door(self):
+        command = {'command': "laptop run 'Get-Process'"}
+        self.assertIsNone(call('terminal', command))
+        for session in ({**DM, 'HERMES_CRON_SESSION': '1'}, {}):
+            self.assertEqual(call('terminal', command, session=session)['message'], gate.LAPTOP_OUTSIDE_MESSAGE)
+        for tool, args in (('terminal', {'command': 'ssh -i ~/.ssh/tafu-chan_ed25519 a@b whoami'}),
+                           ('execute_code', {'code': "subprocess.run(['ssh', '-i', '/k/tafu-chan_ed25519', 'a@b'])"}),
+                           ('tool_call', {'calls': [{'name': 'terminal', 'arguments': {
+                               'command': 'scp -i ~/.ssh/tafu-chan_ed25519 x a@b:y'}}]})):
+            self.assertEqual(call(tool, args)['message'], gate.LAPTOP_DIRECT_MESSAGE)
+
+    def test_laptop_deletions_and_access_changes_ask(self):
+        for command, kind in (("Remove-Item C:/a -Recurse", 'hapus'), ('cmd /c del a.txt', 'hapus'),
+                              ('git -C x clean -fdx', 'hapus'), ('[IO.File]::Delete("a")', 'hapus'),
+                              ('Get-ChildItem | rm', 'hapus'), ('net user x /add', 'akses'),
+                              ('Set-MpPreference -DisableRealtimeMonitoring 1', 'akses'),
+                              ('Get-Content ~/.ssh/id', 'akses'), ('Start-Service sshd', 'akses'),
+                              ('New-NetFirewallRule -Name x', 'akses')):
+            for tool, args in (('terminal', {'command': f"laptop run '{command}'"}),
+                               ('execute_code', {'code': f"subprocess.run(['laptop', 'run', '''{command}'''])"})):
+                asked = call(tool, args)
+                self.assertEqual((asked or {}).get('action'), 'approve', command)
+                self.assertIn(kind, asked['rule_key'], command)
+        for command in ("laptop run 'Get-ChildItem C:/x; git status; npm run format'", 'laptop recall "model"',
+                        "laptop get 'C:/x/a.pdf' /tmp/a.pdf", "laptop run 'Start-Process notepad'"):
+            self.assertIsNone(call('terminal', {'command': command}), command)
+
     def test_owner_cron_may_work_but_cannot_answer_a_prompt(self):
         cron = {**DM, 'HERMES_CRON_SESSION': '1'}
         self.assertIsNone(call('terminal', {'command': 'ls'}, session=cron))

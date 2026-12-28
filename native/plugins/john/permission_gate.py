@@ -26,6 +26,9 @@ FROZEN_FILE = 'native/host/PERSONALITY.md'
 FROZEN_MESSAGE = ('DITOLAK: PERSONALITY.md beku. Usulkan perubahannya ke Lord Rafid, '
                   'jangan mengubahnya dengan cara lain.')
 OUTSIDE_MESSAGE = 'DITOLAK: alat host John hanya untuk DM Lord Rafid.'
+LAPTOP_DIRECT_MESSAGE = ('DITOLAK: SSH langsung ke laptop sudah ditutup. Pakai perintah `laptop` '
+                         '(skill john-laptop-bridge).')
+LAPTOP_OUTSIDE_MESSAGE = 'DITOLAK: laptop Lord Rafid hanya boleh dipakai dari permintaan di DM-nya, bukan jadwal.'
 ERROR_MESSAGE = 'DITOLAK: pemeriksaan izin John gagal, jadi tindakan ini tidak dijalankan.'
 
 HOST_TOOLS = frozenset({
@@ -297,6 +300,37 @@ def _file_findings(args):
     return findings
 
 
+_LAPTOP = re.compile(_BIN + r'laptop[\'",\s]+(?:status|run|get|put|recall)\b')
+_LAPTOP_DIRECT = re.compile(_BIN + r'(?:ssh|scp|sftp|rsync|paramiko|asyncssh)\b[^\n]*tafu-chan', re.I)
+_LAPTOP_RULES = (
+    ('hapus', _any(
+        _BIN + r'(?:Remove-Item(?:Property)?|Clear-(?:Content|RecycleBin|Disk)|Format-Volume|Remove-Partition|diskpart'
+               r'|vssadmin\s+delete|rm|ri|del|erase|rd|rmdir)(?![\w.-])',
+        r'\.Delete\(|\]::Delete\b|DeleteDirectory|DeleteFile', _BIN + r'robocopy\s.*/(?:mir|purge|mov)',
+        _BIN + r'cipher\s+/w', _BIN + r'git\s+(?:.*\s)?clean\s+-\w*f', _BIN + r'reg\s+delete\b')),
+    ('akses', _any(
+        _BIN + r'net1?(?:\.exe)?\s+(?:user|localgroup|accounts|share)\b',
+        _BIN + r'(?:New|Set|Remove|Enable|Disable|Add|Rename)-Local(?:User|Group)\w*',
+        _BIN + r'(?:Set-Acl|takeown|cmdkey|bcdedit|secedit|Set-ExecutionPolicy|Enable-PSRemoting)\b',
+        _BIN + r'icacls\s.*/(?:grant|deny|setowner|reset|inheritance|remove)',
+        _BIN + r'(?:New|Set|Remove|Enable|Disable)-NetFirewall\w+', _BIN + r'netsh\s+(?:.*\s)?(?:advfirewall|portproxy)',
+        _BIN + r'(?:Set|Add|Remove)-MpPreference\b', r'\bsshd\b|authorized_keys|\.ssh\b|ProgramData.{1,3}ssh',
+        r'(?:Set|Stop|Remove)-Service\s.*(?:Tailscale|WinDefend|mpssvc)', r'john-laptop')),
+)
+
+
+def _command_text(args):
+    return '\n'.join(str(args.get(key) or '') for key in ('command', 'code', 'data', 'script'))
+
+
+def _laptop_findings(args):
+    text = _command_text(args)
+    if not _LAPTOP.search(text):
+        return []
+    return [Finding(kind, 'laptop: ' + _short(text[max(0, match.start() - 60):]))
+            for kind, pattern in _LAPTOP_RULES if (match := pattern.search(text))]
+
+
 def _cron_findings(args, owner_ids):
     if str(args.get('action') or '') not in {'create', 'update'}:
         return []
@@ -314,6 +348,13 @@ def classify(tool, args, owner_ids=(), session_id=''):
     if tool == WRAPPER:
         return [finding for name, inner in wrapped_calls(args)
                 for finding in classify(name, inner, owner_ids, session_id)]
+    # The laptop rules come first: the detail then shows the Windows command.
+    findings = _laptop_findings(args)
+    known = {item.kind for item in findings}
+    return findings + [item for item in _classify_host(tool, args, owner_ids, session_id) if item.kind not in known]
+
+
+def _classify_host(tool, args, owner_ids, session_id):
     if tool == 'terminal':
         command = args.get('command')
         findings = classify_command(command, owner_ids, args.get('workdir') or args.get('cwd'))
@@ -415,6 +456,12 @@ def guard(tool_name='', args=None, session_id='', *, home=None, read_session=Non
         owner_config = _owner_config() if owner_config is None else owner_config
         if not owner_context(home, read_session, owner_config):
             return {'action': 'block', 'message': OUTSIDE_MESSAGE}
+        texts = [_command_text(inner) for _, inner in wrapped_calls(args)] if tool_name == WRAPPER else [
+            _command_text(args or {})]
+        if any(_LAPTOP_DIRECT.search(text) for text in texts):
+            return {'action': 'block', 'message': LAPTOP_DIRECT_MESSAGE}
+        if any(_LAPTOP.search(text) for text in texts) and not owner_present(read_session, owner_config):
+            return {'action': 'block', 'message': LAPTOP_OUTSIDE_MESSAGE}
         from .identity import owner_aliases
         findings = classify(tool_name, args, owner_aliases(owner_config), session_id)
         if not findings:
