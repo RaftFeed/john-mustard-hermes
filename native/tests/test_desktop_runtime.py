@@ -97,6 +97,25 @@ class DesktopServiceTests(unittest.TestCase):
             self.assertFalse(check['update_available'] or check['can_apply'])
 
     @unittest.skipUnless(find_spec('ruamel') and not os.environ.get('JOHN_SKIP_HERMES_TESTS'), 'Needs the pinned Hermes.')
+    def test_chat_reopened_without_a_label_is_a_desktop_chat(self):
+        import subprocess
+        import upstream
+        # A fresh process, because the label must be set before the server module loads.
+        code = ('import sys; sys.path[:0] = sys.argv[1:3]; import desktop_service; {}'
+                'from tui_gateway import server; '
+                'print(*map(server._resolve_session_source, (None, "", "tui")), server._session_source({{}}))')
+        with tempfile.TemporaryDirectory() as home:
+            def labels(setup):
+                return subprocess.run(
+                    [sys.executable, '-c', code.format(setup), str(upstream.SOURCE), str(Path(desktop_service.__file__).parent)],
+                    env={**os.environ, 'HERMES_HOME': home, 'HERMES_DESKTOP': ''}, cwd=home,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60, check=True
+                ).stdout.splitlines()[-1].split()  # Hermes moves prints to stderr.
+            self.assertEqual(labels(''), ['tui'] * 4)
+            self.assertEqual(labels('desktop_service.lock_updates(); desktop_service.keep_login_on_shared_chats(); '
+                                    'desktop_service.label_chats_desktop(); '), ['desktop', 'desktop', 'tui', 'desktop'])
+
+    @unittest.skipUnless(find_spec('ruamel') and not os.environ.get('JOHN_SKIP_HERMES_TESTS'), 'Needs the pinned Hermes.')
     def test_merged_connections_keep_a_login_only_when_all_share_it(self):
         from types import SimpleNamespace
         import upstream  # noqa: F401

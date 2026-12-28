@@ -65,6 +65,15 @@ def keep_login_on_shared_chats():
     FanoutTransport.auth_identity = property(same_login)
 
 
+def label_chats_desktop():
+    """The app reopens a chat without naming itself, and Hermes would then call it a terminal chat.
+
+    Must run before `tui_gateway.server` loads, which copies this function.
+    """
+    from tui_gateway import agent_factory
+    agent_factory._resolve_session_platform = lambda: 'desktop'
+
+
 def read_settings(path):
     if not path.is_file():
         return {}
