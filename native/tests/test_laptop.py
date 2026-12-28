@@ -129,6 +129,19 @@ class DoorTests(LaptopCase):
     def door_log(self):
         return [json.loads(line) for line in (self.root / 'log.jsonl').read_text(encoding='utf-8').splitlines()]
 
+    def test_busy_log_delays_a_request_but_does_not_fail_it(self):
+        log = self.root / 'log.jsonl'
+        holder = subprocess.Popen(
+            ['powershell.exe', '-NoProfile', '-Command',
+             f"$f = [IO.File]::Open('{log}', 'OpenOrCreate', 'Write', 'None'); 'siap'; Start-Sleep 3; $f.Dispose()"],
+            stdout=subprocess.PIPE)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.assertIn(b'siap', holder.stdout.readline())
+        code, out, err = self.laptop('run', "'jalan'", runner=self.door)
+        self.assertEqual((code, out.strip()), (0, 'jalan'), err)
+        self.assertEqual([entry['op'] for entry in self.door_log()], ['run', 'run selesai'])
+
     def test_command_result_and_log(self):
         code, out, err = self.laptop(
             'run', '--cwd', str(self.root), "(Get-Location).Path; 'é 🙂 \"kutip\"'; cmd /c 'echo salah 1>&2 & exit 7'",

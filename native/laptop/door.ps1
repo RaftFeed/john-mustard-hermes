@@ -9,10 +9,19 @@ $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
 
 function Write-Log($entry) {
     $entry = [ordered]@{ time = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz'); id = $id } + $entry
-    if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 5MB) {
-        Move-Item -LiteralPath $log -Destination "$log.1" -Force
+    # Several doors can write at the same moment, so wait for the file instead of failing.
+    for ($try = 1; ; $try++) {
+        try {
+            if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 5MB) {
+                Move-Item -LiteralPath $log -Destination "$log.1" -Force
+            }
+            [IO.File]::AppendAllText($log, (ConvertTo-Json $entry -Compress) + "`n", $utf8)
+            return
+        } catch {
+            if ($try -ge 100) { throw }
+            Start-Sleep -Milliseconds (Get-Random -Minimum 20 -Maximum 80)
+        }
     }
-    [IO.File]::AppendAllText($log, (ConvertTo-Json $entry -Compress) + "`n", $utf8)
 }
 
 function Hide-Secret([string]$text) {
