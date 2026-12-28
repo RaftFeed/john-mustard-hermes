@@ -355,8 +355,9 @@ class Workflow:
                 'judge_round': int(row['judge_round']) if 'judge_round' in keys else 0,
                 'judge_findings': findings,
                 'autonomous': bool(row['autonomous']) if 'autonomous' in keys else False,
-                'john_audit': {key: proof['john_audit'][key] for key in ('approved', 'digest', 'model', 'summary')
+                'john_audit': {key: proof['john_audit'][key] for key in ('approved', 'digest', 'model', 'summary', 'lesson', 'ui_summary')
                                if key in (proof.get('john_audit') or {})},
+                'skills_used': proof.get('skills_used', []), 'ui_check': proof.get('ui_check'),
                 'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 

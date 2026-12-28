@@ -6,6 +6,7 @@ allowed chat/group into isolated per-chat daily knowledge, dedupes/prunes
 learned bullets, and seeds missing SQLite contacts/notes.
 """
 
+import base64
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -443,13 +444,17 @@ def read_today_learning_bullets(knowledge_root, today_str, *, owner_stems=None):
 
 
 def _call_reflection_llm(user_payload, *, system_prompt=_REFLECTION_SYSTEM_PROMPT, max_tokens=800,
-                         api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL):
+                         api_url=DEFAULT_LLM_URL, api_key='', model=DEFAULT_LLM_MODEL, images=()):
     target = _validate_loopback_url(api_url)
     user_content = str(user_payload or '')
     if 'json' not in user_content.casefold():
         # OpenAI Responses API requires the word "json" inside user input messages when
         # response_format={"type": "json_object"} is set (system maps to instructions only).
         user_content = 'Kembalikan output dalam format JSON valid sesuai instruksi sistem.\n' + user_content
+    if images:
+        user_content = [{'type': 'text', 'text': user_content}, *(
+            {'type': 'image_url', 'image_url': {
+                'url': 'data:image/png;base64,' + base64.b64encode(raw).decode('ascii')}} for raw in images)]
     body = {
         'model': model,
         'messages': [

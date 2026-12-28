@@ -57,6 +57,10 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Codex, Agy and OpenCode share read-only guides in bwrap for both repo modes.
   Keep VPS launcher targets read-only via the separate user units in `native/WORKFLOW.md`.
   Private laptop guides exclude Brain and stay outside Hermes profiles and Git.
+  Coding skills go to workers only, never to John's own profile (owner, 2026-12-28).
+  `workflow_evidence.py` records guides actually opened, renders changed UI offline
+  for the audit and returns lessons from completed jobs to workers of the same repo.
+  A failed render never blocks a job; the owner is told the UI was not seen.
   Delegate edits and requested worker tasks. Only the supervisor publishes.
   Independent tests, optional judge and final chat-model audit by John precede
   publication. VPS repo changes stay local. See `native/admin/README.md` for
@@ -245,6 +249,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Recent Checkpoints
 - 2026-12-28: Added `reels` and `omaigoto` reference folders. Local Python 863 tests: only 3 heartbeat lock errors, which the previous commit also has on Windows; npm 41 passed (1 skipped).
+- 2026-12-28: Audit evidence for guides used, UI screenshots and per-repo lessons. Lessons live in the audit receipt in `john-workflow.db`, not in `knowledge/`.
 - 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.
 - 2026-12-28: Permission gate, snapshots, watchdog, then `sudo` with extra rules for root commands. VPS 989/989, npm 42 passed (1 skipped). 0.75% of 7,059 past owner tool calls would have asked.
 - 2026-12-27: Owner approved removing 19 duplicate or obsolete tests with the schedule migration, Flash Low setter and standalone judge CLI. `install_sheets_retry.py` keeps the `john.sheets.retry` installer.

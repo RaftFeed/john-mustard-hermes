@@ -30,6 +30,18 @@ an offline test command and retain their edits locally, even on rejection.
 The audit rejects sensitive paths, binary changes and patches over 256 KiB.
 For the root-owned host checks see [admin setup](admin/README.md).
 
+`workflow_evidence.py` adds three observed facts to the audit. `skills_used` comes
+from recorded tool calls. `ui_check` renders changed static pages (or a fresh
+`dist/`, `build/` or `out/`) in an offline sandbox at 1280x900 and 390x844 and
+sends the images to the audit model. It sees only the first screen, without a
+backend or login. A failed render never blocks a job, but the owner is told that
+the appearance was not checked. A `lesson` stays in the audit receipt. The newest
+eight from completed jobs reach later workers in the same repository as hints.
+Judges stay without history.
+
+The private library holds the laptop skills except Brain. `INDEX.md` lists the
+coding guides first. Refresh both when a laptop skill changes.
+
 ## Explicit manual approval and legacy jobs
 
 The following approval commands and restricted tiers apply to the optional

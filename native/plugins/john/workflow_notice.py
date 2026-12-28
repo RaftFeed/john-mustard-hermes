@@ -177,6 +177,9 @@ def _extract_core_note(risk):
     return sanitize_prose(match.group(0), limit=180)
 
 
+UI_UNSEEN = 'Tampilannya belum bisa gw lihat langsung, jadi tolong cek sendiri ya.'
+
+
 def _deterministic_footer(payload):
     kind = payload.get('kind', '')
     stage = str(payload.get('stage') or '').strip()
@@ -218,6 +221,8 @@ def _deterministic_footer(payload):
         if commands:
             lines.extend(commands)
         return '\n'.join(lines)
+    if kind == 'completed' and payload.get('ui_unseen'):
+        return UI_UNSEEN
     if kind in {'completed', 'deploying', 'deploy_done', 'deploy_failed'}:
         return ''
     return '\n'.join(commands)
@@ -376,6 +381,7 @@ def payload_from_summary(row, status, *, state=None, stage=None):
         'repo_mode': status.get('repo_mode', 'john_self'),
         'repo_name': status.get('repo_name', 'john-mustard-hermes'),
         'judge_approved': judge_approved,
+        'ui_unseen': (proof.get('ui_check') or {}).get('status', 'reviewed') != 'reviewed',
         'judge_stderr': sanitize_prose(proof.get('judge_stderr') or '', limit=180),
         'task_id': ident,
         'title': status.get('title', ''),
@@ -491,6 +497,8 @@ def owner_notice(payload, home):
         repo = sanitize_prose(payload.get('repo_name', ''), limit=80)
         where = f' di {repo}' if repo and payload.get('repo_mode') == 'vps_repo' else ''
         fallback = f'Lord Rafid, perubahannya{where} udah selesai gw kerjain dan cek.'
+        if payload.get('ui_unseen'):
+            fallback += '\n' + UI_UNSEEN
         return render_milestone_notice(payload, home=home, fallback=fallback)
     if kind == 'awaiting_approval':
         return render_milestone_notice(payload, home=home)

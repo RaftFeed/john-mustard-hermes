@@ -1,16 +1,21 @@
 """The final review must independently read the same candidate before and after."""
 
+import contextlib
 import hashlib
 import json
+import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
-from john import workflow_audit as review
+from john import reflection, workflow_evidence as facts, workflow_notice as notice, workflow_audit as review
+from john import workflow_supervisor as supervisor
 
 
 class JohnAuditTests(unittest.TestCase):
@@ -140,3 +145,125 @@ class JohnAuditTests(unittest.TestCase):
                     self.audit()
                 path.unlink()
         self.model.assert_not_called()
+
+    def test_optional_notes_are_cleaned_and_never_fatal(self):
+        self.tracked.write_text('candidate')
+        self.model.return_value = json.dumps({'approved': True, 'summary': 'Lulus', 'ui_summary': 'Rapi',
+                                              'lesson': 'Pakai lock.\nTanpa itu data hilang.'})
+        result = review.audit(self.home, self.root, self.row, self.proof, 'Task', images=[b'png'])
+        self.assertEqual(result['lesson'], 'Pakai lock. Tanpa itu data hilang.')
+        self.assertEqual(result['ui_summary'], 'Rapi')
+        self.assertEqual(self.model.call_args.kwargs['images'], [b'png'])
+        # A claim about screenshots that were never attached is dropped.
+        self.assertEqual(self.audit()['ui_summary'], '')
+        for lesson in (7, None, 'fixture-credential', 'API_KEY="not-a-real-value"'):
+            self.model.return_value = json.dumps({'approved': True, 'summary': 'Lulus', 'lesson': lesson})
+            self.assertEqual(self.audit()['lesson'], '')
+
+    def test_images_reach_the_model_request(self):
+        sent = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def read(self, limit):
+                return b'{"choices":[{"message":{"content":"ok"}}]}'
+
+        opener = type('Opener', (), {'open': lambda _, req, timeout: sent.append(json.loads(req.data)) or Response()})
+        self.doCleanups()  # Use the real model helper.
+        with patch.object(reflection.urllib.request, 'build_opener', return_value=opener()):
+            reflection._call_reflection_llm('json', images=[b'abc'])
+            reflection._call_reflection_llm('json')
+        content = sent[0]['messages'][1]['content']
+        self.assertEqual(content[1]['image_url']['url'], 'data:image/png;base64,YWJj')
+        self.assertEqual(sent[1]['messages'][1]['content'], 'json')
+
+    def test_skills_come_from_tool_calls_of_every_engine(self):
+        task = self.root / 'events'
+        task.mkdir()
+        base = '/tmp/home/.john-worker-skills/'
+        (task / 'events-1.jsonl').write_text('\n'.join([
+            json.dumps({'type': 'item.completed', 'item': {
+                'type': 'command_execution', 'aggregated_output': '---\nname: impeccable\ndescription: x',
+                'command': f'D={base}impeccable; cat $D/SKILL.md {base}motion/SKILL.md'}}),
+            json.dumps({'type': 'item.completed', 'item': {
+                'type': 'agent_message', 'text': base + 'claimed/SKILL.md'}}),
+            'not json', '[]']))
+        (task / 'events-2.jsonl').write_text('\n'.join([
+            json.dumps({'type': 'tool_use', 'part': {'tool': 'read', 'state': {
+                'status': 'completed', 'input': {'filePath': '/tmp/home/.agents/skills/ponytail.md'},
+                'output': base + 'mentioned/SKILL.md'}}}),
+            json.dumps({'event': 'step_update', 'step_update': {'step_type': 'tool', 'state': 'DONE', 'tool_info': {
+                'parameters': {'Path': base + 'test-driven-development/SKILL.md'}, 'output': '3 lines'}}})]))
+        self.assertEqual(facts.skills_used(task), ['impeccable', 'motion', 'ponytail', 'test-driven-development'])
+
+    def test_ui_pages_prefer_fresh_builds_and_skip_unrenderable_sources(self):
+        self.assertEqual(facts.ui_pages(self.repo, ['main.py', 'tests/page.html']), (False, None, []))
+        site = self.repo / 'web'
+        site.mkdir()
+        (site / 'index.html').write_text('<link href="/style.css">')
+        (site / 'style.css').write_text('a{}')
+        self.assertEqual(facts.ui_pages(self.repo, ['web/style.css']), (True, site, ['index.html']))
+        (site / 'index.html').write_text('<link href="/web/style.css">')
+        self.assertEqual(facts.ui_pages(self.repo, ['web/style.css']), (True, self.repo, ['web/index.html']))
+        (site / 'index.html').write_text('<script type="module" src="/src/main.tsx"></script>')
+        self.assertEqual(facts.ui_pages(self.repo, ['web/index.html']), (True, None, []))
+        (self.repo / 'dist').mkdir()
+        build = self.repo / 'dist/index.html'
+        build.write_text('built')
+        os.utime(build, (1, 1))  # A stale build says nothing about this change.
+        self.assertEqual(facts.ui_pages(self.repo, ['web/index.html']), (True, None, []))
+        os.utime(build)
+        self.assertEqual(facts.ui_pages(self.repo, ['web/index.html']), (True, build.parent, ['index.html']))
+
+    def test_ui_check_reports_a_failed_render_instead_of_passing(self):
+        self.assertEqual(facts.ui_check(self.repo, 'HEAD', self.root), (None, []))
+        (self.repo / 'index.html').write_text('<h1>x</h1>')
+        receipt, images = facts.ui_check(self.repo, 'HEAD', self.root)  # No Chromium in this install.
+        self.assertEqual((receipt, images), ({'status': 'unavailable', 'reason': 'render_failed'}, []))
+
+    def review(self, audit, shots):
+        board = SimpleNamespace(get_task=lambda db, ident: SimpleNamespace(body='Task', title='Task'))
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute('CREATE TABLE john_workflow (task_id, state, token, steering, origin, evidence, sequence, repo_key)')
+        db.execute("INSERT INTO john_workflow VALUES ('t_abc','blocked','k','[]','o','{}',1,'r')")
+        workflow = SimpleNamespace(board=board, db=db, transaction=contextlib.nullcontext)
+        row = {**self.row, 'token': 'k', 'steering': '[]'}
+        with patch.object(review, 'audit', side_effect=audit) as call, \
+                patch.object(facts, 'ui_check', return_value=shots):
+            self.assertTrue(supervisor.john_review(workflow, self.home, self.root, row, {}, self.proof))
+        return workflow, call
+
+    def test_review_records_ui_result_and_only_completed_lessons_return(self):
+        ok = {'approved': True, 'summary': 'OK', 'lesson': 'Pakai lock.', 'ui_summary': 'Rapi'}
+        (self.root / 't_abc/revision.md').write_text('test_x failed')
+        workflow, call = self.review([dict(ok)], ({'status': 'rendered', 'pages': ['index.html']}, [b'png']))
+        self.assertEqual(call.call_args.args[3]['previous_failure'], 'test_x failed')
+        self.assertEqual(self.proof['ui_check']['status'], 'reviewed')
+        self.assertNotIn('previous_failure', self.proof)
+        self.assertEqual(facts.coding_lessons(workflow, 'r'), [])
+        workflow.db.execute("UPDATE john_workflow SET state='completed'")
+        self.assertEqual(facts.coding_lessons(workflow, 'r'), ['Pakai lock.'])
+        self.assertEqual(facts.coding_lessons(workflow, 'other'), [])
+        self.assertIn('- Pakai lock.', facts.lessons_section(['Pakai lock.']))
+        self.assertEqual(facts.lessons_section([]), '')
+
+    def test_vision_failure_falls_back_to_code_audit_and_tells_the_owner(self):
+        (self.root / 't_abc/revision.md').write_text('"token": "not-a-real-value"')
+        _, call = self.review([RuntimeError(), {'approved': True, 'summary': 'OK'}],
+                              ({'status': 'rendered', 'pages': ['index.html']}, [b'png']))
+        self.assertEqual(call.call_args.args[3]['previous_failure'], '')
+        self.assertEqual(self.proof['ui_check'], {'status': 'unavailable', 'reason': 'review_failed'})
+        row = {'task_id': 't_abc', 'state': 'completed', 'stage': 'verified', 'evidence': json.dumps(self.proof)}
+        payload = notice.payload_from_summary(row, {'repo_mode': 'vps_repo', 'repo_name': 'demo'})
+        self.assertIn(notice.UI_UNSEEN, notice.owner_notice(payload, None))
+        self.proof['ui_check']['status'] = 'reviewed'
+        row['evidence'] = json.dumps(self.proof)
+        self.assertNotIn(notice.UI_UNSEEN, notice.owner_notice(
+            notice.payload_from_summary(row, {'repo_mode': 'vps_repo'}), None))

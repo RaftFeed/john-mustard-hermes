@@ -44,7 +44,8 @@ again. Never modify `native/host/PERSONALITY.md`.
 
 Use `repo_mode=vps_repo` with an absolute Git root and an offline `test_cmd`.
 For a new project, create it under `~/projects/`, run `git init`, make a first
-commit, then delegate. Edits stay local. Push only when the owner asks, after
+commit, then delegate. For a UI that needs a build, include the build in
+`test_cmd` so John can look at the result. Edits stay local. Push only when the owner asks, after
 checking that no `.env` or key is staged.
 
 ## Service checks

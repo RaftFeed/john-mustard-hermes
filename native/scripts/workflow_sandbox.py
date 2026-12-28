@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from urllib.parse import quote
 
 
 SANDBOX_SKILLS_AGENTS = '/tmp/home/.agents/skills'
@@ -546,6 +547,57 @@ def build_vps_test_args(repo, home, test_cmd, *, install_root=None):
     if hermes_source is not None:
         args.extend(['--setenv', 'HERMES_SOURCE', str(hermes_source)])
     return [*args, '/bin/sh', '-c', str(test_cmd)]
+
+
+# Chromium lays pages out at 500 px or wider, so a frame gives the real phone width.
+# It must share the page's origin: a cross-origin frame is captured before its scripts run.
+_UI_SERVER = '''
+import functools, http.server
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not self.path.startswith('/__phone?'):
+            return super().do_GET()
+        body = ('<!doctype html><body style="margin:0;background:#808080"><iframe src="/%s" width="390" '
+                'height="844" style="border:0;background:#fff"></iframe>' % self.path[9:]).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html')
+        self.end_headers()
+        self.wfile.write(body)
+http.server.ThreadingHTTPServer(('127.0.0.1', 8000), functools.partial(Handler, directory='/site')).serve_forever()
+'''
+
+
+def build_ui_shot_args(site, out, pages, install_root):
+    """Serve one read-only folder offline and screenshot each page at two sizes."""
+    browsers = sorted((Path(install_root) / 'home/tools').glob('chromium-*/chrome-linux/chrome'))
+    if not browsers:
+        raise RuntimeError('Chromium unavailable.')
+    chrome = browsers[-1]
+    # Paths travel as arguments, never as shell source.
+    script = (
+        'chrome=$1 server=$2; shift 2\n'
+        'python3 -c "$server" >/dev/null 2>&1 &\n'
+        'for _ in 1 2 3 4 5 6 7 8 9 10; do\n'
+        '  python3 -c "import socket; socket.create_connection((\'127.0.0.1\', 8000), 1)" 2>/dev/null && break\n'
+        '  sleep 0.3\n'
+        'done\n'
+        'shot() {\n'
+        '  timeout 12 "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \\\n'
+        '    --window-size=$2 --virtual-time-budget=4000 --screenshot=/out/$1.png "$3" >/dev/null 2>&1\n'
+        '}\n'
+        'n=0\n'
+        'for page in "$@"; do\n'
+        # The capture loses 87 px of height to the window frame.
+        '  shot $n-1-desktop 1280,987 "http://127.0.0.1:8000/$page" || exit 1\n'
+        '  shot $n-2-phone 500,931 "http://127.0.0.1:8000/__phone?$page" || exit 1\n'
+        '  n=$((n + 1))\n'
+        'done\n'
+    )
+    return [*sandbox(), '--ro-bind-try', '/etc/fonts', '/etc/fonts',
+            '--ro-bind', str(chrome.parent), str(chrome.parent),
+            '--ro-bind', str(site), '/site', '--bind', str(out), '/out',
+            '--setenv', 'PATH', '/usr/bin:/bin',
+            '/bin/sh', '-c', script, 'ui-shot', str(chrome), _UI_SERVER, *(quote(page) for page in pages)]
 
 
 def vps_worker(repo, task_root, argv):

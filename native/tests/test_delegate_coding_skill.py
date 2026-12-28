@@ -115,6 +115,22 @@ class DelegateCodingSkillTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Invalid private'):
                 sandbox._append_skills_mounts([])
 
+    def test_ui_screenshots_run_offline_with_quoted_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaisesRegex(RuntimeError, 'Chromium'):
+                sandbox.build_ui_shot_args(root, root, ['index.html'], root)
+            chrome = root / 'home/tools/chromium-1/chrome-linux/chrome'
+            chrome.parent.mkdir(parents=True)
+            chrome.touch()
+            args = sandbox.build_ui_shot_args(root / 'site', root / 'out', ['a b$(id).html'], root)
+            self.assertIn('--unshare-all', args)
+            self.assertNotIn('--share-net', args)
+            self.assertEqual(args[args.index('/site') - 2], '--ro-bind')
+            self.assertEqual(args[-1], 'a%20b%24%28id%29.html')
+            self.assertIn('width="390"', sandbox._UI_SERVER)
+            self.assertIn(sandbox._UI_SERVER, args)
+
     def test_missing_required_files_stop_launch(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
                 sandbox, '_worker_skills_dir', return_value=Path(tmp)):

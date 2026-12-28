@@ -377,6 +377,9 @@ def launch(home, root, row, settings):
     except OSError:
         revision_section = ''
 
+    from .workflow_evidence import lessons_section
+    revision_section = lessons_section(_row_value(row, 'lessons', [])) + revision_section
+
     def worker_args(target):
         if engine == 'codex':
             worker_argv = [str(executable), 'exec', '--skip-git-repo-check', '--model', model,
@@ -856,14 +859,38 @@ def _format_revision_feedback(verdict):
 
 def john_review(workflow, home, root, row, settings, evidence):
     """Review after tests and any optional judge. Never hold SQLite open during inference."""
-    from .workflow_audit import audit
+    from .workflow_audit import _SECRET, audit
+    from .workflow_evidence import skills_used, ui_check
     from .workflow_notice import sanitize_prose
     ident = row['task_id']
     task = workflow.board.get_task(workflow.db, ident)
+    external = _row_value(row, 'repo_mode', 'john_self') == 'vps_repo'
+    repo = Path(_row_value(row, 'repo_path', '')) if external else root / ident / 'worktree'
+    evidence['skills_used'] = skills_used(root / ident)
+    evidence.pop('ui_check', None)
+    receipt, images = ui_check(repo, 'HEAD' if external else evidence.get('baseline_sha', 'HEAD'),
+                               home.parents[2] if home.name == 'owner' else home.parent)
+    if receipt:
+        evidence['ui_check'] = receipt
+    # The last failure explains what was hard. It is audit input, not durable evidence.
+    # A secret-looking excerpt would block the whole audit, so leave it out.
+    revision = root / ident / 'revision.md'
+    failure = revision.read_text(encoding='utf-8')[-2000:] if revision.is_file() else ''
+    context = {'previous_failure': '' if _SECRET.search(failure) else failure}
+    plan = task.body or task.title
     try:
-        receipt = audit(home, root, row, evidence, task.body or task.title)
+        receipt = audit(home, root, row, {**evidence, **context}, plan,
+                        **({'images': images} if images else {}))
     except RuntimeError:
         receipt = None
+    if images and not receipt:
+        # Without working vision the code audit still decides. Record that the UI was not seen.
+        images = []
+        evidence['ui_check'] = {'status': 'unavailable', 'reason': 'review_failed'}
+        try:
+            receipt = audit(home, root, row, {**evidence, **context}, plan)
+        except RuntimeError:
+            pass
     with workflow.transaction():
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (ident,)).fetchone()
         if (not current or current['state'] not in {'blocked', 'judging'}
@@ -877,6 +904,8 @@ def john_review(workflow, home, root, row, settings, evidence):
             return False
         receipt['binding'] = approval_binding(current, evidence)
         evidence['john_audit'] = receipt
+        if images:
+            evidence['ui_check']['status'] = 'reviewed' if receipt.get('ui_summary') else 'unreviewed'
         workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?', (json.dumps(evidence), ident))
         if receipt['approved'] is True:
             return True
@@ -1037,6 +1066,7 @@ def owner_notices(workflow, home, origin, max_attempts):
 
 def tick(home, origin):
     from agent.secret_scope import get_secret
+    from .workflow_evidence import coding_lessons
     home = Path(home).resolve()
     if origin not in owner_aliases(get_secret('JOHN_OWNER_IDS', '') or ''):
         raise PermissionError('Supervisor origin is not verified owner DM.')
@@ -1105,6 +1135,7 @@ def tick(home, origin):
                     break
                 task = workflow.board.get_task(workflow.db, row['task_id'])
                 row['body'] = task.body or task.title
+                row['lessons'] = coding_lessons(workflow, _row_value(row, 'repo_key', 'john_self'))
                 # Save deterministic engine-matched unit identity before any subprocess handoff.
                 engine = _resolve_engine(row, settings, for_judge=False)
                 unit = worker_unit(engine, row['task_id'], row['attempt'])
