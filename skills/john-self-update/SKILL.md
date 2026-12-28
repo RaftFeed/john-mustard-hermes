@@ -13,7 +13,8 @@ John may change any file in `john-mustard-hermes` **except**
 `main` is the only live branch. The owner also pushes to it from a laptop.
 
 1. Queue the change with `john_workflow`, `action=delegate` and
-   `repo_mode=john_self`. The worker edits an isolated clone of `origin/main`.
+   `repo_mode=john_self`. Follow `john-coding-router` for worker planning and
+   owner approval before non-trivial edits in the isolated clone of `origin/main`.
 2. Every code change adds a regression test. Removing existing assertions is
    rejected. If the owner wants old behavior dropped, use `action=plan` and
    their explicit approval.

@@ -18,7 +18,16 @@ Apply this 4-step gate on every coding task before editing a single file.
    - Independent read-only audit (`loop-judge`): `judge-rubric.md`.
    - Docs, comments, or summaries: `noslop.md`.
    - Behavior or contract changes: `project-context.md`.
-4. **Verify before finishing.** Follow `verification-before-completion.md`. Run fresh tests and inspect `git diff` / `git status` before concluding.
+4. **Plan before editing.** After inspection, outline the affected files,
+   approach, risks and tests. For `plan-only` or non-trivial work without
+   owner approval, return only the Markdown plan and stop without edits.
+   John sends it as a `.md` attachment and waits for explicit owner approval
+   before execution. Only genuinely trivial work may proceed directly unless
+   the brief requests planning first.
+
+## Verification after implementation
+
+Follow `verification-before-completion.md`. Run fresh tests and inspect `git diff` / `git status` before concluding.
 
 ## Hard Boundaries
 

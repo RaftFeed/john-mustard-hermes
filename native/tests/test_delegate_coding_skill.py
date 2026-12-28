@@ -33,6 +33,18 @@ class DelegateCodingSkillTests(unittest.TestCase):
                      'independent audit', 'after every revision', 'PERSONALITY.md'):
             self.assertIn(term, body)
 
+    def test_worker_first_plan_and_owner_approval(self):
+        router = NATIVE.parent / 'skills/john-coding-router/SKILL.md'
+        for path in (router, GUIDES / SKILL, GUIDES / 'using-skill.md'):
+            with self.subTest(path=path):
+                body = ' '.join(path.read_text(encoding='utf-8').split())
+                for term in ('non-trivial', '`plan-only`', 'Markdown plan', 'stop without edits',
+                             '`.md` attachment', 'explicit owner approval', 'trivial work'):
+                    self.assertIn(term, body)
+        self.assertNotIn('git log', router.read_text(encoding='utf-8'))
+        gate = (GUIDES / 'using-skill.md').read_text(encoding='utf-8')
+        self.assertLess(gate.index('git log'), gate.index('Plan before editing'))
+
     def test_owner_provision_uses_the_worker_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp)

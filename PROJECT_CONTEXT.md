@@ -58,7 +58,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   `workflow_evidence.py` records guides opened, renders UI changes offline for audit and shares lessons from completed jobs within the same repo.
   Render failures never block jobs. John tells the owner when the UI was unseen.
   Owner DMs include sanitized titles for blocked/interrupted jobs and completion fallbacks. Deploy notices use the matching HEAD subject when supported.
-  Delegate edits and requested worker tasks. Only the supervisor publishes after independent tests, optional judge and John's final chat-model audit.
+  Option B (skill guidance): John relays owner context. Workers inspect and plan first. For non-trivial work use `plan-only` without edits, then John sends the `.md` attachment and waits for owner approval before execution. Trivial edits may proceed directly.
+  Only the supervisor publishes after independent tests, optional judge and John's final chat-model audit.
   VPS repo changes stay local. See `native/admin/README.md` for root-managed verification and limited service operations installed separately from Actions.
 - DMs have private business scope; each admitted group has shared group scope.
   Restricted callers receive no generic cron or host capability.

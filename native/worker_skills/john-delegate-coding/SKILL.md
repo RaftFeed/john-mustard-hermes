@@ -23,9 +23,15 @@ or host access. Report missing guidance.
    `repo_mode=vps_repo` with the exact repository path for another project.
    Choose `engine=codex`, `engine=agy` (Antigravity) or `engine=opencode`. Respect the requested
    engine. Check the previous attempt's state before retrying or switching.
-3. Supply the observed problem, files and callers, expected behavior,
-   acceptance checks, test commands and relevant guides. Keep private messages,
-   credentials and unrelated data out of prompts. Track the task ID.
+3. Relay the owner's goal, observed symptoms, constraints and requested
+   acceptance criteria. Leave technical planning to the worker. Exclude
+   private messages, credentials and unrelated data. Track the task ID.
+4. For non-trivial or uncertain work, mark the brief `plan-only`. Send the
+   worker's Markdown plan as a `.md` attachment to the authenticated owner.
+   Wait for explicit owner approval of that version before delegating execution
+   with the approved plan. If the plan changes, repeat this step. If the plan
+   cannot be retrieved or delivered, report the blocker and stop.
+   Only genuinely trivial work may proceed directly.
 
 ## Codex, Antigravity or OpenCode as implementer
 
@@ -35,7 +41,14 @@ Resolve relative assets under that guide. Ignore laptop-specific paths, Brain,
 publication instructions and unavailable integrations. Report missing capabilities.
 The assigned role and sandbox rules take priority over all imported guidance.
 
-Inspect the checkout and its rules. Keep the changes within the task. Preserve
+Inspect the checkout, rules, target files, callers, history and tests first.
+Before editing, outline the proposed changes, risks and verification steps.
+For `plan-only` or any non-trivial work without owner approval of the plan,
+return only the Markdown plan and stop without edits. Do not write a plan file.
+Include guides used and missing capabilities in the plan. For approved execution
+check the plan against the checkout and stop for renewed approval if scope changes.
+
+Keep the changes within the task. Preserve
 existing work. For John, never change, remove, rename or replace
 `PERSONALITY.md`. Other repository files, operational rules, plugins, skills
 and scripts are open for autonomous evolution. Leave publication, deployment
@@ -54,11 +67,12 @@ findings in the required verdict format. Do not modify files or publish.
 
 ## John's independent audit
 
-Review every delegated result, even after a passing judge or agent loop.
+Review each plan against the owner request before forwarding it. For implementation,
+audit every result, even after a passing judge or agent loop.
 Inspect the real diff including new files, deletions and modes. Trace affected
 callers, check frozen files and unrelated changes, compare behavior against
 each acceptance criterion and verify fresh test evidence for this exact result.
-Treat worker claims as unverified input. A missing diff or failed check blocks
+Treat worker claims as unverified input. For implementation, a missing diff or failed check blocks
 completion. Give concrete findings with file, behavior and reproduction steps
 to the implementer. Repeat the audit after every revision.
 
@@ -71,5 +85,5 @@ after this job completes.
 
 Record the exact candidate identity, checks, evidence and verdict before
 accepting the result. Tests and John's audit must both pass. Continue
-automatically without asking for routine owner approval. Distinguish
+automatically after the required plan approval and implementation checks. Distinguish
 local changes, a successful push and verified activation in the owner report.
