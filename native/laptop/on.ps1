@@ -4,5 +4,6 @@ if (-not $admin) { Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoPr
 Set-Service sshd -StartupType Automatic
 Start-Service sshd
 Enable-NetFirewallRule -Name JohnSSHAllow
+Remove-NetFirewallRule -Name JohnBlockAll -ErrorAction SilentlyContinue
 Write-Host "Akses John menyala lagi (sshd: $((Get-Service sshd).Status))." -ForegroundColor Green
 Read-Host 'Tekan Enter untuk menutup'
