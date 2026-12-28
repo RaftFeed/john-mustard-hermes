@@ -22,6 +22,7 @@ from john.proactive import (
     pick_followup_phrase,
     record_prompt,
     render_owner_dm_proactive_context,
+    scan_pending_confirmations,
     snooze_prompt,
 )
 from john.store import Store, now_ms
@@ -75,6 +76,25 @@ class ProactiveEngineTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
         self.tmp.cleanup()
+
+    def test_pending_wa_summary_keeps_id_internal(self):
+        from john.personal_wa_triage import ensure_personal_wa_bot_tables
+
+        ensure_personal_wa_bot_tables(self.store.db)
+        self.store.db.execute(
+            "INSERT INTO personal_wa_pending "
+            "(id, source_chat_id, source_chat_name, source_snippet, proposed_action_json, created_at) "
+            "VALUES (23, 'group@g.us', 'Tim (Asah)', 'Logbook udah?', '{}', ?)",
+            (now_ms(),),
+        )
+        signal, = scan_pending_confirmations(self.store)
+        self.assertEqual(signal['summary'], 'Tim (Asah): Logbook udah?')
+        self.assertEqual(signal['ref_ids'], {'personal_wa_pending_id': 23})
+        self.assertEqual(signal['fingerprint'], 'proactive:wa_pending:23')
+
+        self.store.db.execute("UPDATE personal_wa_pending SET source_chat_name = '' WHERE id = 23")
+        unnamed, = scan_pending_confirmations(self.store)
+        self.assertEqual(unnamed['summary'], 'WhatsApp: Logbook udah?')
 
     def test_prompt_lifecycle_and_4_to_6h_followup(self):
         base = now_ms()

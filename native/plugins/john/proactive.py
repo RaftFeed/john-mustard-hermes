@@ -246,7 +246,7 @@ def scan_pending_confirmations(store):
                 'source_kind': 'pending_confirm',
                 'fingerprint': f"proactive:wa_pending:{r['id']}",
                 'ref_ids': {'personal_wa_pending_id': int(r['id'])},
-                'summary': clean_text(f"WA #{r['id']} ({r['source_chat_name']}): {r['source_snippet']}", 180),
+                'summary': clean_text(f"{r['source_chat_name'].strip() or 'WhatsApp'}: {r['source_snippet']}", 180),
             })
     if _table_exists(store.db, 'email_pending'):
         rows = store.db.execute(

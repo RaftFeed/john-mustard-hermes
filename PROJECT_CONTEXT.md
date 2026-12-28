@@ -138,6 +138,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   check-ins (`evolution.due_commitments`), cross-source conflicts/missing-link
   gaps, and open-loop DM/memory prompts. Owner-DM-only context injection and
   `john_proactive` tool (`list_open`, `answer`, `snooze`, `dismiss`).
+  Pending WA summaries use `chat name: snippet` (fallback name `WhatsApp`).
+  The pending ID stays in `fingerprint` and `ref_ids`.
 - `knowledge/`: persistent selective Markdown memory; context budget 12,000
   characters including labels. Owner corrections get 600 characters before
   ordinary context. Topic hints retain ten words and support -nya/-ku/-mu.
