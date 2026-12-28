@@ -12,7 +12,7 @@ import upstream
 import hermes_yaml as yaml
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
-from owner_approvals import apply, SETTINGS, SMART_POLICY
+from owner_approvals import apply, FORCE_PUSH_RULES, SETTINGS, SMART_POLICY
 from tools import approval, approval_context, approval_smart
 
 
@@ -53,6 +53,7 @@ class OwnerApprovalTests(unittest.TestCase):
             actual = yaml.safe_load((homes[1] / 'config.yaml').read_text())
             expected = copy.deepcopy(fixture)
             expected['approvals']['mode'] = 'off'
+            expected['approvals']['deny'] = ['fixture-deny', *FORCE_PUSH_RULES]
             expected['approvals']['smart_policy'] = SMART_POLICY
             expected['auxiliary']['approval'] = SETTINGS['auxiliary.approval']
             expected['agent'] = {'max_turns': 96, 'auto_recovery_cycles': 2,

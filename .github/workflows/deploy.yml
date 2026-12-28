@@ -36,38 +36,9 @@ jobs:
           python -m py_compile native/plugins/john/*.py native/plugins/john_hour/*.py native/scripts/*.py native/tests/*.py
       - name: Run Node tests
         run: npm test
-      - name: Run non-Hermes Python unit tests
-        run: |
-          PYTHONPATH=native/plugins:native/scripts python -m unittest -v \
-            native.tests.test_personal_wa \
-            native.tests.test_heartbeat \
-            native.tests.test_reflection \
-            native.tests.test_knowledge \
-            native.tests.test_memory_index \
-            native.tests.test_memory_graph \
-            native.tests.test_dashboard_memory \
-            native.tests.test_memory_retrieval \
-            native.tests.test_memory_integration \
-            native.tests.test_learning \
-            native.tests.test_evolution \
-            native.tests.test_frozen_files \
-            native.tests.test_workflow_dm \
-            native.tests.test_workflow_approval \
-            native.tests.test_self_update_gate \
-            native.tests.test_whatsapp_preflight \
-            native.tests.test_plugin_manifests \
-            native.tests.test_store_compatibility \
-            native.tests.test_persona_context \
-            native.tests.test_mentions \
-            native.tests.test_group_context \
-            native.tests.test_identity \
-            native.tests.test_pending_action \
-            native.tests.test_deploy_soul \
-            native.tests.test_deploy_dashboard \
-            native.tests.test_deploy_notify_idle \
-            native.tests.test_release_guard \
-            native.tests.test_jarvis_refactor \
-            native.tests.test_john_admin \
-            native.tests.test_receive_deploy \
-            native.tests.test_local_machine \
-            native.tests.test_delegate_coding_skill
+      # Tests that need Hermes import `upstream` and skip here; the VPS deploy runs all of them.
+      - name: Run Python tests that do not need Hermes
+        env:
+          JOHN_SKIP_HERMES_TESTS: '1'
+          PYTHONPATH: native/plugins:native/scripts
+        run: python -m unittest discover -s native/tests -v

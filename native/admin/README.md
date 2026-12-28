@@ -89,6 +89,36 @@ Jika aktivasi gagal, periksa jurnal pengguna dan pulihkan rilis sehat yang
 sesuai acuan. Hanya administrator yang boleh memperbarui salinan acuan
 setelah persetujuan eksplisit pemilik. Jangan menyinkronkannya dari deploy.
 
+## Watchdog milik root
+
+`john-native.service` memanggil `john-watchdog.service` setelah gagal lima kali
+dalam lima menit. Skripnya harus berada di luar rilis, supaya rilis rusak tidak
+ikut merusak pemulihnya. Jalankan sebagai root dari checkout yang sudah diperiksa,
+dan ulangi setiap kali `boot_watchdog.py` atau `release_guard.py` berubah:
+
+~~~sh
+install -d -o root -g root -m 0755 /usr/local/lib/john-native
+install -o root -g root -m 0444 native/scripts/boot_watchdog.py native/scripts/release_guard.py \
+  /usr/local/lib/john-native/
+install -o root -g root -m 0644 native/host/john-watchdog.service /etc/systemd/user/john-watchdog.service
+~~~
+
+Sebagai operator, jalankan `systemctl --user daemon-reload`. Rilis baru yang gagal
+dikembalikan sekali ke rilis sehat terakhir. Jika rilis sehat itu juga gagal,
+watchdog tidak mengganti versi lagi dan hanya mencoba ulang setiap 15 menit.
+
+## Snapshot lokal
+
+Deployer membuat snapshot di `backups/snapshots/` sebelum setiap aktivasi dan
+menyimpan tujuh yang terbaru. Uji pemulihannya kapan saja:
+
+~~~sh
+python3 native/scripts/snapshot.py --root ~/.local/share/john-native --drill
+~~~
+
+Kredensial dan sesi WhatsApp sengaja tidak ikut disalin. Snapshot hilang jika
+VPS hilang.
+
 ## Batas perlindungan
 
 Root melindungi salinan acuan dan perintah pemeriksa. Pemeriksaan mendeteksi

@@ -1,8 +1,11 @@
+# Installed by root in /etc/systemd/user, with its script outside the releases.
 [Unit]
-Description=John Mustard anti-brick boot watchdog recovery
+Description=John Mustard recovery after repeated start failures
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/share/john-native/python -I %h/.local/share/john-native/code/native/scripts/boot_watchdog.py --root %h/.local/share/john-native
+ExecStart=%h/.local/share/john-native/python -I /usr/local/lib/john-native/boot_watchdog.py --root %h/.local/share/john-native
+# It may wait 15 minutes before retrying a healthy release.
+TimeoutStartSec=infinity
 UMask=0077
 NoNewPrivileges=true

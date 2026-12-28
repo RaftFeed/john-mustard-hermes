@@ -26,6 +26,7 @@ SETTINGS = {
     # Allow brief recovery retries while keeping owner Jarvis execution responsive.
     'agent.auto_recovery_cycles': 2,
     'agent.disabled_toolsets': [],
+    # The John plugin asks for the four owner permissions even with this off.
     'approvals.mode': 'off',
     'terminal.timeout': 300,
     'delegation.max_spawn_depth': 2,
@@ -48,6 +49,10 @@ SETTINGS = {
         'extra_body': {'max_tokens': 16, 'temperature': 0},
     },
 }
+
+# Hermes applies deny rules before every mode, so no session setting can skip them.
+# They are added to the operator's own rules.
+FORCE_PUSH_RULES = ('*git*push*--force*', '*git*push* -f', '*git*push* -f *', '*git*push* +*')
 
 # These broad existing grants skip risk assessment of every command in their
 # category. Remove only these known grants; preserve unrelated operator state.
@@ -79,6 +84,10 @@ def configure():
     disabled = (config.get('agent') or {}).get('disabled_toolsets') or []
     if not isinstance(disabled, list) or not all(isinstance(x, str) for x in disabled):
         raise ValueError('Invalid disabled toolsets; refusing replacement.')
+    deny = (config.get('approvals') or {}).get('deny') or []
+    if not isinstance(deny, list) or not all(isinstance(x, str) for x in deny):
+        raise ValueError('Invalid approval deny rules; refusing replacement.')
+    set_config_value('approvals.deny', json.dumps(list(dict.fromkeys([*deny, *FORCE_PUSH_RULES]))))
     for key, value in SETTINGS.items():
         if key == 'agent.disabled_toolsets':
             # Re-enable delegation while preserving any other custom disabled toolsets.

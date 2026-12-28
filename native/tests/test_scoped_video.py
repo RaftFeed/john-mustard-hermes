@@ -48,6 +48,7 @@ class ScopedVideoTests(unittest.TestCase):
             record_video(self.event, read_config=self.config.get, clock=lambda: 10)
 
     def test_registered_tool_awaits_analysis_for_the_authenticated_group_turn(self):
+        import upstream  # noqa: F401
         from gateway.session_context import clear_session_vars, set_session_vars
         from tools.registry import ToolRegistry
 
@@ -72,6 +73,7 @@ class ScopedVideoTests(unittest.TestCase):
             clear_session_vars(tokens)
 
     def test_gemini_router_preserves_video_mime_in_supported_content_part(self):
+        import upstream  # noqa: F401
         route = {'provider': 'custom', 'base_url': 'http://localhost:20128/v1'}
         with patch('tools.vision_tools._configured_aux_model', return_value='ag/test-model'), \
                 patch('tools.vision_tools._cfg_auxiliary', return_value=route), \

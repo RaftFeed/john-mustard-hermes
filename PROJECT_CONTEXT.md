@@ -244,7 +244,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.
 - 2026-12-27: Owner approved removing 19 duplicate or obsolete tests with the schedule migration, Flash Low setter and standalone judge CLI. `install_sheets_retry.py` keeps the `john.sheets.retry` installer.
 - 2026-12-27: Supervisor systemd calls drop the inherited desktop D-Bus address. Workers could not start once the user manager's private socket refused connections (since 08:51 UTC). Regression fails without the fix.
 - 2026-12-27: Actions skips superseded commits without failing. Listing failed VPS tests in Actions waits for a manual receiver reinstall, which the owner left out for now (`native/MANUAL_DEPLOY.md`). Receiver tests 7/7, npm 42 passed (1 skipped).
-- 2026-12-27: Jarvis phase 1 on one `main` line. OWNER_SOUL tool names repaired, five more suites in CI, deploy waits 5 minutes for idle. VPS 960/960, npm 42 passed (1 skipped).

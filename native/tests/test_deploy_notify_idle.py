@@ -53,6 +53,31 @@ class DeployNotifyIdleTests(unittest.TestCase):
             fixture.DeploySoulTests().exercise(True, busy=True)
         self.assertEqual(checkpoints, ['previous', 'a' * 40])
 
+    def test_failed_snapshot_or_host_tools_in_default_profile_stop_before_any_change(self):
+        for name in ('snapshot_before_deploy', 'check_default_toolsets'):
+            switched = []
+            with patch.object(deploy_host, name, side_effect=RuntimeError('fixture stop')), \
+                    patch.object(deploy_host, 'start_native', side_effect=lambda: switched.append(1)), \
+                    patch.object(deploy_host, 'notify_owner', create=True) as notify:
+                with self.assertRaisesRegex(Exception, 'fixture stop|SystemExit'):
+                    fixture.DeploySoulTests().exercise(False)
+                notify.assert_not_called()
+            self.assertEqual(switched, [], name)
+
+    def test_default_profile_toolsets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            deploy_host.check_default_toolsets(home)
+            for tools, allowed in ((['john', 'web', 'clarify', 'vision', 'image_gen'], True),
+                                   (['john', 'terminal'], False), (['john', 'delegation'], False), (None, False)):
+                (home / 'config.yaml').write_text(json.dumps({
+                    'platforms': {'whatsapp': {'enabled': True}}, 'platform_toolsets': {'whatsapp': tools}}))
+                if allowed:
+                    deploy_host.check_default_toolsets(home)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        deploy_host.check_default_toolsets(home)
+
     def test_deploy_waits_five_minutes_for_idle(self):
         self.assertEqual(deploy_host.IDLE_WAIT_SECONDS, 300)
         with patch.object(deploy_host, 'ensure_idle') as idle, \

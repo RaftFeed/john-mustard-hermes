@@ -47,6 +47,7 @@ class BriefingTestBase(unittest.TestCase):
         cls.addClassCleanup(legacy.LegacyStoreTests.doClassCleanups)
 
     def setUp(self):
+        import upstream  # noqa: F401
         from unittest.mock import patch
         resolver_patch = patch("john.briefing._resolve_digest_database", side_effect=lambda path: path)
         resolver_patch.start()
@@ -98,6 +99,7 @@ class BriefingTestBase(unittest.TestCase):
 
 class ResolveDigestDatabaseTests(unittest.TestCase):
     def test_prefers_existing_current_profile_database(self):
+        import upstream  # noqa: F401
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             current = Path(tmp) / "current.db"
@@ -106,6 +108,7 @@ class ResolveDigestDatabaseTests(unittest.TestCase):
                 self.assertEqual(_resolve_digest_database("/missing/snapshot.db"), str(current))
 
     def test_falls_back_to_captured_database_when_current_unavailable(self):
+        import upstream  # noqa: F401
         from unittest.mock import patch
         with patch("agent.secret_scope.get_secret", return_value="/missing/current.db"):
             self.assertEqual(_resolve_digest_database("/captured/test.db"), "/captured/test.db")

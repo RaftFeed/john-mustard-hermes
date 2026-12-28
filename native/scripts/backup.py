@@ -67,7 +67,7 @@ def _copy_tree(source_root, dest_root, backup_root, files, *, skip_excluded=Fals
         files[copied.relative_to(backup_root).as_posix()] = file_info(copied)
 
 
-def create_backup(database, vault, destination, *, knowledge=None, state_dbs=None, archive=False):
+def create_backup(database, vault, destination, *, knowledge=None, state_dbs=None, documents=None, archive=False):
     database = Path(database).resolve(strict=True)
     vault = Path(vault).resolve(strict=True)
     destination = Path(destination).resolve()
@@ -105,7 +105,7 @@ def create_backup(database, vault, destination, *, knowledge=None, state_dbs=Non
     files = {'bot.db': file_info(snapshot)}
     _copy_tree(vault, destination / 'vault', destination, files, skip_excluded=False, label='Vault')
 
-    is_v2 = knowledge_root is not None or bool(resolved_states) or archive
+    is_v2 = knowledge_root is not None or bool(resolved_states) or bool(documents) or archive
     components = ['bot.db', 'vault']
 
     if knowledge_root is not None:
@@ -120,6 +120,20 @@ def create_backup(database, vault, destination, *, knowledge=None, state_dbs=Non
             _snapshot_sqlite(resolved_states[label], target_state, label=f'state:{label}')
             files[target_state.relative_to(destination).as_posix()] = file_info(target_state)
         components.append('state')
+
+    if documents:
+        # Files without a database: cron jobs, settings and skills John wrote.
+        for relative, original in sorted(documents.items()):
+            if is_excluded_backup_file(original):
+                continue
+            copied = (destination / 'documents' / relative).resolve()
+            if not copied.is_relative_to(destination / 'documents'):
+                raise ValueError(f'Path dokumen tidak aman: {relative}')
+            copied.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            shutil.copyfile(original, copied)
+            copied.chmod(0o600)
+            files[copied.relative_to(destination).as_posix()] = file_info(copied)
+        components.append('documents')
 
     manifest = destination / 'manifest.json'
     if is_v2:

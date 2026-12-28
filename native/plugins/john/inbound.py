@@ -397,7 +397,8 @@ def pre_gateway_dispatch(event, **kwargs):
                 except (OSError, ValueError, OverflowError, sqlite3.Error):
                     pass  # An unavailable delivery reference must not block the DM.
                 try:
-                    pending_rewrite = resolve_pending_action(event, store)
+                    from .permission_gate import answers_prompt
+                    pending_rewrite = None if answers_prompt(event.text) else resolve_pending_action(event, store)
                     if pending_rewrite:
                         # Compose with speaker/knowledge/photo context instead of returning early.
                         event.text = pending_rewrite

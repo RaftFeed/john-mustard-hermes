@@ -301,6 +301,38 @@ def _load_workflow_notice(root):
     return None
 
 
+def snapshot_before_deploy(root, sha):
+    """Fail before any live change when the data cannot be copied and verified."""
+    from snapshot import read_env, take_snapshot
+    env = {**read_env(root / 'home/.env'), **read_env(root / 'home/profiles/owner/.env')}
+    if not env.get('JOHN_DB_PATH'):
+        return None  # A new installation has no business data yet.
+    return take_snapshot(root, sha[:12])
+
+
+DEFAULT_TOOLSETS = {'john', 'web', 'clarify', 'vision', 'image_gen'}
+
+
+def check_default_toolsets(home):
+    """Groups and other people use this profile, so host tools must never enter it."""
+    path = home / 'config.yaml'
+    if not path.is_file():
+        return
+    from ruamel.yaml import YAML
+    config = YAML(typ='safe').load(path.read_text(encoding='utf-8')) or {}
+    toolsets = (config.get('platform_toolsets') or {}).get('whatsapp')
+    if toolsets is None and not ((config.get('platforms') or {}).get('whatsapp') or {}).get('enabled'):
+        return
+    if not isinstance(toolsets, list) or not set(toolsets) <= DEFAULT_TOOLSETS:
+        raise RuntimeError('The default profile must not receive host tools. Deployment stopped before restart.')
+
+
+def start_native():
+    # Earlier restarts count toward the start limit and could refuse this one.
+    subprocess.run(['systemctl', '--user', 'reset-failed', 'john-native'], check=False)
+    checked(['systemctl', '--user', 'restart', 'john-native'])
+
+
 def notify_owner(root, sha, *, success):
     """Best-effort WhatsApp completion notice via local bridge + DM context mirror. Never raises."""
     try:
@@ -401,6 +433,8 @@ def activate_release(repo, sha, root):
     # This check is after test gates, before any live release or policy mutation.
     ensure_idle(root, timeout=IDLE_WAIT_SECONDS)
     check_whatsapp_policy(root / 'home')
+    check_default_toolsets(root / 'home')
+    snapshot_before_deploy(root, sha)
     try:
         launcher.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary_launcher = launcher.with_suffix('.py.new')
@@ -514,7 +548,7 @@ def activate_release(repo, sha, root):
         checked(['systemctl', '--user', 'daemon-reload'])
         ensure_idle(root)
         restart_attempted = True
-        checked(['systemctl', '--user', 'restart', 'john-native'])
+        start_native()
         wait_healthy(root)
         if current.resolve() != release.resolve():
             raise RuntimeError('Startup guard restored another release; activation rejected.')
@@ -571,7 +605,7 @@ def activate_release(repo, sha, root):
         checked(['systemctl', '--user', 'daemon-reload'])
         try:
             if restart_attempted and was_active and previous:
-                checked(['systemctl', '--user', 'restart', 'john-native'])
+                start_native()
                 wait_healthy(root)
         finally:
             if dashboard_restart_attempted:

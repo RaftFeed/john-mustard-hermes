@@ -17,6 +17,14 @@ def validate_release(release):
         compile(path.read_text(encoding='utf-8'), str(path), 'exec')
 
 
+def restore_soul(release, profile, *, owner):
+    """The owner profile has its own prompt; older releases only have SOUL.md."""
+    source = Path(release) / 'native/host/OWNER_SOUL.md'
+    if not owner or not source.is_file() or Path('/etc/john-native/frozen/native/host/SOUL.md').exists():
+        source = Path(release) / 'native/host/SOUL.md'
+    (Path(profile) / 'SOUL.md').write_bytes(source.read_bytes())
+
+
 def guard(root):
     root = Path(root).resolve(strict=True)
     current = root / 'code'
@@ -48,7 +56,7 @@ def guard(root):
         soul = profile / 'SOUL.md'
         if soul.exists():
             (backup / (label + '-SOUL.md')).write_bytes(soul.read_bytes())
-        soul.write_bytes((fallback / 'native/host/SOUL.md').read_bytes())
+        restore_soul(fallback, profile, owner=label == 'owner')
         for name in ('john', 'john_hour'):
             plugin = profile / 'plugins' / name
             pending = plugin.with_name(name + '.recovery')

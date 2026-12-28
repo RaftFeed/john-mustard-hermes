@@ -105,6 +105,7 @@ class JobsTests(unittest.TestCase):
         self.assertNotIn('H-1', custom)
 
     def test_reminder_text_cannot_attach_local_files(self):
+        import upstream  # noqa: F401
         from john.agenda import emit_agenda, revision
         from gateway.platforms.base import BasePlatformAdapter
         path = self.root / 'private.pdf'

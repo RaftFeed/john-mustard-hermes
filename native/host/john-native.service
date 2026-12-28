@@ -2,6 +2,10 @@
 Description=John Mustard native Hermes gateway
 After=network-online.target
 Wants=network-online.target
+# Without a limit wider than RestartSec the unit never reaches "failed".
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=john-watchdog.service
 
 [Service]
 Type=simple

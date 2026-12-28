@@ -20,6 +20,8 @@ def register(ctx):
     from .loop_guard import install_loop_guard
     register_tools(ctx)
     install_loop_guard()
+    from .permission_gate import register as register_permission_gate
+    register_permission_gate(ctx)
     from .workflow_tool import register as register_workflow
     register_workflow(ctx)
     ctx.register_tts_provider(FishVoice())
