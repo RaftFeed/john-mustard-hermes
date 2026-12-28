@@ -1,6 +1,5 @@
 """The laptop wrapper, and on Windows the real door script with a temporary state folder."""
 
-import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
@@ -12,6 +11,8 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import laptop  # noqa: E402
@@ -24,7 +25,7 @@ class LaptopCase(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        (self.root / 'laptop.json').write_text(json.dumps({'host': 'fixture', 'key': '/fixture'}), encoding='utf-8')
+        (self.root / 'laptop.json').write_text(json.dumps({'host': 'fixture', 'key': '/fixture', 'address': '127.0.0.1'}), encoding='utf-8')
 
     def laptop(self, *argv, runner):
         out, err = io.StringIO(), io.StringIO()
@@ -69,6 +70,30 @@ class WrapperTests(LaptopCase):
             self.assertEqual(self.laptop(*argv, runner=runner)[0], 1, argv)
         self.assertEqual(self.requests, [])
 
+    def test_long_command_is_refused_before_it_can_stall(self):
+        code, _, err = self.laptop('run', 'x' * 60_000, runner=self.reply({'ok': True}))
+        self.assertEqual((code, self.requests), (1, []))
+        self.assertIn('laptop put', err)
+
+    def test_upload_address_works_only_with_its_secret_path(self):
+        source = self.root / 'a.bin'
+        source.write_bytes(b'isi')
+        seen = []
+
+        def runner(argv, *, input, **_):
+            url = json.loads(input)['url']
+            with urllib.request.urlopen(url) as response:
+                seen.append(response.read())
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(url[:-1])
+            seen.append(url)
+            return SimpleNamespace(returncode=0, stdout=b'{"ok": true}\n\n')
+
+        self.assertEqual(self.laptop('put', str(source), 'C:/a.bin', runner=runner)[0], 0)
+        self.assertEqual(seen[0], b'isi')
+        with self.assertRaises(OSError):
+            urllib.request.urlopen(seen[1], timeout=5)
+
     def test_recall_is_labelled_untrusted(self):
         _, out, _ = self.laptop('recall', 'topik', runner=self.reply({'ok': True, 'exit': 0, 'out': 'x', 'err': ''}))
         self.assertIn('tidak tepercaya', out)
@@ -108,7 +133,7 @@ class DoorTests(LaptopCase):
 
     def test_files_travel_both_ways_and_old_versions_stay(self):
         source, target = self.root / 'asal.bin', self.root / "tujuan 'x'.bin"
-        source.write_bytes(os.urandom(laptop.CHUNK + 1234))
+        source.write_bytes(os.urandom(9_000_000))
         target.write_bytes(b'lama')
         self.assertEqual(self.laptop('put', str(source), str(target), runner=self.door)[0], 0)
         self.assertEqual(target.read_bytes(), source.read_bytes())
@@ -119,9 +144,17 @@ class DoorTests(LaptopCase):
     def test_damaged_upload_keeps_the_old_file(self):
         target = self.root / 'a.txt'
         target.write_bytes(b'lama')
-        request = {'op': 'write', 'path': str(target), 'offset': 0, 'sha256': hashlib.sha256(b'lain').hexdigest()}
-        with self.assertRaisesRegex(laptop.LaptopError, 'rusak'):
-            laptop.call(self.root, request, base64.b64encode(b'baru').decode(), runner=self.door)
+        source = self.root / 'b.txt'
+        source.write_bytes(b'baru')
+
+        def runner(argv, *, input, **options):
+            request = {**json.loads(input), 'sha256': hashlib.sha256(b'lain').hexdigest()}
+            return self.door(argv, input=json.dumps(request).encode() + b'\n')
+
+        code, _, err = self.laptop('put', str(source), str(target), runner=runner)
+        self.assertEqual(code, 1)
+        self.assertIn('rusak', err)
+        self.assertEqual(sorted(path.name for path in self.root.glob('*.txt*')), ['a.txt', 'b.txt'])
         self.assertEqual(target.read_bytes(), b'lama')
 
 

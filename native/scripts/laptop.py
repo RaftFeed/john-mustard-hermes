@@ -11,17 +11,21 @@ import argparse
 import base64
 from datetime import datetime, timezone
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
+import shutil
 import subprocess
 import sys
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from secret_guard import is_risky_filename, redact_text  # noqa: E402
 
 ROOT = Path.home() / '.local/share/john-native'
-CHUNK = 6 * 1024 * 1024
+REQUEST_LIMIT = 50_000  # Larger input over stdin can stall in Windows sshd.
 OUTPUT_LIMIT = 40_000
 UNREACHABLE = ('Laptop tidak terjangkau: mati, tidur, atau Lord Rafid memutus aksesnya. '
                'Laporkan saja, jangan mencari jalan lain.')
@@ -40,13 +44,20 @@ def write_log(root, entry):
                                 ensure_ascii=False) + '\n')
 
 
-def call(root, request, data='', *, timeout=60, runner=subprocess.run):
-    config = json.loads((Path(root) / 'laptop.json').read_text(encoding='utf-8'))
+def settings(root):
+    return json.loads((Path(root) / 'laptop.json').read_text(encoding='utf-8'))
+
+
+def call(root, request, *, timeout=60, runner=subprocess.run):
+    config = settings(root)
+    line = json.dumps(request) + '\n'
+    if len(line) > REQUEST_LIMIT:
+        raise LaptopError('Perintah terlalu panjang. Kirim skripnya dengan `laptop put`, lalu jalankan.')
     argv = ['ssh', '-F', '/dev/null', '-T', '-i', config['key'], '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
             '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15',
             '-o', 'ServerAliveCountMax=4', config['host'], 'john-door-1']
     try:
-        result = runner(argv, input=(json.dumps(request) + '\n' + data + '\n').encode('ascii'),
+        result = runner(argv, input=line.encode('ascii'),
                         capture_output=True, timeout=timeout + 45)
     except subprocess.TimeoutExpired:
         raise LaptopError('Laptop tidak menjawab tepat waktu. Hasil perintahnya tidak diketahui.') from None
@@ -91,22 +102,38 @@ def get(root, remote, local, **options):
 
 
 def put(root, local, remote, **options):
+    """Serve one file at a random address, only while the laptop downloads it."""
     _check_file(remote)
-    content = Path(local).expanduser()
-    size, digest = content.stat().st_size, hashlib.sha256()
-    offset = 0
-    with content.open('rb') as stream:
-        while True:
-            chunk = stream.read(CHUNK)
+    local = Path(local).expanduser()
+    digest = hashlib.sha256()
+    with local.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
             digest.update(chunk)
-            request = {'op': 'write', 'path': remote, 'offset': offset}
-            offset += len(chunk)
-            last = offset >= size or not chunk
-            if last:
-                request['sha256'] = digest.hexdigest()
-            call(root, request, base64.b64encode(chunk).decode(), timeout=120, **options)
-            if last:
-                return offset
+    size, route = local.stat().st_size, '/' + secrets.token_urlsafe(32)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if not secrets.compare_digest(self.path.encode(), route.encode()):
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Length', str(size))
+            self.end_headers()
+            with local.open('rb') as stream:
+                shutil.copyfileobj(stream, self.wfile, 1024 * 1024)
+
+        def log_message(self, *_):
+            pass
+
+    address = settings(root)['address']
+    with HTTPServer((address, 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            call(root, {'op': 'fetch', 'path': remote, 'sha256': digest.hexdigest(),
+                        'url': f'http://{address}:{server.server_port}{route}'}, timeout=900, **options)
+        finally:
+            server.shutdown()
+    return size
 
 
 def main(argv=None, *, root=ROOT, runner=subprocess.run):

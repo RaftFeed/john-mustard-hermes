@@ -17,7 +17,7 @@ Get-Content C:\ProgramData\john-laptop\log.jsonl -Tail 20
 ~~~
 
 Di VPS, `laptop` adalah pintasan ke `native/scripts/laptop.py`. Alamat dan kunci ada di
-`~/.local/share/john-native/laptop.json` (`host`, `key`), di luar repo publik ini. Lognya
+`~/.local/share/john-native/laptop.json` (`host`, `key`, dan `address`, yaitu IP Tailscale VPS untuk `laptop put`), di luar repo publik ini. Lognya
 `~/.local/share/john-native/laptop-log.jsonl`.
 
 Batasnya: sesi John berjalan sebagai administrator. Log dan tombol mati melacak dan

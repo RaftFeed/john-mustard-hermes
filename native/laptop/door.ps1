@@ -1,5 +1,5 @@
 # The only thing John's SSH key can start on this laptop (command= in the key file).
-# stdin: one JSON line, then one optional base64 line. stdout: the same shape.
+# stdin: one JSON line. stdout: one JSON line, then one base64 line for file contents.
 param([string]$State = 'C:\ProgramData\john-laptop')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -69,12 +69,14 @@ try {
         exit 1
     }
     $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)
-    $request = ConvertFrom-Json $reader.ReadLine()
+    $line = $reader.ReadLineAsync()
+    if (-not $line.Wait(30000)) { throw 'Permintaan tidak lengkap.' }  # Never wait forever on a dead connection.
+    $request = ConvertFrom-Json $line.Result
     $op = [string]$request.op
     $path = [string]$request.path
     $watch = [Diagnostics.Stopwatch]::StartNew()
     # Written first, so a command that cuts the connection is still on record.
-    if ($op -ne 'read' -and $op -ne 'write' -or -not $request.offset) {
+    if (-not $request.offset) {
         Write-Log @{ op = $op; path = $path; command = (Hide-Secret "$($request.command)$($request.query)") }
     }
     $data = ''
@@ -116,20 +118,19 @@ try {
                 $reply = @{ ok = $true; size = $stream.Length; count = $count }
             } finally { $stream.Dispose() }
         }
-        'write' {
+        'fetch' {
+            # The laptop downloads from the VPS: large input over stdin stalls in Windows sshd.
             $part = "$path.john-part"
-            $bytes = [Convert]::FromBase64String([string]$reader.ReadLine())
-            $mode = if ([long]$request.offset) { 'Open' } else { 'Create' }
-            $stream = [IO.File]::Open($part, $mode, 'Write')
-            try { $null = $stream.Seek([long]$request.offset, 'Begin'); $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
-            if ($request.sha256) {
+            try {
+                $client = New-Object Net.WebClient
+                $client.Proxy = $null
+                $client.DownloadFile([string]$request.url, $part)
                 if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $request.sha256) {
-                    Remove-Item -LiteralPath $part -Force
                     throw 'Berkas rusak saat dikirim; berkas lama tidak diubah.'
                 }
                 if (Test-Path -LiteralPath $path) { Save-Version $path }
                 Move-Item -LiteralPath $part -Destination $path -Force
-            }
+            } finally { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
             $reply = @{ ok = $true }
         }
         default { throw "Operasi tidak dikenal: $op" }
