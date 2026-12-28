@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import unittest
@@ -52,6 +51,8 @@ class CommandTests(unittest.TestCase):
             "bash -c 'ufw disable'", 'sudo systemctl stop ssh', 'sudo passwd ubuntu',
             "sed -i 's/x/y/' ~/.local/share/john-native/home/profiles/owner/.env"])
 
+    # The worker's real home can be under the exempt /tmp tree.
+    @patch.dict(os.environ, {'HOME': '/home/test-owner'})
     def test_permanent_deletion_needs_permission(self):
         self.check({'hapus'}, [
             'sqlite3 bot.db "DROP TABLE todos"', 'psql -c "DELETE FROM users;"', 'docker volume rm data',
@@ -80,8 +81,9 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(shell(command), set(), command)
 
     def test_repository_directory_is_recognized_on_disk(self):
-        # The deployer runs this suite below /tmp, which is normally exempt.
-        with tempfile.TemporaryDirectory() as root, patch.object(gate, '_SCRATCH', re.compile(r'(?!)')):
+        # Keep /tmp and john-native/home ancestors out of the paths being classified.
+        with tempfile.TemporaryDirectory(dir='.') as directory:
+            root = os.path.relpath(directory)
             (Path(root) / 'proj/.git').mkdir(parents=True)
             (Path(root) / 'proj/build').mkdir()
             self.assertEqual(shell('rm -rf proj', workdir=root), {'hapus'})
