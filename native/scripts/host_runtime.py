@@ -40,7 +40,8 @@ if __name__ == '__main__':
         install_latency_policy(Path(os.environ['HERMES_HOME']) / 'runtime/model-latency.sqlite')
     elif sys.argv[1:2] == ['serve']:
         sys.path.insert(0, str(Path(__file__).parent))
-        from desktop_service import lock_updates, prepare
+        from desktop_service import keep_login_on_shared_chats, lock_updates, prepare
         prepare(sys.argv, os.environ, os.environ['HERMES_HOME'])
         lock_updates()
+        keep_login_on_shared_chats()
     runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)

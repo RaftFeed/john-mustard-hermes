@@ -90,8 +90,8 @@ def transport_aliases(identifier, mapping_dir=None):
     return frozenset((phone, phone+'@s.whatsapp.net', phone+'@c.us', lid+'@lid', cleaned, identifier))
 
 
-DESKTOP_MESSAGE = ('Sesi Desktop ini belum dikenali sebagai Lord Rafid. Pakai profil owner. Kalau percakapan yang '
-                   'sama terbuka di dua jendela, tutup dua-duanya lalu buka lagi di satu jendela.')
+DESKTOP_MESSAGE = ('Sesi Desktop ini belum dikenali sebagai Lord Rafid. Pakai profil owner. '
+                   'Kalau tetap ditolak, tutup aplikasinya (termasuk kalau ada dua jendela), lalu login lagi.')
 
 
 def desktop_session(read_session, argv=None):

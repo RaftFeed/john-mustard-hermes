@@ -50,6 +50,21 @@ def lock_updates():
     web_server_files._dashboard_local_update_managed_externally = lambda: True
 
 
+def same_login(transport):
+    """The login shared by every client on one chat, or None if any of them differs or has none."""
+    from tui_gateway.methods_browser_control import _is_authenticated_identity, _principal_digest
+    logins = [getattr(client, 'auth_identity', None) for client in transport.transports()]
+    if not logins or not all(map(_is_authenticated_identity, logins)):
+        return None
+    return logins[0] if len(set(map(_principal_digest, logins))) == 1 else None
+
+
+def keep_login_on_shared_chats():
+    """One app window opens several connections. Hermes merges them and drops the login they share."""
+    from tui_gateway.transport import FanoutTransport
+    FanoutTransport.auth_identity = property(same_login)
+
+
 def read_settings(path):
     if not path.is_file():
         return {}

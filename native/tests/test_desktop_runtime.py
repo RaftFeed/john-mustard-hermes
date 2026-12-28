@@ -96,6 +96,33 @@ class DesktopServiceTests(unittest.TestCase):
             check = asyncio.run(actions.check_hermes_update())
             self.assertFalse(check['update_available'] or check['can_apply'])
 
+    @unittest.skipUnless(find_spec('ruamel') and not os.environ.get('JOHN_SKIP_HERMES_TESTS'), 'Needs the pinned Hermes.')
+    def test_merged_connections_keep_a_login_only_when_all_share_it(self):
+        from types import SimpleNamespace
+        import upstream  # noqa: F401
+        from tui_gateway import server
+        from tui_gateway.transport import FanoutTransport
+        owner, same, other = ({'user_id': name, 'provider': 'basic'} for name in ('owner', 'owner', 'someone'))
+        browser = server._methods_browser_control
+        internal = {'user_id': browser._INTERNAL_USER_ID, 'provider': browser._INTERNAL_PROVIDER}
+
+        def principal(*logins):
+            shared = FanoutTransport(*(SimpleNamespace(auth_identity=login) for login in logins))
+            chat = {'session_key': 'k', 'source': 'desktop', 'transport': shared}
+            with patch.object(server, '_session_for_key', return_value=chat), \
+                    patch('gateway.session_context.set_session_vars') as bound:
+                server._set_session_context('k')
+            return bound.call_args.kwargs['browser_control_principal']
+
+        self.assertFalse(hasattr(FanoutTransport, 'auth_identity'))
+        self.addCleanup(lambda: delattr(FanoutTransport, 'auth_identity'))
+        desktop_service.keep_login_on_shared_chats()
+        expected = browser._principal_digest(owner)
+        self.assertEqual(principal(owner, same), expected)
+        for logins in ((), (owner, other), (owner, None), (None, owner), (owner, {}), (owner, internal)):
+            with self.subTest(logins=logins):
+                self.assertEqual(principal(*logins), '')
+
     def test_unit_is_optional_and_has_no_address_or_scheduler(self):
         unit = (Path(__file__).parents[1] / 'host/john-desktop.service').read_text(encoding='utf-8')
         self.assertIn('--host ${JOHN_DESKTOP_HOST}', unit)

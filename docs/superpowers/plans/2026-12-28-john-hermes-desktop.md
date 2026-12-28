@@ -15,7 +15,7 @@
 - Desktop mendaftarkan `register_gateway_notify` dan menjawab `approval.respond`, jalur yang juga dipakai `_ask_owner`. Kemungkinan besar tidak perlu jalur izin baru.
 - Penjadwal cron di `hermes serve` hanya menyala kalau `HERMES_DESKTOP=1`. Layanan kita membuang variabel itu, jadi hanya gateway yang menjalankan cron.
 - Klien memilih sendiri label `SOURCE` (`whatsapp` dan `tui` juga diterima). Karena itu semua sesi di proses `serve` dianggap sesi Desktop, apa pun labelnya.
-- Setelah jendela kedua ditutup, penandanya tetap kosong sampai percakapan ditutup dan dibuka lagi.
+- **Koreksi dari uji langsung:** satu jendela aplikasi membuka beberapa sambungan, jadi penandanya bisa kosong walau jendelanya satu. `keep_login_on_shared_chats` mempertahankan penanda hanya kalau semua sambungan memakai login yang sama. Login campuran atau tanpa login tetap ditolak. Butir 2 di bawah berlaku untuk login yang berbeda.
 - Sesi Desktop tidak punya ID pesan. `request_id` membuat gantinya untuk delegasi coding dan logbook.
 - Percakapan yang terbuka tetap tercatat aktif. Giliran yang berjalan dikenali dari `desktop/interrupted_turns.json`.
 - Login Desktop juga membuka terminal (`/api/pty`), berkas `.env` (`/api/env`), dan config. Semua itu **tidak melewati pagar izin John**.

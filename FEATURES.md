@@ -93,7 +93,7 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 
 - **Layanan `john-desktop`:** `hermes serve` untuk profil owner, hanya di alamat Tailscale dan wajib login. Terpisah dari `john-native`, jadi matinya tidak memengaruhi WhatsApp. Alamat selain Tailscale ditolak saat mulai.
 - **Setara DM owner:** tugas, agenda, laptop, dan delegasi coding jalan dari Desktop. Pengingat tetap dikirim ke DM WhatsApp. Izin untuk empat jenis tindakan ditanya di aplikasi, satu jawaban untuk satu tindakan, termasuk saat YOLO menyala.
-- **Ditolak:** login yang belum dipercaya, percakapan yang sama di dua jendela, dan profil lain (termasuk riwayat grup).
+- **Ditolak:** login yang belum dipercaya, percakapan yang dibuka bareng login lain, dan profil lain (termasuk riwayat grup).
 - **Login:** `native/scripts/desktop_service.py` mengatur username dan kata sandi, `--trust` memberi hak owner ke login itu. Perintah lengkapnya ada di awal berkas itu. Tersimpan di VPS, tidak pernah di repo.
 - **Rilis:** Desktop berhenti sebelum John diganti dan menyala lagi sesudah John sehat atau rollback. Chat yang hanya terbuka tidak menahan rilis, giliran yang berjalan menahan.
 - **Update dikunci:** tombol **Update** untuk John di aplikasi ditolak server, karena versi Hermes John sengaja dipatok.
