@@ -235,13 +235,13 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Current Status & Next Steps
-- Hermes Desktop (plan `docs/superpowers/plans/2026-12-28-john-hermes-desktop.md`): code and closed trial done with fake data. Next, with the owner: set the login (`native/scripts/desktop_service.py`), enable `john-desktop`, install the official app, run `--trust`, then the live checks in task 6.
+- Hermes Desktop (plan `docs/superpowers/plans/2026-12-28-john-hermes-desktop.md`): live and proven in the real app since `1aeafb8` (2026-12-28): laptop check, a task with WhatsApp reminders, and a permanent delete refused then allowed. Left: watch for one day that reminders arrive once and RAM stays stable (645 MB). Side tasks in the app (`/btw`, `/background`) cannot use John or host tools.
 - Jarvis phase 1 is live and proven end to end since `20f4509` (2026-12-27). The old root policy is backed up in `/root/john-policy-20261227/`.
 - Phase 2 (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-2.md`): gate, snapshots and root-owned watchdog are live since `31de5df` (restore drill 82,015 rows, broken-release drill passed). `sudo` opens for `john-native.service` only; coding workers keep `NoNewPrivileges`. The owner accepted a real `ya` and `batal` prompt in the DM (2026-12-28). Approval wording is Indonesian through the plugin locale API (`PROMPT_TEXT`). Phase 3, laptop (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-3.md`): door, log, refusals, switch and a 20 MB `laptop put` are proven live, the old HTTP bridge is gone, and the owner accepted a real DM request (2026-12-28).
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
-- 2026-12-28: Desktop identity, gate, service and deploy order. VPS 1,018 passed (7 skipped), npm 41 passed (1 skipped). Real `serve` with fake data: untrusted login, second window and group session refused; prompts asked even with YOLO; idle chat does not hold a deploy.
+- 2026-12-28: Desktop live fixes: merged connections and reopened chats without a source label lost the owner; the second also made idle chats hold deploys. VPS 1,021 passed (7 skipped), npm 41 passed (1 skipped). Trials must restart the server and resume without a label, as the app does.
 - 2026-12-28: Added `reels` and `omaigoto` reference folders. Local Python 863 tests: only 3 heartbeat lock errors, which the previous commit also has on Windows; npm 41 passed (1 skipped).
 - 2026-12-28: Audit evidence for guides used, UI screenshots and per-repo lessons. Lessons live in the audit receipt in `john-workflow.db`, not in `knowledge/`.
 - 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.

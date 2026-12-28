@@ -90,11 +90,11 @@ Tujuannya membuktikan fakta di atas sebelum kode John diubah.
 
 Langkah sesudah rilis butuh owner: kata sandi, pemasangan aplikasi, dan uji langsung.
 
-- [ ] Suite penuh di VPS dan `npm test` lulus, pemindaian rahasia bersih, commit, push, dan rilis sehat.
-- [ ] Owner memasang aplikasi, memilih **Connect to existing Hermes**, lalu login.
-- [ ] Jalankan `desktop_service.py --trust`, yang menghitung penanda akun owner dengan fungsi server lalu mengisi `JOHN_DESKTOP_PRINCIPAL`. Sebelum diisi, semua sesi Desktop harus ditolak.
-- [ ] Uji dari Desktop: lihat daftar tugas, tambah tugas lalu cek di WhatsApp, cek laptop, dan satu aksi berizin dengan `ya` lalu `batal`.
-- [ ] Uji sebaliknya: alamat publik VPS tidak menjawab port ini, login salah ditolak, dan grup WhatsApp tetap tanpa akses.
+- [x] Suite penuh di VPS dan `npm test` lulus, pemindaian rahasia bersih, commit, push, dan rilis sehat.
+- [x] Owner memasang aplikasi, memilih **Connect to existing Hermes**, lalu login.
+- [x] Jalankan `desktop_service.py --trust`, yang menghitung penanda akun owner dengan fungsi server lalu mengisi `JOHN_DESKTOP_PRINCIPAL`. Sebelum diisi, semua sesi Desktop harus ditolak.
+- [x] Uji dari Desktop: lihat daftar tugas, tambah tugas lalu cek di WhatsApp, cek laptop, dan satu aksi berizin dengan `ya` lalu `batal`.
+- [x] Uji sebaliknya: alamat publik VPS tidak menjawab port ini, login salah ditolak, dan grup WhatsApp tetap tanpa akses.
 - [ ] Pantau satu hari: satu pengingat hanya terkirim sekali, dan RAM stabil.
 - [x] Perbarui `FEATURES.md` dan `PROJECT_CONTEXT.md` (tetap paling banyak 250 baris).
 
