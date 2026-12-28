@@ -241,7 +241,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 ## Current Status & Next Steps
 - Jarvis phase 1 is live since `20f4509` (2026-12-27): owner prompt, tools and timeout verified, default profile unchanged, root policy freezes one file. The old policy is backed up in `/root/john-policy-20261227/`.
 - Phase 1 proven end to end (2026-12-27): a plain DM request (`t_2d587538`) was delegated, tested, audited, pushed as `d132472`, deployed and completed. The owner confirmed the later deploy notice (`924e8d6`) in the DM.
-- Phase 2 (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-2.md`): gate, snapshots and root-owned watchdog are live since `31de5df` (restore drill 82,015 rows, broken-release drill passed). `sudo` opens for `john-native.service` only; coding workers keep `NoNewPrivileges`. Open: owner acceptance of a real `ya`/`batal` prompt in the DM, destination for John-written skills, phase 3 (laptop).
+- Phase 2 (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-2.md`): gate, snapshots and root-owned watchdog are live since `31de5df` (restore drill 82,015 rows, broken-release drill passed). `sudo` opens for `john-native.service` only; coding workers keep `NoNewPrivileges`. The owner accepted a real `ya` and `batal` prompt in the DM (2026-12-28). Approval wording is Indonesian through the plugin locale API (`PROMPT_TEXT`). Open: destination for John-written skills, phase 3 (laptop).
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints

@@ -108,6 +108,30 @@ class PermissionGateRuntimeTests(unittest.TestCase):
             self.assertTrue(asyncio.run(Runner()._route_plaintext_approval_while_busy(event, KEY)))
         self.assertEqual(handled, ['/approve'])
 
+    def test_prompt_and_replies_are_indonesian(self):
+        from string import Formatter
+        from agent import i18n, i18n_layers
+        from gateway.run import _format_exec_approval_fallback
+        entry = i18n_layers.register_pack('en', 'core', i18n_layers.flatten(gate.PROMPT_TEXT), source='test')
+        self.addCleanup(i18n_layers.unregister_pack, entry)
+        self.run_hook()
+        data = self.sent[0]
+        with patch('gateway.platforms.base_exec_approval.approval_timeout_seconds', return_value=300):
+            text = _format_exec_approval_fallback(
+                data['command'], data['description'], '/', allow_permanent=False, allow_session=False)
+        self.assertEqual(text, '⚠️ **Lord Rafid, gw butuh izin dulu**\n```\nsudo ufw allow 22\n```\n'
+                               'Alasan: ubah akses atau kredensial\n\n'
+                               'Balas *ya* buat jalanin sekali, atau *batal* buat nolak.\n'
+                               'Kalau 5 menit ga dijawab, ga gw jalanin.')
+        self.assertEqual(i18n.t('gateway.approve.once_singular', count=1), '✅ Oke, gw jalanin.')
+        original = i18n._load_bundled('en')
+        for key, value in entry.messages.items():
+            def fields(message):
+                return {name for _, name, _, _ in Formatter().parse(message) if name}
+            self.assertIn(key, original)
+            self.assertLessEqual(fields(value), fields(original[key]), key)
+            self.assertNotRegex(value, '[–—]')
+
     def test_force_push_rules_apply_with_mode_off(self):
         with patch.object(approval_context, '_get_approval_config',
                           return_value={'mode': 'off', 'deny': list(FORCE_PUSH_RULES)}):

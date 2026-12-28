@@ -460,7 +460,7 @@ def _ask_owner(reason, rule_key):
     key = 'plugin_rule:' + rule_key
     decision = _await_gateway_decision(session_key, notify, {
         'command': redact_sensitive_text(detail or label, force=True),
-        'description': f'{label}. Balas *ya* untuk setuju atau *batal* untuk menolak.',
+        'description': label,
         'pattern_key': key, 'pattern_keys': [key], 'allow_permanent': False, 'allow_session': False,
     })
     if decision.get('resolved') and decision.get('choice') not in (None, 'deny'):
@@ -511,7 +511,47 @@ def install_human_gate():
     return True
 
 
+# Hermes has no Indonesian catalog, so these replace the default ("en") wording of approvals only.
+PROMPT_TEXT = {
+    'gateway.exec_approval': {
+        'header': 'Lord Rafid, gw butuh izin dulu',
+        'reason_label': 'Alasan',
+        'default_reason': 'perintah berisiko',
+        'text_choice_once': 'Balas *ya* buat jalanin sekali',
+        'text_choice_session': '`{prefix}approve session` buat izinin pola ini selama sesi',
+        'text_choice_always': '`{prefix}approve always` buat izinin seterusnya',
+        'text_choice_deny': '*batal* buat nolak',
+        'text_choice_last': ', atau {choice}.\n',
+        'deadline': 'Kalau {window} ga dijawab, ga gw jalanin.',
+        'timed_out_notice': '⌛ Udah {window} ga ada jawaban, jadi perintahnya ga gw jalanin. '
+                            'Bilang aja kalau masih mau.',
+    },
+    'gateway.approve': {
+        'no_pending': 'Ga ada perintah yang nunggu izin.',
+        'once_singular': '✅ Oke, gw jalanin.',
+        'once_plural': '✅ Oke, gw jalanin {count} perintah.',
+    },
+    'gateway.deny': {
+        'no_pending': 'Ga ada perintah yang nunggu izin.',
+        'stale': '❌ Izinnya udah kedaluwarsa, ga gw jalanin.',
+        'denied_singular': '❌ Oke, ga gw jalanin.',
+        'denied_plural': '❌ Oke, {count} perintah ga gw jalanin.',
+        'denied_reason_singular': '❌ Oke, ga gw jalanin. Alasan: "{reason}"',
+        'denied_reason_plural': '❌ Oke, {count} perintah ga gw jalanin. Alasan: "{reason}"',
+    },
+    'gateway.approval_expired': '⚠️ Izinnya udah kedaluwarsa. Minta gw ulang kalau masih mau.',
+    'approval.window': {
+        'hour_one': '{count} jam', 'hour_other': '{count} jam', 'minute_one': '{count} menit',
+        'minute_other': '{count} menit', 'second_one': '{count} detik', 'second_other': '{count} detik',
+    },
+}
+
+
 def register(ctx):
     install_human_gate()
+    try:
+        ctx.register_locale('en', PROMPT_TEXT)
+    except Exception:  # Wording must never stop the gate itself.
+        logger.warning('Indonesian approval wording is unavailable', exc_info=True)
     ctx.register_hook('pre_tool_call', guard)
     ctx.register_hook('post_tool_call', remember_page)
