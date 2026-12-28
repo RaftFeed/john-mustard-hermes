@@ -4,7 +4,7 @@
   "fallback_providers": [
     {
       "provider": "custom",
-      "model": "qd/dfmodel",
+      "model": "cx/gpt-6-luna",
       "base_url": "https://ai.raftfeed.dev/v1",
       "api_mode": "chat_completions",
       "key_env": "OPENAI_API_KEY"
@@ -12,14 +12,14 @@
   ],
   "agent.api_max_retries": 1,
   "agent.max_turns": 8,
-  "delegation.model": "ag/gemini-3.8-flash-high",
+  "delegation.model": "ag/gemini-helium-high",
   "delegation.provider": "custom",
   "delegation.base_url": "https://ai.raftfeed.dev/v1",
   "delegation.api_mode": "chat_completions",
   "delegation.fallback_providers": [
     {
       "provider": "custom",
-      "model": "qd/dfmodel",
+      "model": "cx/gpt-6-luna",
       "base_url": "https://ai.raftfeed.dev/v1",
       "api_mode": "chat_completions",
       "key_env": "OPENAI_API_KEY"
@@ -57,7 +57,7 @@
       "timeout_seconds": 105,
       "stale_timeout_seconds": 105
     },
-    "ag/gemini-3.8-flash-high": {
+    "ag/gemini-helium-high": {
       "timeout_seconds": 105,
       "stale_timeout_seconds": 105
     }

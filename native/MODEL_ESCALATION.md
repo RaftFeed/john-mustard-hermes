@@ -6,8 +6,9 @@ video. Keep both paths aligned for the default and owner profiles.
 
 - Chat and native video use `ag/gemini-helium-medium`.
 - Vision and approvals use `cx/gpt-6-luna`.
-- The delegated worker uses `ag/gemini-3.8-flash-high` with the parent's scoped credential.
-- Both chat and delegation retain `qd/dfmodel` as the availability fallback.
+- The delegated worker uses `ag/gemini-helium-high` with the parent's scoped credential.
+- Both chat and delegation fall back to `cx/gpt-6-luna`, a different provider account than
+  Gemini. Each deploy copies these models into both live profiles.
 - One worker at a time, depth one, no recursive model escalation.
 
 ## Decision policy
@@ -36,7 +37,7 @@ parent tools; it cannot acquire terminal/file access from a group. The native
 child denylist blocks recursive delegation, shared memory writes, direct sends
 and cron scheduling. Owner-DM-only John tools retain their runtime authorization.
 
-Regression tests verify Helium Medium parent / Flash High child credential resolution, no inline
+Regression tests verify Helium Medium parent / Helium High child credential resolution, no inline
 secret, bounded depth/concurrency and restricted child toolsets.
 
 ## Historical Flash Low deployment

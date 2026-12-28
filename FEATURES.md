@@ -327,7 +327,13 @@ Daily briefing failures use short Indonesian notices. Uncertain delivery is
 unconfirmed, never falsely called sent. Full native run errors/logs and failed
 status remain intact; unknown attempts never replay. Other cron copy unchanged.
 
-## Qoder DeepSeek fallback — 2026-11-13
+## Model cadangan dan subagen - 2026-12-28
+
+Cadangan chat dan subagen: `cx/gpt-6-luna`, beda akun dari Gemini. Subagen: `ag/gemini-helium-high`.
+`qd/dfmodel` dan `ag/gemini-3.8-flash-high` sudah mati. Setiap deploy kini menyalin model
+dari `native/model_tiers.json` ke kedua profil live lewat `default_model.py`.
+
+## Qoder DeepSeek fallback — 2026-11-13 (digantikan 2026-12-28)
 
 Parent/delegation fallback is qd/dfmodel (Qoder DeepSeek V4 Flash), replacing
 Sonnet. Gemini 3.8 Flash High remains main with existing account rotation and

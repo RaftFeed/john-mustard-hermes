@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import sys
@@ -64,6 +65,21 @@ class DefaultModelTests(unittest.TestCase):
             ],
         )
         self.assertFalse(any(key.startswith('auxiliary.') for key, _ in writes))
+
+    def test_deploy_replaces_retired_spare_models_and_keeps_the_live_endpoint(self):
+        import default_model
+
+        old = [{'provider': 'custom', 'model': 'qd/dfmodel', 'base_url': 'http://localhost:20128/v1',
+                'api_mode': 'chat_completions', 'key_env': 'LIVE_KEY'}]
+        writes = {}
+        default_model.sync_spares({
+            'fallback_providers': old,
+            'delegation': {'model': 'ag/gemini-3.8-flash-high', 'fallback_providers': old},
+        }, writes.__setitem__)
+        spare = [{**old[0], 'model': 'cx/gpt-6-luna'}]
+        self.assertEqual(json.loads(writes['fallback_providers']), spare)
+        self.assertEqual(json.loads(writes['delegation.fallback_providers']), spare)
+        self.assertEqual(writes['delegation.model'], 'ag/gemini-helium-high')
 
     def test_configure_uses_default_base_url_when_missing(self):
         import default_model

@@ -13,14 +13,14 @@ class ModelTierTests(unittest.TestCase):
         self.settings = json.loads((Path(__file__).parents[1] / 'model_tiers.json').read_text())
         self.delegation = {key.removeprefix('delegation.'): value for key, value in self.settings.items() if key.startswith('delegation.')}
 
-    def test_helium_parent_and_flash_high_worker_inherit_secret(self):
+    def test_helium_medium_parent_and_helium_high_worker_inherit_secret(self):
         parent = SimpleNamespace(model=self.settings['model.default'], request_overrides=None)
         # Direct endpoint credentials return key=None, which the native child
         # builder resolves from the authenticated parent instead of inline secrets.
         config = {**self.delegation, 'provider': ''}
         child = _resolve_delegation_credentials(config, parent)
         self.assertEqual(parent.model, 'ag/gemini-helium-medium')
-        self.assertEqual(child['model'], 'ag/gemini-3.8-flash-high')
+        self.assertEqual(child['model'], 'ag/gemini-helium-high')
         self.assertEqual(child['api_mode'], 'chat_completions')
         self.assertIsNone(child['api_key'])
         self.assertNotIn('api_key', json.dumps(self.settings))
@@ -31,8 +31,8 @@ class ModelTierTests(unittest.TestCase):
         from unittest.mock import patch
         model = self.settings['model.default']
         self.assertNotIn(model, [entry['model'] for entry in self.settings['fallback_providers']])
-        self.assertEqual([entry['model'] for entry in self.settings['fallback_providers']], ['qd/dfmodel'])
-        self.assertEqual([entry['model'] for entry in self.settings['delegation.fallback_providers']], ['qd/dfmodel'])
+        self.assertEqual([entry['model'] for entry in self.settings['fallback_providers']], ['cx/gpt-6-luna'])
+        self.assertEqual([entry['model'] for entry in self.settings['delegation.fallback_providers']], ['cx/gpt-6-luna'])
         config = {'providers': {'custom': {'models': self.settings['providers.custom.models']}}}
         with patch('hermes_cli.config.load_config_readonly', return_value=config):
             self.assertEqual(get_provider_request_timeout('custom', model), 105)
