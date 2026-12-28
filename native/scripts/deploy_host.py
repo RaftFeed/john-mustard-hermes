@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import importlib.util
+import inspect
 import io
 import json
 from pathlib import Path
@@ -354,6 +355,18 @@ def desktop_enabled():
         ['systemctl', '--user', 'is-enabled', '--quiet', 'john-desktop']).returncode == 0
 
 
+def _deploy_title(sha):
+    # receive_deploy runs this script from the checkout, even after rollback.
+    try:
+        head, _, subject = subprocess.check_output(
+            ['git', '-C', str(Path(__file__).resolve().parents[2]), 'show', '-s', '--format=%H%n%s', 'HEAD'],
+            text=True, stderr=subprocess.DEVNULL, timeout=5,
+        ).partition('\n')
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    return subject.strip() if head == sha else None
+
+
 def notify_owner(root, sha, *, success):
     """Best-effort WhatsApp completion notice via local bridge + DM context mirror. Never raises."""
     try:
@@ -374,9 +387,16 @@ def notify_owner(root, sha, *, success):
         except Exception:
             notice_mod = None
         if notice_mod is not None:
-            message = notice_mod.render_deploy_notice(
-                sha, success=success, home=root / 'home/profiles/owner',
-            )
+            render = notice_mod.render_deploy_notice
+            options = {}
+            try:
+                parameter = inspect.signature(render).parameters.get('title')
+            except (TypeError, ValueError):
+                parameter = None
+            if parameter and parameter.kind in (inspect.Parameter.KEYWORD_ONLY,
+                                                inspect.Parameter.POSITIONAL_OR_KEYWORD):
+                options['title'] = _deploy_title(sha)
+            message = render(sha, success=success, home=root / 'home/profiles/owner', **options)
         elif success:
             message = "Lord Rafid, versi baru gw udah aktif dan bisa dipakai."
         else:

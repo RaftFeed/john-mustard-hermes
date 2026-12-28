@@ -55,14 +55,11 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Keep VPS launcher targets read-only via the separate user units in `native/WORKFLOW.md`.
   Private laptop guides exclude Brain and stay outside Hermes profiles and Git.
   Coding skills go to workers only, never to John's own profile (owner, 2026-12-28).
-  `workflow_evidence.py` records guides actually opened, renders changed UI offline
-  for the audit and returns lessons from completed jobs to workers of the same repo.
-  A failed render never blocks a job; the owner is told the UI was not seen.
-  Delegate edits and requested worker tasks. Only the supervisor publishes.
-  Independent tests, optional judge and final chat-model audit by John precede
-  publication. VPS repo changes stay local. See `native/admin/README.md` for
-  external root-managed verification and limited service operations. Root
-  installation is separate from the normal Actions release.
+  `workflow_evidence.py` records guides opened, renders UI changes offline for audit and shares lessons from completed jobs within the same repo.
+  Render failures never block jobs. John tells the owner when the UI was unseen.
+  Owner DMs include sanitized titles for blocked/interrupted jobs and completion fallbacks. Deploy notices use the matching HEAD subject when supported.
+  Delegate edits and requested worker tasks. Only the supervisor publishes after independent tests, optional judge and John's final chat-model audit.
+  VPS repo changes stay local. See `native/admin/README.md` for root-managed verification and limited service operations installed separately from Actions.
 - DMs have private business scope; each admitted group has shared group scope.
   Restricted callers receive no generic cron or host capability.
 - Native cron owns reminders, independent mandatory event H-1 alerts,

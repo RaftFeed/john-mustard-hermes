@@ -471,6 +471,12 @@ def render_milestone_notice(payload, *, home=None, fallback=None, timeout=DEFAUL
     return f'{prose}\n{footer}'
 
 
+def _job_title(value):
+    title = sanitize_prose(value).replace('*', '')
+    title = re.sub(r'(?i)\b(?:t_\w+|[0-9a-f]{7,40})\b', ' ', title)
+    return ' '.join(title.split())[:90].rstrip()
+
+
 def owner_notice(payload, home):
     """Only actionable messages and verified results leave the transition journal."""
     kind = payload['kind']
@@ -482,21 +488,25 @@ def owner_notice(payload, home):
             'approval_invalid': 'persetujuan sebelumnya udah gak berlaku. Perlu ditinjau lagi.',
             'judge_exhausted': 'perubahannya belum lolos pemeriksaan. Mau kita revisi?',
             'handoff_failed': 'gw belum bisa mulai ngerjainnya.',
-        }.get(payload['stage'])
+        }.get(payload.get('stage'))
         if not reason and payload.get('blocker') == 'Tes belum lulus':
             reason = 'perubahannya belum lolos tes. Mau gw cek lagi?'
         if not reason and payload.get('can_resume'):
             reason = 'kerjaannya sempat berhenti. Mau gw lanjutin?'
         if not reason:
             reason = 'kerjaannya berhenti. Gw perlu cek dulu sampai mana sebelum lanjut.'
-        return f'Lord Rafid, {reason}'
+        title = _job_title(payload.get('title'))
+        topic = f'soal *{title}*, ' if title else ''
+        return f'Lord Rafid, {topic}{reason}'
     if kind == 'completed':
         # The official deployer already announces activation.
         if payload.get('deploy_verified'):
             return ''
         repo = sanitize_prose(payload.get('repo_name', ''), limit=80)
         where = f' di {repo}' if repo and payload.get('repo_mode') == 'vps_repo' else ''
-        fallback = f'Lord Rafid, perubahannya{where} udah selesai gw kerjain dan cek.'
+        title = _job_title(payload.get('title'))
+        work = f'*{title}*' if title else 'perubahannya'
+        fallback = f'Lord Rafid, {work}{where} udah selesai gw kerjain dan cek.'
         if payload.get('ui_unseen'):
             fallback += '\n' + UI_UNSEEN
         return render_milestone_notice(payload, home=home, fallback=fallback)
@@ -505,15 +515,19 @@ def owner_notice(payload, home):
     return ''
 
 
-def render_deploy_notice(sha, *, success, home=None, timeout=DEFAULT_RELAY_TIMEOUT, opener=None):
+def render_deploy_notice(sha, *, success, title=None, home=None, timeout=DEFAULT_RELAY_TIMEOUT, opener=None):
     """Render a deploy completion or rollback notice for deploy_host.py."""
+    title = _job_title(title)
     payload = {
         'kind': 'deploy_done' if success else 'deploy_failed',
         'sha12': str(sha)[:12],
-        'title': 'Deploy rilis native John',
+        'title': title or 'Deploy rilis native John',
         'blocker': '' if success else 'Aktivasi gagal dan sudah di-rollback ke rilis sebelumnya.',
     }
-    return render_milestone_notice(payload, home=home, timeout=timeout, opener=opener)
+    message = render_milestone_notice(payload, home=home, timeout=timeout, opener=opener)
+    if title and title.casefold() not in message.casefold():
+        message += f'\nRilis: *{title}*'
+    return message
 
 
 def mirror_owner_delivery(root, chat_id, text):

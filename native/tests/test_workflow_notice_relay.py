@@ -57,6 +57,55 @@ class WorkflowNoticeRelayTests(unittest.TestCase):
             msg = wn.owner_notice(dict(kind=state, stage='publish_failed', judge_stderr='raw error'), None)
             self.assertEqual(msg, 'Lord Rafid, gw belum bisa pastiin perubahannya udah terkirim.')
 
+    def test_owner_job_titles_and_empty_fallback(self):
+        msg = wn.owner_notice(dict(kind='interrupted', title='Agenda'), None)
+        self.assertIn('soal *Agenda*, kerjaannya berhenti.', msg)
+        title = '*Perbaiki*\nagenda t_a1234567 deadbeef token=t_private'
+        self.assertEqual(wn._job_title(title), 'Perbaiki agenda [redacted]')
+        self.assertEqual(len(wn._job_title('x' * 120)), 90)
+        with patch.object(wn, '_load_relay_config', return_value=None):
+            for kind in ('blocked', 'interrupted', 'completed'):
+                payload = dict(kind=kind, stage='publish_failed', title=title)
+                self.assertIn('Perbaiki agenda [redacted]', wn.owner_notice(payload, None))
+                payload['title'] = ' *t_abcd* 0123456789ab '
+                self.assertEqual(wn.owner_notice(payload, None),
+                                 wn.owner_notice(dict(kind=kind, stage='publish_failed'), None))
+
+    def test_deploy_subject_survives_fallback_and_generic_relay(self):
+        for success in (True, False):
+            for config in (None, {}):
+                with patch.object(wn, '_load_relay_config', return_value=config), \
+                        patch.object(wn, '_call_relay_llm', return_value='Lord Rafid, ada kabar.'):
+                    msg = wn.render_deploy_notice('abc123', success=success, title='*Agenda* t_1234')
+                    self.assertIn('Agenda', msg)
+                    self.assertNotIn('t_1234', msg)
+
+    @unittest.skipIf(os.name == 'nt', 'deploy_host uses Linux fcntl.')
+    def test_notify_passes_matching_head_subject_only_to_compatible_renderer(self):
+        import deploy_host
+
+        def legacy(sha, *, success, home):
+            return 'rollback'
+
+        sha = 'a' * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'home').mkdir()
+            (root / 'home/.env').write_text('JOHN_OWNER_IDS=123\n', encoding='utf-8')
+            with patch.object(deploy_host, '_load_workflow_notice', return_value=wn), \
+                    patch.object(deploy_host.subprocess, 'check_output', return_value=sha + '\nAgenda') as git, \
+                    patch.object(deploy_host.urllib.request, 'urlopen') as send:
+                send.return_value.__enter__.return_value.status = 200
+                self.assertTrue(deploy_host.notify_owner(root, sha, success=True))
+                self.assertIn('Agenda', json.loads(send.call_args.args[0].data)['message'])
+                git.return_value = 'b' * 40 + '\nAgenda'
+                self.assertTrue(deploy_host.notify_owner(root, sha, success=False))
+                self.assertNotIn('Agenda', json.loads(send.call_args.args[0].data)['message'])
+                git.reset_mock()
+                with patch.object(wn, 'render_deploy_notice', legacy):
+                    self.assertTrue(deploy_host.notify_owner(root, sha, success=False))
+                    git.assert_not_called()
+
     def test_log_shaped_relay_falls_back_to_human_copy(self):
         with patch.object(wn, '_load_relay_config', return_value={}), \
                 patch.object(wn, '_call_relay_llm', return_value='*Update job t_123*\nStatus: Selesai'):
