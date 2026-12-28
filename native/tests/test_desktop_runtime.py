@@ -81,6 +81,21 @@ class DesktopServiceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     login(name, password)
 
+    @unittest.skipUnless(find_spec('ruamel') and not os.environ.get('JOHN_SKIP_HERMES_TESTS'), 'Needs the pinned Hermes.')
+    def test_app_cannot_update_the_pinned_server(self):
+        import asyncio
+        import upstream  # noqa: F401
+        from hermes_cli import web_server_files
+        from hermes_cli.web_routers import actions
+        name = '_dashboard_local_update_managed_externally'
+        with patch.object(web_server_files, name, getattr(web_server_files, name)), \
+                patch.object(actions, '_record_completed_action'), \
+                patch.object(actions, '_spawn_hermes_action', side_effect=AssertionError('update started')):
+            desktop_service.lock_updates()
+            self.assertFalse(asyncio.run(actions.update_hermes())['ok'])
+            check = asyncio.run(actions.check_hermes_update())
+            self.assertFalse(check['update_available'] or check['can_apply'])
+
     def test_unit_is_optional_and_has_no_address_or_scheduler(self):
         unit = (Path(__file__).parents[1] / 'host/john-desktop.service').read_text(encoding='utf-8')
         self.assertIn('--host ${JOHN_DESKTOP_HOST}', unit)

@@ -96,6 +96,7 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 - **Ditolak:** login yang belum dipercaya, percakapan yang sama di dua jendela, dan profil lain (termasuk riwayat grup).
 - **Login:** `native/scripts/desktop_service.py` mengatur username dan kata sandi, `--trust` memberi hak owner ke login itu. Perintah lengkapnya ada di awal berkas itu. Tersimpan di VPS, tidak pernah di repo.
 - **Rilis:** Desktop berhenti sebelum John diganti dan menyala lagi sesudah John sehat atau rollback. Chat yang hanya terbuka tidak menahan rilis, giliran yang berjalan menahan.
+- **Update dikunci:** tombol **Update** untuk John di aplikasi ditolak server, karena versi Hermes John sengaja dipatok.
 - **Batas:** login Desktop juga membuka terminal dan config Hermes tanpa pagar izin. Matikan dengan `systemctl --user disable --now john-desktop`.
 
 ## Akses laptop owner - 2026-12-28

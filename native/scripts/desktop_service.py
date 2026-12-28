@@ -44,6 +44,12 @@ def prepare(argv, environ, home):
     environ['HERMES_TUI_TOOLSETS'] = ','.join(toolsets)
 
 
+def lock_updates():
+    """The app offers a one-click update of this server, but John runs on a pinned Hermes."""
+    from hermes_cli import web_server_files
+    web_server_files._dashboard_local_update_managed_externally = lambda: True
+
+
 def read_settings(path):
     if not path.is_file():
         return {}
