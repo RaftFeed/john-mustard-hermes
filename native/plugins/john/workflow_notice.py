@@ -340,6 +340,20 @@ def render_deterministic(payload):
     return sanitize_prose('\n'.join(lines), limit=1200)
 
 
+PUBLISH_REASONS = {
+    'release_unhealthy': 'rilis sebelumnya belum aktif atau sehat di VPS, jadi belum gw push.',
+    'main_drifted': 'ada commit baru di main, jadi perubahan ini belum gw push.',
+    'pre_push_hook_failed': 'pemeriksaan sebelum push gagal atau gak bisa dijalankan.',
+    'ssh_auth_failed': 'akses SSH ke repo gagal, jadi push tertahan.',
+    'audit_stale': 'hasil audit belum ada atau udah kedaluwarsa, jadi push tertahan.',
+    'candidate_invalid': 'kandidat atau tujuan push gak sesuai, jadi push tertahan.',
+}
+
+
+def publish_error_code(code):
+    return code if isinstance(code, str) and code in PUBLISH_REASONS else ''
+
+
 def payload_from_summary(row, status, *, state=None, stage=None):
     """Build a sanitized structured milestone payload from Workflow.summary()."""
     kind = state or status.get('state') or row['state']
@@ -378,6 +392,7 @@ def payload_from_summary(row, status, *, state=None, stage=None):
     return {
         'kind': kind,
         'stage': resolved_stage,
+        'publish_error_code': publish_error_code(proof.get('publish_error_code', proof.get('publish_error'))),
         'repo_mode': status.get('repo_mode', 'john_self'),
         'repo_name': status.get('repo_name', 'john-mustard-hermes'),
         'judge_approved': judge_approved,
@@ -483,7 +498,9 @@ def owner_notice(payload, home):
     if kind in {'blocked', 'interrupted'}:
         reason = {
             'deploy_failed': 'gw belum bisa pastiin versi barunya udah aktif.',
-            'publish_failed': 'gw belum bisa pastiin perubahannya udah terkirim.',
+            'publish_failed': PUBLISH_REASONS.get(
+                publish_error_code(payload.get('publish_error_code')),
+                'gw belum bisa pastiin perubahannya udah terkirim.'),
             'rebase_conflict': 'perubahan ini bentrok sama commit baru di main, jadi belum gw push. suruh gw kerjain ulang dari main terbaru kalo masih perlu.',
             'approval_invalid': 'persetujuan sebelumnya udah gak berlaku. Perlu ditinjau lagi.',
             'judge_exhausted': 'perubahannya belum lolos pemeriksaan. Mau kita revisi?',

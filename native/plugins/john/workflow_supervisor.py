@@ -620,11 +620,16 @@ def release_pending(home, row):
 def main_at_baseline(root, row):
     from .workflow_verify import REPOSITORY, git
     base = json.loads(row['evidence']).get('baseline_sha')
-    try:
-        return git(root / row['task_id'] / 'worktree', 'ls-remote', REPOSITORY,
-                   'refs/heads/main').split() == [base, 'refs/heads/main']
-    except (OSError, RuntimeError, subprocess.SubprocessError):
+    work = root / row['task_id'] / 'worktree'
+    if not work.is_dir():
         return False
+    try:
+        remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return None
+    if len(remote) != 2 or remote[1] != 'refs/heads/main':
+        return None
+    return remote[0] == base
 
 
 def missing_test_coverage(work, base, sha):
@@ -742,11 +747,11 @@ def release_tick(workflow, home, root):
         elif time.time() - row['updated'] > 30 * 60:
             workflow.deploy_result(row, {}, success=False)
     run_retests(workflow, home, root)
-    # The owner may have just pushed. Let that release settle before claiming.
+    # While the baseline is unhealthy, only confirmed drift should interrupt the wait.
     waiting = workflow.db.execute(
         "SELECT * FROM john_workflow WHERE state='approved' AND repo_mode='john_self' "
         'ORDER BY sequence LIMIT 1').fetchall()
-    if waiting and release_pending(home, waiting[0]) and main_at_baseline(root, waiting[0]):
+    if waiting and release_pending(home, waiting[0]) and main_at_baseline(root, waiting[0]) is not False:
         return
     row = workflow.take_approval()
     if row:
@@ -754,10 +759,12 @@ def release_tick(workflow, home, root):
             _sync_planned_scope(root / row['task_id'], workflow, row)
             result = publish(home, root, row)
         except PrePushError as exc:
+            from .workflow_notice import publish_error_code
+            code = publish_error_code(exc.code)
             workflow.publish_result(row, {
                 'pre_push_failure': True,
-                'publish_error': exc.code,
-                'publish_detail': str(exc)[:240],
+                'publish_error': code,
+                'publish_error_code': code,
                 'uncertain_effects': False,
             }, pushed=False)
             task_root = root / row['task_id']

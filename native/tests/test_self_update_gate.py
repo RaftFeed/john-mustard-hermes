@@ -452,6 +452,8 @@ class MainReleaseLineTests(unittest.TestCase):
         self.assertEqual([bool(text) for text in sent], [False, False, True, False, False])
         self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
 
+        self.assertEqual(self.evidence(workflow)['publish_error_code'], 'main_drifted')
+
     def publishing(self, during_push):
         """A real push to the local remote whose pre-push hook runs `during_push`."""
         real = subprocess.run
@@ -557,6 +559,31 @@ class MainReleaseLineTests(unittest.TestCase):
                 self.assertEqual(supervisor.deployed(self.root / 'home', self.task.parent,
                                                      {'task_id': 't_1'}, proof), expected)
 
+    def test_pending_baseline_survives_remote_outage_then_resumes(self):
+        workflow, ident = self.candidate()
+        with patch('john.workflow_verify.release_healthy', side_effect=[False, True]), \
+                patch('john.workflow_verify.git', side_effect=OSError), \
+                patch.object(supervisor, 'publish', return_value={
+                    'remote_main_sha': self.evidence(workflow)['local_sha']}) as push:
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            push.assert_not_called()
+            self.assertEqual(self.state(workflow, ident)[0], 'approved')
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            push.assert_called_once()
+            self.assertEqual(self.state(workflow, ident)[0], 'deploying')
+
+    def test_hook_failure_keeps_only_safe_reason(self):
+        workflow, ident = self.candidate()
+        error = supervisor.PrePushError('pre_push_hook_failed', 'private hook output')
+        with patch('john.workflow_verify.release_healthy', return_value=True), \
+                patch.object(supervisor, 'publish', side_effect=error):
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+        proof = self.evidence(workflow)
+        self.assertNotIn('private hook output', json.dumps(proof))
+        self.assertEqual(proof['publish_error_code'], 'pre_push_hook_failed')
+        self.assertFalse(proof['uncertain_effects'])
+        self.assertIn('pemeriksaan sebelum push gagal', self.notices(workflow))
+
     def test_waits_while_owner_release_is_deploying(self):
         workflow, ident, row = self.job()
         self.passing()
@@ -572,6 +599,9 @@ class MainReleaseLineTests(unittest.TestCase):
             supervisor.release_tick(workflow, self.root, self.task.parent)
             push.assert_called_once()
         self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+
+        self.assertEqual(self.evidence(workflow)['publish_error_code'], 'release_unhealthy')
+        self.assertIn('rilis sebelumnya belum aktif atau sehat di VPS', self.notices(workflow))
 
     def test_drift_is_reported_before_release_health(self):
         sha, base = 'a' * 40, 'b' * 40
