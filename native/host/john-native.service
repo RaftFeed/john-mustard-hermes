@@ -21,7 +21,8 @@ RestartSec=10
 TimeoutStopSec=90
 KillMode=control-group
 UMask=0077
-NoNewPrivileges=true
+# NoNewPrivileges stays unset: the owner approved sudo for John. The owner-DM
+# permission gate asks first, and coding workers keep the restriction.
 
 [Install]
 WantedBy=default.target

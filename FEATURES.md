@@ -685,3 +685,15 @@ Source model default matches verified production Flash Medium; transport remains
 default-only. Candidate is not deployed or live-WA accepted. Automatic success
 attestation and safe automatic stagnation retry remain limited by independent
 effect verification. See `native/WORKFLOW.md` for exact acceptance gates.
+
+## Owner permission and recovery - 2026-12-28
+
+- John works on the VPS with `sudo` from the owner DM. Before spending money, messaging
+  other people, permanently deleting data or changing access, he asks in that DM.
+  `ya` allows one call, `batal` or silence (5 minutes) refuses it. Groups, other people
+  and the default profile never get host tools.
+- The check reads command text. It prevents mistakes, not deliberate disguise: it cannot
+  see inside a script file or name a button clicked by coordinates.
+- A verified local snapshot is taken before every deployment, seven are kept.
+- After five failed starts in five minutes a new release returns to the last healthy one
+  and the owner gets a message. See `native/admin/README.md`.

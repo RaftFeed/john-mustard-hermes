@@ -68,6 +68,10 @@ _ACCESS_COMMAND = _any(
     _BIN + r'(?:gcloud|aws|oci)\s+.*\b(?:iam|service-accounts|auth)\s.*\b(?:create|add|attach|put|set|delete|remove|update|login)',
     _BIN + r'cloudflared\s+(?:tunnel\s+)?(?:login|create|delete|route)\b',
     _BIN + r'hermes\s+(?:.*\s)?(?:config\s+set\s+\S*(?:approvals|allow|toolsets)|pairing\s+(?:approve|revoke))',
+    _BIN + r'chattr\s', _BIN + r'john-admin\s+install\b',
+    # A root shell reads its commands from where this check cannot see them.
+    _BIN + r'sudo\s+(?:-\S+\s+)*(?:-(?-i:i|s)\b|su\b|(?:ba|z|da)?sh\s*(?:-(?-i:l|s|i)\s*)?$)',
+    _BIN + r'docker\s+run\s.*(?:-v|--volume|--mount)[\s=]+\S*(?:/:|source=/,|/var/run/docker\.sock)',
     _BIN + r'systemctl\s+(?:--?\S+\s+)*(?:stop|disable|mask)\s.*\b(?:sshd?|tailscaled|ufw|john-watchdog)\b',
 )
 
@@ -96,6 +100,8 @@ _CODE_WRITE = re.compile(
 _DELETE_COMMAND = _any(
     r'\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b', r'\bTRUNCATE\s+TABLE\b',
     r'\bDELETE\s+FROM\s+[\w."]+\s*(?:;|$)',
+    _BIN + r'dd\s.*\bof=/dev/(?!null\b)', _BIN + r'crontab\s+(?:-u\s+\S+\s+)?-(?-i:r)\b',
+    _BIN + r'(?:apt|apt-get|dpkg)\s+.*(?:\bpurge\b|--purge\b)', _BIN + r'snap\s+remove\s.*--purge\b',
     _BIN + r'dropdb\b', _BIN + r'(?:mkfs(?:\.\w+)?|wipefs|shred)\b',
     _BIN + r'docker\s+volume\s+(?:rm|remove|prune)\b', _BIN + r'docker\s+system\s+prune\s.*--volumes',
     _BIN + r'docker(?:\s+|-)compose\s.*\bdown\s.*(?:-v\b|--volumes)',
@@ -158,8 +164,15 @@ def _all_owner(text, owner_ids):
     return bool(targets) and targets <= set(owner_ids)
 
 
-def _delete_target(raw, cwd):
-    """True when removing this path would lose data, a repository or a whole home."""
+_SUDO = re.compile(_BIN + r'sudo\s')
+_SUDO_CODE = re.compile(_BIN + r'sudo\s[^\n;|&]*\bpython[\d.]*\b')
+
+
+def _delete_target(raw, cwd, root=False):
+    """True when removing this path would lose data, a repository or a whole home.
+
+    As root every path counts, because the system has no other copy of it.
+    """
     if not raw or raw.startswith('-'):
         return False
     home = Path.home()
@@ -168,7 +181,7 @@ def _delete_target(raw, cwd):
     text = path.as_posix()
     if _SCRATCH.search(text):
         return False
-    if _DATA_PATH.search(text) or '$' in raw:
+    if root or _DATA_PATH.search(text) or '$' in raw:
         return True
     if path in (Path('/'), home, home / 'projects', home / '.local', home / '.local/share'):
         return True
@@ -182,11 +195,12 @@ def _delete_target(raw, cwd):
 
 
 def _removals(segment, cwd):
-    match = re.search(_BIN + r'(?:rm|unlink)\s+(.*)', segment)
-    if match and any(_delete_target(token, cwd) for token in match[1].split()):
+    root = bool(_SUDO.search(segment))
+    match = re.search(_BIN + r'(?:rm|unlink|truncate(?:\s+(?:-s|--size)[\s=]*\S+)?)\s+(.*)', segment)
+    if match and any(_delete_target(token, cwd, root) for token in match[1].split()):
         return True
     match = re.search(_BIN + r'find\s+(\S+)\s.*(?:-delete\b|-exec\s+rm\b)', segment)
-    return bool(match and '__pycache__' not in segment and _delete_target(match[1], cwd))
+    return bool(match and '__pycache__' not in segment and _delete_target(match[1], cwd, root))
 
 
 def classify_command(text, owner_ids=(), workdir=None):
@@ -216,6 +230,8 @@ def classify_command(text, owner_ids=(), workdir=None):
             add('pesan', segment)
         if _removals(plain, cwd):
             add('hapus', segment)
+    if (match := _SUDO_CODE.search(text)) and _CODE_DELETE.search(text, match.end()):
+        add('hapus', text)
     if ':3010' in text and _BRIDGE_SEND.search(text) and not _all_owner(text, owner_ids):
         add('pesan', text)
     return list(findings.values())

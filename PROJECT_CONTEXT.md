@@ -17,7 +17,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - Coding: explicit delegate requests, features, bugfixes, refactors, new projects and John repo changes go to `john_workflow`. One-off scripts, scraping and small commands run directly.
 - Direct DM shortcut `gas` is removed from `workflow_dm.py` (`acc`, `lanjut`, `setujui` remain).
 - `workflow_verify.py` pins `UserKnownHostsFile` when `github_known_hosts` exists and supports `JOHN_GITHUB_SSH_KEY`.
-- `native/scripts/boot_watchdog.py` + `native/host/john-watchdog.service` provide anti-brick rollback to `last-healthy-release.json`.
+- Recovery: five failed starts in five minutes trigger `john-watchdog.service`, whose script is a root-owned copy in `/usr/local/lib/john-native/` (reinstall it when `boot_watchdog.py` or `release_guard.py` changes). It rolls a new release back once; a failing healthy release is only retried every 15 minutes. `deploy_host.py` takes a verified snapshot (`snapshot.py`, seven kept) before every activation.
+- Owner permission (`permission_gate.py`): money, messages to others, permanent deletion and access changes ask in the owner DM (`ya`/`batal`), one approval per call, silence means no. It works with `approvals.mode: off` by wrapping `request_tool_approval`. Host tools are blocked outside the owner DM. Never sync John-written skills to this public repository automatically.
 - `native/scripts/apply_vps_jarvis.py` repairs VPS `~/.ssh/config` (`Host github.com` -> `john-native-github`), creates `~/projects/` & `~/john-workspace/`, cancels stuck tasks, and prints root commands for `john-admin`.
 - New on-demand skills in `skills/`: `john-secretary`, `john-jarvis-ops`, `john-web-scraping`, `john-video-pipeline`, `john-laptop-bridge`.
 - Tailscale laptop broker (`native/local_machine/`): accepts loopback (`127.0.0.1`/`localhost`) and Tailscale CGNAT (`100.64.0.0/10`) only, blocks risky files (`.env`, keys, `*.pem`), redacts secrets on egress via `secret_guard.py`, supports `remote.disabled` kill switch, `audit.jsonl`, `versions/` pre-write snapshots, `brain_recall`/`brain_search` ops, `laptop_broker.py` SSH `ForceCommand` mode, and `start_tailscale_bridge.ps1`.
@@ -239,12 +240,11 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 
 ## Current Status & Next Steps
 - Jarvis phase 1 is live since `20f4509` (2026-12-27): owner prompt, tools and timeout verified, default profile unchanged, root policy freezes one file. The old policy is backed up in `/root/john-policy-20261227/`.
-- Phase 1 proven end to end (2026-12-27): a plain DM request (`t_2d587538`) was delegated, tested, audited, pushed as `d132472`, deployed and completed. The deploy notice used a LID as a phone number until the fix that follows, so its arrival was never proven. The job also recovered by itself from another push to `main` during its run.
-- Next phase: snapshots, watchdog, approval hook, profile boundary tests, skill sync, then `sudo` (spec section "Urutan kerja").
+- Phase 1 proven end to end (2026-12-27): a plain DM request (`t_2d587538`) was delegated, tested, audited, pushed as `d132472`, deployed and completed. The owner confirmed the later deploy notice (`924e8d6`) in the DM.
+- Phase 2 (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-2.md`): gate, snapshots and root-owned watchdog are live since `31de5df` (restore drill 82,015 rows, broken-release drill passed). `sudo` opens for `john-native.service` only; coding workers keep `NoNewPrivileges`. Open: owner acceptance of a real `ya`/`batal` prompt in the DM, destination for John-written skills, phase 3 (laptop).
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
 - 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.
+- 2026-12-28: Permission gate, snapshots, watchdog, then `sudo` with extra rules for root commands. VPS 989/989, npm 42 passed (1 skipped). 0.75% of 7,059 past owner tool calls would have asked.
 - 2026-12-27: Owner approved removing 19 duplicate or obsolete tests with the schedule migration, Flash Low setter and standalone judge CLI. `install_sheets_retry.py` keeps the `john.sheets.retry` installer.
-- 2026-12-27: Supervisor systemd calls drop the inherited desktop D-Bus address. Workers could not start once the user manager's private socket refused connections (since 08:51 UTC). Regression fails without the fix.
-- 2026-12-27: Actions skips superseded commits without failing. Listing failed VPS tests in Actions waits for a manual receiver reinstall, which the owner left out for now (`native/MANUAL_DEPLOY.md`). Receiver tests 7/7, npm 42 passed (1 skipped).

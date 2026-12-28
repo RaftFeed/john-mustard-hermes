@@ -59,6 +59,25 @@ class CommandTests(unittest.TestCase):
             'rm -rf ~', 'find ~/john-mustard-hermes/vault -name "*.pdf" -delete',
             'rm -rf ~/.local/share/john-native/backups/snapshots'])
 
+    def test_root_commands(self):
+        for command, kind in (
+                ('sudo rm -rf /srv/data', 'hapus'), ('sudo bash -c "rm -rf /srv/data"', 'hapus'),
+                ('sudo -u root rm -r /etc/nginx', 'hapus'), ('sudo find /srv -delete', 'hapus'),
+                ('sudo truncate -s 0 /srv/a.db', 'hapus'), ('sudo dd if=/dev/zero of=/dev/sda', 'hapus'),
+                ('sudo apt purge nginx', 'hapus'), ('sudo crontab -r', 'hapus'),
+                ('sudo python3 -c "import shutil; shutil.rmtree(\'/srv/x\')"', 'hapus'),
+                ('sudo -i', 'akses'), ('sudo su -', 'akses'), ('echo x | sudo bash', 'akses'),
+                ('sudo chattr -i /etc/x', 'akses'), ('sudo john-admin install', 'akses'),
+                ('docker run -v /:/host alpine ls', 'akses'),
+                ('sudo cp /tmp/x /etc/john-native/policy.json', 'akses'),
+                ('sudo mv /tmp/x /usr/local/lib/john-native/boot_watchdog.py', 'akses')):
+            self.assertIn(kind, shell(command), command)
+        for command in ('sudo apt install -y ffmpeg', 'sudo apt-get update', 'sudo systemctl restart nginx',
+                        'sudo -n true', 'sudo ls /root', 'sudo nginx -t', 'sudo docker ps',
+                        'sudo cp site.conf /etc/nginx/sites-available/', 'sudo rm -rf /tmp/x',
+                        'sudo bash install.sh', 'docker run -v /srv/app:/app alpine ls'):
+            self.assertEqual(shell(command), set(), command)
+
     def test_repository_directory_is_recognized_on_disk(self):
         # The deployer runs this suite below /tmp, which is normally exempt.
         with tempfile.TemporaryDirectory() as root, patch.object(gate, '_SCRATCH', re.compile(r'(?!)')):

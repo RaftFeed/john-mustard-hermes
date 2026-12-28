@@ -1,7 +1,8 @@
 # Kontrol layanan John dan acuan frozen di VPS
 
-Ketiga layanan di `native/host/` berjalan lewat systemd pengguna dengan
-`NoNewPrivileges=true`. Operator John sudah berhak mengelola layanan miliknya.
+Layanan di `native/host/` berjalan lewat systemd pengguna. Hanya `john-native`
+yang boleh memakai `sudo`, atas izin Lord Rafid; dashboard, WA pribadi, watchdog
+dan worker coding tetap memakai `NoNewPrivileges=true`. Operator John sudah berhak mengelola layanan miliknya.
 Perintah di sini berjalan tanpa sudo, menolak UID 0, dan hanya memakai bus
 pengguna lokal. Tidak ada aturan sudoers, shell root, atau instalasi otomatis.
 

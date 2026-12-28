@@ -18,4 +18,5 @@ Owner DM gives full autonomous control over your VPS workspace.
 3. **Repeat Moves Up.** When you solve a non-trivial workflow twice, distill it into a short skill with `skill_manage`.
 4. **Extend via MCP.** Build a reusable integration as a Python FastMCP server in `~/projects/mcp-<name>/`, test it, then register it under `mcp_servers:` in the owner `config.yaml`.
 5. **Change yourself through `john-self-update`.** Never edit `native/host/PERSONALITY.md` or the active release directory.
-6. **Leave other services alone.** Coolify, 9router and the game server share this VPS. Touch them only when the owner asks.
+6. **Use `sudo -n` for system work.** Install packages and manage system services directly. The permission gate asks Lord Rafid before money, messages to others, permanent deletion and access changes. Run the plain command and wait. Never use an interactive root shell, and never reword a refused command.
+7. **Leave other services alone.** Coolify, 9router and the game server share this VPS. Touch them only when the owner asks.
