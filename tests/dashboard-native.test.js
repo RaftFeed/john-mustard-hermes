@@ -92,3 +92,29 @@ test('John dashboard serves native SOUL.md as read-only and rejects prompt write
   assert.equal(fs.readFileSync(defaultSoul, 'utf8'), 'Frozen SOUL content\n');
   assert.equal(fs.readFileSync(ownerSoul, 'utf8'), 'Frozen SOUL content\n');
 });
+
+test('reopening dashboard storage preserves pending agenda times and task types', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'john-agenda-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'agenda.db');
+  const { db } = new Storage(file);
+  const minute = 60_000;
+  const now = Date.now();
+  const query = "SELECT remind_at, event_at, task_type FROM reminders WHERE status = 'pending' ORDER BY id";
+  let before;
+  try {
+    const insert = db.prepare(
+      'INSERT INTO reminders (chat_id, message, remind_at, event_at, task_type) VALUES (?, ?, ?, ?, ?)'
+    );
+    insert.run('user', 'Kolokium', now - 5 * minute, now + 55 * minute, 'event');
+    insert.run('user', 'Seminar', now + 90 * minute, now + 120 * minute, 'event');
+    insert.run('user', 'Rapat', now + 180 * minute, null, 'reminder');
+    before = db.prepare(query).all();
+  } finally {
+    db.close();
+  }
+
+  const reopened = new Storage(file);
+  t.after(() => reopened.db.close());
+  assert.deepEqual(reopened.db.prepare(query).all(), before);
+});

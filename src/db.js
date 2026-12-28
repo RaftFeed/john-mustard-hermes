@@ -391,9 +391,6 @@ export class Storage {
     // Seed default contact & whitelist directory
     this.initDefaultProfiles();
 
-    // Migrate existing reminder data to 2-stage event schema (H-1h)
-    this.migrateExistingEventReminders();
-
     // Migrate old todo reminded=1 (already overdue) to reminded=2 so they don't re-spam
     try { this.db.prepare("UPDATE todos SET reminded = 2 WHERE reminded = 1 AND deadline <= ?").run(Date.now()); } catch {}
 

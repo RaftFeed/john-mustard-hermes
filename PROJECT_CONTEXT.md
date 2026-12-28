@@ -25,7 +25,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   then `Senin, DD-MM-YYYY • HH.MM WIB` and optional description in tree branches.
   Neither alert includes a TERLEWAT line. Quick lists retain their overdue badge. Never restore legacy deadline headers, `#tugas` or `#done` footers.
 - Agenda: `⏰ H-1 Jam kegiatan!` for H-1/exact one-hour early;
-  `⏰ _Waktunya jadwal kegiatan!_` for day-of/custom early.
+  `⏰ _Waktunya jadwal kegiatan!_` for day-of/custom early. Dashboard startup preserves existing
+  `remind_at`, `event_at` and `task_type`. Rewriting times invalidates native cron revisions.
 - Quick lists: `_1._`, `Hari ini`/`Besok`/`H-N` (never `Lusa`),
   🔴/🟡/🟢/⚪, `[TERLEWAT]`; no tags or assignees.
   External group source is the final branch `└── _#<group>_`.
