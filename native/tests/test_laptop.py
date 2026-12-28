@@ -70,6 +70,25 @@ class WrapperTests(LaptopCase):
             self.assertEqual(self.laptop(*argv, runner=runner)[0], 1, argv)
         self.assertEqual(self.requests, [])
 
+    def test_request_that_never_arrived_is_sent_once_more(self):
+        for lost, expected in ((1, 0), (2, 1)):
+            calls = []
+
+            def runner(argv, *, input, **_):
+                calls.append(input)
+                arrived = len(calls) > lost
+                reply = {'ok': True, 'out': '', 'err': '', 'exit': 0} if arrived else {'ok': False, 'error': laptop.NOT_RECEIVED}
+                return SimpleNamespace(returncode=0, stdout=json.dumps(reply).encode() + b'\n\n')
+
+            with self.subTest(lost=lost):
+                self.assertEqual(self.laptop('run', 'whoami', runner=runner)[0], expected)
+                self.assertEqual(len(calls), 2)
+        self.assertIn(laptop.NOT_RECEIVED, (laptop.Path(__file__).parents[1] / 'laptop/door.ps1').read_text(encoding='utf-8'))
+
+    def test_other_failures_are_never_repeated(self):
+        code, _, _ = self.laptop('run', 'whoami', runner=self.reply({'ok': False, 'error': 'gagal'}))
+        self.assertEqual((code, len(self.requests)), (1, 1))
+
     def test_long_command_is_refused_before_it_can_stall(self):
         code, _, err = self.laptop('run', 'x' * 60_000, runner=self.reply({'ok': True}))
         self.assertEqual((code, self.requests), (1, []))
