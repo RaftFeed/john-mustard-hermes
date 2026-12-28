@@ -516,7 +516,7 @@ def activate_release(repo, sha, root):
             install_managed_link(root / 'home/profiles/owner/skills/john-coding-router',
                                  coding_router_skill, root, 'owner-coding-router-skill', plugin_backups)
         for jarvis_skill in ('john-secretary', 'john-jarvis-ops', 'john-web-scraping',
-                             'john-video-pipeline', 'john-laptop-bridge'):
+                             'john-video-pipeline', 'john-laptop-bridge', 'saved-library'):
             skill_path = current / 'skills' / jarvis_skill
             if skill_path.is_dir():
                 install_managed_link(root / 'home/profiles/owner/skills' / jarvis_skill,

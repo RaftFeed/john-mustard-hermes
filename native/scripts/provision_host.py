@@ -206,7 +206,7 @@ def prepare(root, legacy, *, live=False):
             if coding_router.is_dir():
                 shutil.copytree(coding_router, profile / 'skills/john-coding-router', dirs_exist_ok=True)
             for jarvis_skill in ('john-secretary', 'john-jarvis-ops', 'john-web-scraping',
-                                 'john-video-pipeline', 'john-laptop-bridge'):
+                                 'john-video-pipeline', 'john-laptop-bridge', 'saved-library'):
                 src_skill = Path(__file__).parents[2] / 'skills' / jarvis_skill
                 if src_skill.is_dir():
                     shutil.copytree(src_skill, profile / 'skills' / jarvis_skill, dirs_exist_ok=True)

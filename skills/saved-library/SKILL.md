@@ -1,6 +1,6 @@
 ---
 name: saved-library
-description: Search saved videos and reels, inspect frames, curate tags and notes, or ingest media into the owner's local saved-library.
+description: Search the owner's saved Instagram reels and videos through synced cards in john_memory, or inspect frames, curate tags and ingest media in the laptop saved-library.
 ---
 
 # Saved library
