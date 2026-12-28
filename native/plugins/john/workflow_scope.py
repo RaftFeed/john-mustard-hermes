@@ -25,7 +25,7 @@ ALLOWED = (r'(?:native/plugins/john(?:_hour)?/[a-z][a-z0-9_]*\.py|'
 # them could weaken its own limits.
 BLOCKED_PREFIXES = ('native/plugins/john/workflow', 'native/plugins/john/frozen.',
                     'native/plugins/john/identity.', 'native/plugins/john/wa_hooks.',
-                    'native/plugins/john/local_machine.', 'native/plugins/john/inbound.',
+                    'native/plugins/john/permission_gate.', 'native/plugins/john/inbound.',
                     'native/plugins/john/pending_action.', 'native/plugins/john/locks.',
                     'docs/AI_RULES.', 'skills/john-self-update/', 'skills/john-self-update.',
                     'skills/john-coding-router/', 'skills/john-coding-router.')

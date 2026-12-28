@@ -18,7 +18,6 @@ provides_tools:
   - john_evolve
   - john_personal_wa
   - john_memory
-  - john_local_machine
 provides_hooks:
   - pre_gateway_dispatch
   - post_gateway_admission

@@ -81,10 +81,11 @@ Hanya penerbit di bawah supervisor yang boleh push kandidat sekali ke `main` set
 GitHub Actions menangani deploy. Lihat [alur verifikasi](native/WORKFLOW.md) untuk membedakan
 hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 
-## Hermes v1.0 Usability Overhaul Phase 2 (Local Windows Machine Bridge) - 2026-12-13
+## Akses laptop owner - 2026-12-28
 
-- **Daemon Lokal & Tunnel (`native/local_machine/bridge_daemon.py`, `start_tunnel.ps1`, `README.md`):** bind `127.0.0.1` via reverse SSH tunnel (`-R 127.0.0.1:4720:127.0.0.1:4720`), Bearer token auth (`hmac.compare_digest`), whitelist direktori ketat (tolak traversal & symlink keluar root), kebijakan default `ask-every-time` dengan antrean approval TTL 10 menit, dan toggle `read_only_auto` per sesi (maks 240 menit) yang hanya meloloskan `list_dir`/`read_file` serta tetap menahan `write_file`/`run_command`.
-- **Tool & Dashboard (`native/plugins/john/local_machine.py`, `schemas.py`, `tools.py`, `plugin.yaml`, `dashboard/app.js`, `src/dashboard/index.js`, `native/scripts/dashboard_native.py`, `john_dashboard.mjs`):** tool `john_local_machine` khusus DM owner (grup ditolak), validasi URL loopback ketat, dan panel **Mesin Lokal (Windows Bridge)** di Dashboard **Pengaturan** (`/dashboard/api/local-machine`) untuk status, toggle read-only, serta `Setujui`/`Tolak`.
+- **Perintah `laptop` di VPS (`native/scripts/laptop.py`):** `status`, `run`, `get`, `put`, dan `recall` (Brain laptop) lewat SSH Tailscale. Hanya untuk DM owner; cron, grup, dan SSH langsung ditolak `permission_gate.py`. Hapus berkas dan ubah akses minta izin dulu. Rahasia di keluaran disamarkan dan berkas kredensial ditolak.
+- **Pintu di laptop (`native/laptop/door.ps1`):** kunci SSH John hanya bisa membuka pintu ini. Setiap permintaan dicatat di `C:\ProgramData\john-laptop\log.jsonl`, dan versi lama berkas disimpan sebelum ditimpa. Kiriman berkas diunduh laptop dari alamat acak sekali pakai, lalu dicek hash-nya.
+- **Tombol mati:** pintasan Desktop **Putuskan John** menghentikan SSH, menutup sesi, dan memblokir semua port dari VPS. **Sambungkan John** membukanya lagi. Pasang dengan `native/laptop/install.ps1`.
 
 ## Hermes v1.0 Usability Overhaul Phase 1 - 2026-12-13
 

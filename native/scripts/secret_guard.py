@@ -2,7 +2,7 @@
 
 Used by:
 - ``native/scripts/self_update_gate.py`` (pre-push secret gate)
-- ``native/local_machine/bridge_daemon.py`` & ``laptop_broker.py`` (egress filter)
+- ``native/scripts/laptop.py`` (redacts what the owner's laptop returns)
 
 Modeled on the local ``brain`` skill ``secret_scan.py`` patterns.
 """

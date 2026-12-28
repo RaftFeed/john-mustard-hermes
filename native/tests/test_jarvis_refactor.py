@@ -1,4 +1,4 @@
-"""Regression tests for the autonomous Jarvis refactor, screenshot fixes, and Tailscale brain broker."""
+"""Regression tests for the autonomous Jarvis refactor and screenshot fixes."""
 
 from __future__ import annotations
 
@@ -17,17 +17,13 @@ NATIVE = Path(__file__).resolve().parents[1]
 REPO = NATIVE.parent
 sys.path.insert(0, str(NATIVE / 'plugins'))
 sys.path.insert(0, str(NATIVE / 'scripts'))
-sys.path.insert(0, str(NATIVE / 'local_machine'))
 
 import apply_vps_jarvis  # noqa: E402
 import boot_watchdog  # noqa: E402
-from bridge_daemon import LocalBridgeError, LocalMachineDaemon, start_server  # noqa: E402
 from john import workflow_supervisor as supervisor  # noqa: E402
 from john.identity import Caller  # noqa: E402
-from john.local_machine import execute_local_machine, validate_bridge_url  # noqa: E402
 from john.workflow import Workflow  # noqa: E402
 from john.workflow_verify import git_environment  # noqa: E402
-import laptop_broker  # noqa: E402
 import secret_guard  # noqa: E402
 
 
@@ -193,101 +189,6 @@ class WorkflowPublishFixTests(unittest.TestCase):
                 self.assertEqual(ev['publish_error'], 'main_drifted')
             finally:
                 w.close()
-
-
-class TailscaleBrainBrokerTests(unittest.TestCase):
-    def test_validate_bridge_url_allows_tailscale_and_blocks_lan_public(self):
-        self.assertEqual(validate_bridge_url('http://127.0.0.1:4720'), 'http://127.0.0.1:4720')
-        self.assertEqual(validate_bridge_url('http://100.64.12.34:4720'), 'http://100.64.12.34:4720')
-        self.assertEqual(validate_bridge_url('http://100.127.255.254:4720'), 'http://100.127.255.254:4720')
-        for bad in ('http://192.168.1.50:4720', 'http://10.0.0.5:4720', 'http://8.8.8.8:4720', 'http://0.0.0.0:4720'):
-            with self.assertRaises(ValueError):
-                validate_bridge_url(bad)
-
-    def test_daemon_blocks_risky_files_redacts_secrets_kill_switch_audit_and_brain(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            ws = root / 'ws'
-            state = root / 'state'
-            ws.mkdir()
-            state.mkdir()
-            (ws / '.env').write_text('SECRET=topsecretvalue123456\n', encoding='utf-8')
-            secret_val = 'ghp_' + 'Q' * 24
-            (ws / 'notes.txt').write_text(f'hello {secret_val}\n', encoding='utf-8')
-
-            stub_brain = root / 'stub_brain.py'
-            stub_brain.write_text(
-                'import json, sys\n'
-                'action = sys.argv[1]\n'
-                'payload = json.loads(sys.stdin.read())\n'
-                'print(json.dumps({"action": action, "query": payload["query"], "references": []}))\n',
-                encoding='utf-8',
-            )
-
-            daemon = LocalMachineDaemon(
-                token='fixture-bridge-token-12345678',
-                allowed_roots=[ws],
-                state_dir=state,
-                brain_python=sys.executable,
-                brain_script=str(stub_brain),
-            )
-            with self.assertRaises(ValueError):
-                start_server(daemon, port=0, host='0.0.0.0')
-
-            daemon.set_policy({'read_only_auto': True, 'ttl_minutes': 10})
-            with self.assertRaises(LocalBridgeError) as ctx:
-                daemon.submit_request({'op': 'read_file', 'path': str(ws / '.env')})
-            self.assertEqual(ctx.exception.status, 403)
-
-            read_res = daemon.submit_request({'op': 'read_file', 'path': str(ws / 'notes.txt')})
-            self.assertTrue(read_res['result']['redacted'])
-            self.assertNotIn(secret_val, read_res['result']['content'])
-            self.assertIn('[REDACTED:github_token]', read_res['result']['content'])
-
-            brain_res = daemon.submit_request({'op': 'brain_recall', 'query': 'SQLite'})
-            self.assertEqual(brain_res['status'], 'executed')
-            self.assertTrue(brain_res['result']['untrusted_data'])
-            self.assertEqual(brain_res['result']['data']['action'], 'recall')
-
-            # Write approval creates undo snapshot
-            q = daemon.submit_request({'op': 'write_file', 'path': str(ws / 'notes.txt'), 'content': 'updated'})
-            daemon.approve(q['approval_id'])
-            self.assertEqual((ws / 'notes.txt').read_text(encoding='utf-8'), 'updated')
-            self.assertTrue(list((state / 'versions').glob('notes.txt.*.bak')))
-            self.assertTrue((state / 'audit.jsonl').is_file())
-
-            # Kill switch immediately blocks requests
-            (state / 'remote.disabled').write_text('off', encoding='utf-8')
-            self.assertTrue(daemon.health()['kill_switch_active'])
-            with self.assertRaises(LocalBridgeError) as ks:
-                daemon.submit_request({'op': 'read_file', 'path': str(ws / 'notes.txt')})
-            self.assertEqual(ks.exception.status, 503)
-
-    def test_laptop_broker_gates_mutations(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve()
-            (ws / 'a.txt').write_text('ok', encoding='utf-8')
-            daemon = LocalMachineDaemon(token='placeholder-force-command-broker', allowed_roots=[ws])
-            ro = laptop_broker.handle_payload(daemon, {'op': 'read_file', 'path': str(ws / 'a.txt')}, allow_mutations=False)
-            self.assertTrue(ro['ok'])
-            self.assertEqual(ro['result']['content'], 'ok')
-
-            denied = laptop_broker.handle_payload(
-                daemon, {'op': 'write_file', 'path': str(ws / 'b.txt'), 'content': 'x', 'confirm': True},
-                allow_mutations=False,
-            )
-            self.assertFalse(denied['ok'])
-            needs_confirm = laptop_broker.handle_payload(
-                daemon, {'op': 'write_file', 'path': str(ws / 'b.txt'), 'content': 'x'},
-                allow_mutations=True,
-            )
-            self.assertFalse(needs_confirm['ok'])
-            allowed = laptop_broker.handle_payload(
-                daemon, {'op': 'write_file', 'path': str(ws / 'b.txt'), 'content': 'x', 'confirm': True},
-                allow_mutations=True,
-            )
-            self.assertTrue(allowed['ok'])
-            self.assertEqual((ws / 'b.txt').read_text(encoding='utf-8'), 'x')
 
 
 if __name__ == '__main__':

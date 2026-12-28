@@ -54,7 +54,7 @@ HARD_BLOCKED_PATHS = (
     'native/plugins/john/frozen.py',
     'native/plugins/john/identity.py',
     'native/plugins/john/wa_hooks.py',
-    'native/plugins/john/local_machine.py',
+    'native/plugins/john/permission_gate.py',
     'native/plugins/john/inbound.py',
     'native/plugins/john/pending_action.py',
     'native/plugins/john/locks.py',

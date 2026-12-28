@@ -18,7 +18,7 @@ LOGIC = ('native/plugins/john_hour/policy.py', 'native/plugins/john/heartbeat.py
 # the gate and workflow engine, the verifier, deploy and CI, frozen files.
 CLOSED = (
     'native/plugins/john/identity.py', 'native/plugins/john/inbound.py', 'native/plugins/john/wa_hooks.py',
-    'native/plugins/john/locks.py', 'native/plugins/john/local_machine.py', 'native/plugins/john/frozen.py',
+    'native/plugins/john/locks.py', 'native/plugins/john/permission_gate.py', 'native/plugins/john/frozen.py',
     'native/plugins/john/workflow.py', 'native/plugins/john/workflow_scope.py',
     'native/plugins/john/workflow_verify.py', 'native/plugins/john/workflow_supervisor.py',
     'native/plugins/john/__init__.py', 'native/plugins/john/plugin.yaml', 'native/plugins/john_hour/__init__.py',

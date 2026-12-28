@@ -55,7 +55,7 @@ Contoh gagal, Hasil yang diharapkan, Dipertahankan, Berkas, Langkah, Tes
 penerimaan, Risiko), concrete code-read evidence (`file:line` or symbol +
 observed behavior), and 400 to 12000 characters. The scope is checked at once
 with `workflow_scope.py`, the same allowlist the pre-push gate imports. Frozen
-files, `workflow*.py`, identity, inbound, `wa_hooks.py`, locks, `local_machine.py`,
+files, `workflow*.py`, identity, inbound, `wa_hooks.py`, locks, `permission_gate.py`,
 `__init__.py`, `plugin.yaml`, `native/scripts/` (except `bridge_resilience.py`),
 `native/host/`, `native/worker_skills/`, `skills/john-self-update/`,
 `skills/john-coding-router/`, `.github/`, `package.json`, `docs/AI_RULES.md`,

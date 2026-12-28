@@ -49,7 +49,7 @@ export function createDashboard(store, options = {}) {
       if(req.method!=="GET") {
         if(!auth.sameOrigin(req) || (!login && !auth.authorizeWrite(req,entry)))return send(403,{error:"Permintaan tidak sah. Muat ulang halaman."});
         if(!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"]||""))return send(415,{error:"Gunakan application/json."});
-        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"],memory:["POST","PUT"],backup:["POST"],"local-machine":["POST"]};
+        const allowed={login:["POST"],logout:["POST"],todos:["POST","PUT","DELETE"],agenda:["POST","PUT","DELETE"],notes:["POST","PUT","DELETE"],vault:["POST","PUT","DELETE"],contacts:["POST","PUT","DELETE"],skills:["POST","PUT","DELETE"],proposals:["PUT"],prompt:["PUT"],mcp:["PUT"],runtime:["PUT"],native:["PUT"],memory:["POST","PUT"],backup:["POST"]};
         if(!allowed[resource]?.includes(req.method))return send(405,{error:"Aksi tidak didukung pada resource ini."});
       }
       let body={};
