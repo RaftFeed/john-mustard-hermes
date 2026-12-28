@@ -1,9 +1,13 @@
 from pathlib import Path
+from importlib.util import find_spec
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
+import desktop_service
 from desktop_runtime import desktop_environment
 
 
@@ -28,3 +32,60 @@ class DesktopRuntimeTests(unittest.TestCase):
     def test_no_desktop_is_valid_for_headless_browser(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(desktop_environment(Path(directory), uid=1001), {})
+
+
+class DesktopServiceTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec('ruamel'), 'The Hermes YAML library is not installed.')
+    def test_only_a_tailscale_address_starts_with_the_owner_tools(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            argv = ['host_runtime.py', 'serve', '--host', '100.64.0.9']
+            (home / 'config.yaml').write_text('platform_toolsets:\n  whatsapp: [john, terminal]\n')
+            environ = {'HERMES_DESKTOP': '1'}
+            desktop_service.prepare(argv, environ, home)
+            self.assertEqual(environ, {'HERMES_TUI_TOOLSETS': 'john,terminal'})
+            for host in ('0.0.0.0', '127.0.0.1', '192.168.1.2', '::', 'example.com', ''):
+                with self.subTest(host=host), self.assertRaisesRegex(SystemExit, 'Tailscale'):
+                    desktop_service.prepare([*argv[:-1], host], {}, home)
+            for missing in (argv[:2], argv[:3]):
+                with self.assertRaisesRegex(SystemExit, 'Tailscale'):
+                    desktop_service.prepare(missing, {}, home)
+            (home / 'config.yaml').write_text('platform_toolsets: {}\n')
+            with self.assertRaisesRegex(SystemExit, 'tool list'):
+                desktop_service.prepare(argv, {}, home)
+
+    def test_login_is_private_and_rights_follow_the_same_username_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'private/desktop.env'
+            python = patch.object(desktop_service.sys, 'executable', '/venv/bin/python')
+            python.start()
+            self.addCleanup(python.stop)
+
+            def login(name, password='correct horse battery'):
+                desktop_service.set_login(path, name, password, '100.64.0.9', lambda value: 'hash$' + str(len(value)))
+                return desktop_service.read_settings(path)
+
+            first = login('owner')
+            self.assertNotIn('correct horse', path.read_text())
+            self.assertNotIn('JOHN_DESKTOP_PRINCIPAL', first)
+            if os.name != 'nt':
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            desktop_service.trust_login(path, lambda who: f"{who['provider']}:{who['user_id']}")
+            self.assertEqual(desktop_service.read_settings(path)['JOHN_DESKTOP_PRINCIPAL'], 'basic:owner')
+            second = login('owner')
+            self.assertEqual(second['JOHN_DESKTOP_PRINCIPAL'], 'basic:owner')
+            key = desktop_service.PREFIX + 'SECRET'
+            self.assertNotEqual(first[key], second[key])
+            self.assertNotIn('JOHN_DESKTOP_PRINCIPAL', login('someone'))
+            for name, password in (('bad name', 'correct horse battery'), ('owner', 'short')):
+                with self.assertRaises(ValueError):
+                    login(name, password)
+
+    def test_unit_is_optional_and_has_no_address_or_scheduler(self):
+        unit = (Path(__file__).parents[1] / 'host/john-desktop.service').read_text(encoding='utf-8')
+        self.assertIn('--host ${JOHN_DESKTOP_HOST}', unit)
+        self.assertIn('EnvironmentFile=%h/.local/share/john-native/private/desktop.env', unit)
+        self.assertIn('MemoryMax=', unit)
+        self.assertNotRegex(unit, r'\d+\.\d+\.\d+\.\d+|HERMES_DESKTOP=|john-native\.service|OnFailure')
+        native = (Path(__file__).parents[1] / 'host/john-native.service').read_text(encoding='utf-8')
+        self.assertNotIn('john-desktop', native)

@@ -47,7 +47,7 @@ SCHEMA = {
 
 
 def execute(args, *, read_session=None, read_config=None, home=None, dispatch=None):
-    from .identity import resolve_caller
+    from .identity import request_id, resolve_caller
     from .workflow import PlanRejected, Workflow, text_sha
     if read_session is None:
         from gateway.session_context import get_session_env
@@ -99,7 +99,7 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                         return clarification(candidates)
                     result = workflow.summary(row)
             elif action == 'plan':
-                message = read_session('HERMES_SESSION_MESSAGE_ID', '')
+                message = request_id(read_session, json.dumps(args, sort_keys=True))
                 if not message:
                     raise PermissionError('ID pesan transport diperlukan untuk deduplikasi.')
                 if args.get('repo_mode') == 'vps_repo' and not args.get('test_cmd', '').strip():
@@ -122,7 +122,7 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                     'approve_command': f'acc {ident} {sha12}',
                     'result': workflow.summary(workflow.owned(caller, ident))}, ensure_ascii=False)
             elif action in {'delegate', 'start'}:
-                message = read_session('HERMES_SESSION_MESSAGE_ID', '')
+                message = request_id(read_session, json.dumps(args, sort_keys=True))
                 if not message:
                     raise PermissionError('ID pesan transport diperlukan untuk deduplikasi.')
                 if (action == 'delegate' and args.get('repo_mode') == 'vps_repo'

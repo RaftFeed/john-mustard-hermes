@@ -1,9 +1,13 @@
 """Resolve database scope from gateway context, never from tool arguments."""
 
 from dataclasses import dataclass
+import hashlib
+import hmac
 import json
+import os
 from pathlib import Path
 import re
+import sys
 
 
 @dataclass(frozen=True)
@@ -14,7 +18,7 @@ class Caller:
 
     def require_owner(self):
         if not self.owner:
-            raise PermissionError('Fitur ini hanya tersedia di DM owner.')
+            raise PermissionError('Fitur ini hanya tersedia untuk owner, lewat DM atau Desktop yang sudah login.')
 
 
 def owner_aliases(configured: str) -> frozenset[str]:
@@ -86,7 +90,56 @@ def transport_aliases(identifier, mapping_dir=None):
     return frozenset((phone, phone+'@s.whatsapp.net', phone+'@c.us', lid+'@lid', cleaned, identifier))
 
 
+DESKTOP_MESSAGE = ('Sesi Desktop ini belum dikenali sebagai Lord Rafid. Pakai profil owner. Kalau percakapan yang '
+                   'sama terbuka di dua jendela, tutup dua-duanya lalu buka lagi di satu jendela.')
+
+
+def desktop_session(read_session, argv=None):
+    """A session served to Hermes Desktop, trusted or not.
+
+    The client picks the source label, so any chat inside the `serve` process counts too.
+    """
+    if read_session('HERMES_SESSION_PLATFORM', '') or read_session('HERMES_CRON_SESSION', '') == '1':
+        return False
+    argv = sys.argv if argv is None else argv
+    return read_session('HERMES_SESSION_SOURCE', '') == 'desktop' or argv[1:2] == ['serve']
+
+
+def desktop_owner(read_session, principal: str, configured_owner_ids: str) -> Caller | None:
+    """The owner, when the server itself stamped the owner's login on this Desktop session.
+
+    The chat id is the owner's WhatsApp DM, so reminders keep arriving there. Conversations
+    of another profile, which includes every group, never match.
+    """
+    actual = read_session('HERMES_BROWSER_CONTROL_PRINCIPAL', '')
+    if (not principal or not actual or read_session('HERMES_SESSION_SOURCE', '') != 'desktop' or
+            read_session('HERMES_SESSION_PROFILE', '') != 'owner' or
+            read_session('HERMES_CRON_SESSION', '') == '1' or
+            any(read_session('HERMES_SESSION_' + field, '') for field in ('PLATFORM', 'CHAT_ID', 'USER_ID')) or
+            not hmac.compare_digest(actual.encode(), principal.encode())):
+        return None
+    aliases = owner_aliases(configured_owner_ids)
+    owners = [item.strip() for item in configured_owner_ids.split(',') if item.strip()]
+    # Bare digits may be a LID, so prefer an identity that names its domain.
+    chat_id = next((item for item in owners if '@' in item), owners[0] + '@s.whatsapp.net')
+    return Caller(chat_id, tuple(sorted(aliases)), True)
+
+
+def request_id(read_session, content: str) -> str:
+    """The transport message id. Desktop has none, so the same request in one chat is one id."""
+    message = read_session('HERMES_SESSION_MESSAGE_ID', '')
+    if message or not desktop_session(read_session):
+        return message
+    session = read_session('HERMES_SESSION_ID', '')
+    return 'desktop:' + hashlib.sha256(f'{session}\0{content}'.encode()).hexdigest()[:32] if session else ''
+
+
 def resolve_caller(read_session, configured_owner_ids: str, *, mapping_dir=None) -> Caller:
+    caller = desktop_owner(read_session, os.environ.get('JOHN_DESKTOP_PRINCIPAL', ''), configured_owner_ids)
+    if caller:
+        return caller
+    if desktop_session(read_session):
+        raise PermissionError(DESKTOP_MESSAGE)
     platform = read_session('HERMES_SESSION_PLATFORM', '')
     chat_id = read_session('HERMES_SESSION_CHAT_ID', '')
     chat_type = read_session('HERMES_SESSION_CHAT_TYPE', '')

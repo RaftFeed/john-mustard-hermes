@@ -1,6 +1,7 @@
 """Owner permission rules. Runs without Hermes."""
 
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -183,6 +184,29 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(call('tool_call', wrapped, session=group)['action'], 'block')
         for tool in ('john_tasks', 'web_search', 'vision_analyze', 'clarify'):
             self.assertIsNone(call(tool, {}, session=group, home=Path('/srv/home')))
+
+    def test_desktop_needs_the_owner_login_for_every_host_tool(self):
+        desktop = {'HERMES_SESSION_SOURCE': 'desktop', 'HERMES_SESSION_PROFILE': 'owner',
+                   'HERMES_BROWSER_CONTROL_PRINCIPAL': 'principal:dashboard:abc'}
+        laptop = {'command': "laptop run 'Get-Process'"}
+        second_window = {**desktop, 'HERMES_BROWSER_CONTROL_PRINCIPAL': ''}
+        with patch.dict(os.environ, {'JOHN_DESKTOP_PRINCIPAL': 'principal:dashboard:abc'}):
+            for args in ({'command': 'ls'}, laptop):
+                self.assertIsNone(call('terminal', args, session=desktop))
+            self.assertEqual(call('terminal', {'command': 'docker volume rm x'}, session=desktop)['action'], 'approve')
+            self.assertEqual(call('terminal', laptop, session={**desktop, 'HERMES_CRON_SESSION': '1'})['message'],
+                             gate.LAPTOP_OUTSIDE_MESSAGE)
+            self.assertEqual(call('terminal', {}, session=desktop, home=Path('/srv/home'))['action'], 'block')
+            for tool in sorted(gate.HOST_TOOLS) + ['browser_exec', 'mcp_x_read']:
+                for session in (second_window, {**desktop, 'HERMES_SESSION_PROFILE': 'default'}):
+                    self.assertIn('dua jendela', call(tool, {}, session=session)['message'])
+        with patch.dict(os.environ, {'JOHN_DESKTOP_PRINCIPAL': ''}):
+            self.assertEqual(call('terminal', {'command': 'ls'}, session=desktop)['action'], 'block')
+        with patch.object(sys, 'argv', ['host_runtime.py', 'serve']):
+            self.assertEqual(call('terminal', {'command': 'ls'}, session={})['action'], 'block')
+            self.assertEqual(call('terminal', {'command': 'ls'}, session={'HERMES_SESSION_SOURCE': 'tui'})['action'], 'block')
+        for worker in ({}, {'HERMES_SESSION_SOURCE': 'kanban'}, {'HERMES_CRON_SESSION': '1'}):
+            self.assertIsNone(call('terminal', {'command': 'ls'}, session=worker))
 
     def test_laptop_is_for_the_owner_dm_through_one_door(self):
         command = {'command': "laptop run 'Get-Process'"}

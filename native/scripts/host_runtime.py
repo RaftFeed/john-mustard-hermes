@@ -38,4 +38,8 @@ if __name__ == '__main__':
         install_idle_policy()
         from model_latency import install_latency_policy
         install_latency_policy(Path(os.environ['HERMES_HOME']) / 'runtime/model-latency.sqlite')
+    elif sys.argv[1:2] == ['serve']:
+        sys.path.insert(0, str(Path(__file__).parent))
+        from desktop_service import prepare
+        prepare(sys.argv, os.environ, os.environ['HERMES_HOME'])
     runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)

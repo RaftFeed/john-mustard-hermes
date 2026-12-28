@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from .identity import resolve_caller, resolve_owner_cron_reader
+from .identity import desktop_session, request_id, resolve_caller, resolve_owner_cron_reader
 from .schemas import SCHEMAS
 from .store import Store, local_day, now_ms, record_id, timestamp
 
@@ -29,7 +29,7 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         properties = definition['parameters']['properties']
         if args.keys() - properties.keys() or args.get('action') not in properties['action']['enum']:
             raise ValueError('Argumen tool John tidak valid.')
-        if not read_session('HERMES_SESSION_PLATFORM', ''):
+        if not read_session('HERMES_SESSION_PLATFORM', '') and not desktop_session(read_session):
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:
             caller = resolve_caller(
@@ -266,7 +266,8 @@ def dispatch(store, caller, name, args, read_config, read_session, dispatch_nati
         if action == 'list':
             return logbook.entries(caller)
         if action == 'draft':
-            return logbook.draft(caller, args.get('path'), read_session('HERMES_SESSION_MESSAGE_ID', ''), message=message)
+            return logbook.draft(caller, args.get('path'), request_id(read_session, str(args.get('path'))),
+                                 message=message)
         if action == 'update':
             return logbook.update(caller, args.get('id'), args.get('changes'), message=message)
         if action in {'record', 'add'}:

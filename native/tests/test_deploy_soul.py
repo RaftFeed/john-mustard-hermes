@@ -30,7 +30,38 @@ class DeploySoulTests(unittest.TestCase):
             registry.write_text('{"entries": []}')
             deploy_host.ensure_idle(root)
 
-    def exercise(self, fail, smoke=False, recovered=False, busy=False, config_failure=False):
+    def test_open_desktop_chat_does_not_hold_a_deploy_but_a_running_turn_does(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / 'home/profiles/owner'
+            (home / 'runtime').mkdir(parents=True)
+            (home / 'desktop').mkdir()
+            registry, markers = home / 'runtime/active_sessions.json', home / 'desktop/interrupted_turns.json'
+
+            def busy(entries, turns=None):
+                registry.write_text(json.dumps({'entries': entries}))
+                markers.unlink(missing_ok=True)
+                if turns is not None:
+                    markers.write_text(json.dumps(turns))
+                try:
+                    deploy_host.ensure_idle(root)
+                except RuntimeError:
+                    return True
+                return False
+
+            pid = os.getpid()
+            chat = {'session_id': 's', 'surface': 'desktop', 'pid': pid}
+            self.assertFalse(busy([chat]))
+            self.assertFalse(busy([chat], {'old': {'writer_pid': 2 ** 30}}))
+            self.assertTrue(busy([chat], {'s': {'writer_pid': pid}}))
+            self.assertTrue(busy([chat], {'s': {}}))
+            self.assertTrue(busy([chat], ['unknown']))
+            self.assertFalse(busy([{**chat, 'pid': 2 ** 30}], {'s': {'writer_pid': 2 ** 30}}))
+            self.assertTrue(busy([chat, {'session_id': 'wa', 'surface': 'gateway', 'pid': pid}]))
+            self.assertTrue(busy([{**chat, 'pid': None}]))
+
+    def exercise(self, fail, smoke=False, recovered=False, busy=False, config_failure=False, desktop=None):
         with tempfile.TemporaryDirectory(prefix='john-deploy-test-') as directory:
             home = Path(directory)
             root = home / 'native'
@@ -63,6 +94,12 @@ class DeploySoulTests(unittest.TestCase):
             unit = home / '.config/systemd/user/john-native.service'
             unit.parent.mkdir(parents=True)
             unit.write_text('old unit')
+            desktop_unit = unit.with_name('john-desktop.service')
+            if desktop is not None:
+                (release / 'native/host/john-desktop.service').write_text('new desktop unit')
+                if desktop:
+                    desktop_unit.write_text('old desktop unit')
+            order = []
             profiles = [root / 'home', root / 'home/profiles/owner']
             for profile in profiles:
                 (profile / 'plugins').mkdir(parents=True)
@@ -75,8 +112,13 @@ class DeploySoulTests(unittest.TestCase):
             failed = False
             test_interpreters = []
 
+            def service(args, **kwargs):
+                order.append(args[2:])
+                return SimpleNamespace(returncode=0)
+
             def checked(args, **kwargs):
                 nonlocal failed
+                order.append(args[2:])
                 if busy and args == ['systemctl', '--user', 'daemon-reload']:
                     registry = root / 'home/runtime/active_sessions.json'
                     registry.parent.mkdir(parents=True, exist_ok=True)
@@ -113,7 +155,7 @@ class DeploySoulTests(unittest.TestCase):
                                          'OPENAI_API_KEY': 'synthetic'}), \
                     patch.object(Path, 'home', return_value=home), \
                     patch.object(deploy_host.subprocess, 'check_output', return_value='https://github.com/RaftFeed/john-mustard-hermes.git'), \
-                    patch.object(deploy_host.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as service_calls, \
+                    patch.object(deploy_host.subprocess, 'run', side_effect=service) as service_calls, \
                     patch.object(deploy_host, 'checked', side_effect=checked), \
                     patch.object(deploy_host, 'healthy', return_value=True), \
                     patch.object(deploy_host.time, 'sleep'), \
@@ -127,6 +169,15 @@ class DeploySoulTests(unittest.TestCase):
             if busy:
                 self.assertFalse(any(call.args[0][:4] == ['systemctl', '--user', 'stop', 'john-native']
                                      for call in service_calls.call_args_list))
+            changes = [args for args in order if args[-1:] == ['john-desktop'] and args[0] in {'stop', 'start'}]
+            self.assertEqual(changes, [['stop', 'john-desktop'], ['start', 'john-desktop']] if desktop else [])
+            if desktop:
+                restarts = [index for index, args in enumerate(order) if args == ['restart', 'john-native']]
+                self.assertLess(order.index(changes[0]), restarts[0])
+                self.assertGreater(order.index(changes[1]), restarts[-1])
+            if desktop is not None:
+                self.assertEqual(desktop_unit.read_text() if desktop_unit.exists() else None,
+                                 ('old desktop unit' if desktop else None) if fail else 'new desktop unit')
             self.assertEqual(test_interpreters, [sys.executable] if smoke else [sys.executable, sys.executable])
             self.assertEqual((root / 'code').resolve(), previous if fail else release)
             self.assertEqual((owner_skill / 'SKILL.md').read_text(),
@@ -150,6 +201,12 @@ class DeploySoulTests(unittest.TestCase):
 
     def test_success_installs_policy_in_both_profiles(self):
         self.exercise(False)
+
+    def test_desktop_stops_before_john_and_returns_after_release_or_rollback(self):
+        for fail in (False, True):
+            for enabled in (True, False):
+                with self.subTest(fail=fail, enabled=enabled):
+                    self.exercise(fail, desktop=enabled)
 
     def test_failed_activation_restores_policy_and_code(self):
         self.exercise(True)

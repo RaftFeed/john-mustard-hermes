@@ -1,0 +1,29 @@
+[Unit]
+Description=John Mustard for Hermes Desktop over Tailscale
+After=network-online.target
+Wants=network-online.target
+# The Tailscale address can appear late after a boot, so keep retrying.
+StartLimitIntervalSec=0
+ConditionPathExists=%h/.local/share/john-native/private/desktop.env
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/john-native/workspace
+Environment=HERMES_HOME=%h/.local/share/john-native/home/profiles/owner
+Environment=JOHN_HERMES_SOURCE=%h/.local/share/john-native/hermes-source
+Environment=TZ=Asia/Jakarta
+Environment=PATH=%h/.local/share/john-native/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Written by native/scripts/desktop_service.py: address, login hash, session secret, owner principal.
+EnvironmentFile=%h/.local/share/john-native/private/desktop.env
+ExecStart=/usr/bin/env ${JOHN_DESKTOP_PYTHON} -I %h/.local/share/john-native/launchers/desktop_runtime.py ${JOHN_DESKTOP_PYTHON} -I %h/.local/share/john-native/code/native/scripts/host_runtime.py serve --isolated --skip-build --host ${JOHN_DESKTOP_HOST} --port 9119
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=60
+KillMode=control-group
+MemoryHigh=1500M
+MemoryMax=2G
+OOMPolicy=continue
+UMask=0077
+
+[Install]
+WantedBy=default.target

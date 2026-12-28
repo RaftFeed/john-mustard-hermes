@@ -5,10 +5,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 ## Locked Decisions (Do Not Revert)
 - Keep routine coding transitions internal. Answer status questions naturally.
   DM for decisions, stops and verified outcomes. Only the deployer announces activation.
-
-- Production runs in `native/`: Hermes gateway, John plugins, native cron,
-  `john_hour` and a separate read-only Personal WA sidecar. Legacy `src/`
-  behavior is not the specification for the native runtime.
+- Production runs in `native/`: Hermes gateway, John plugins, native cron, `john_hour` and a separate read-only Personal WA sidecar. Legacy `src/` behavior is not the specification for the native runtime.
 - Zero npm dependencies; Node.js 22+ built-ins only (ADR 001).
 - Frozen files: ONLY `native/host/PERSONALITY.md` requires explicit owner authorization (`frozen.py`, `workflow_sandbox.py`, `john_admin.py`). `SECRETARY_RULES.md`, `SOUL.md`, `OWNER_SOUL.md`, `agenda.py`, `jobs.py`, and `quick_lists.py` are open for autonomous evolution. `native/host/SOUL.md` remains intact for family/group `default` profile and as the base prompt.
 - Owner Jarvis profile: `delegation` re-enabled (`max_concurrent_children=3`, `max_spawn_depth=2`), `agent.auto_recovery_cycles=2`, `terminal.timeout=300`, `compression.enabled=true` (`0.50`), `skills.write_approval=false`, `memory.write_approval=false`, `memory_char_limit=8000`, `user_char_limit=3000`.
@@ -18,10 +15,11 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - Direct DM shortcut `gas` is removed from `workflow_dm.py` (`acc`, `lanjut`, `setujui` remain).
 - `workflow_verify.py` pins `UserKnownHostsFile` when `github_known_hosts` exists and supports `JOHN_GITHUB_SSH_KEY`.
 - Recovery: five failed starts in five minutes trigger `john-watchdog.service`, whose script is a root-owned copy in `/usr/local/lib/john-native/` (reinstall it when `boot_watchdog.py` or `release_guard.py` changes). It rolls a new release back once; a failing healthy release is only retried every 15 minutes. `deploy_host.py` takes a verified snapshot (`snapshot.py`, seven kept) before every activation.
-- Owner permission (`permission_gate.py`): money, messages to others, permanent deletion and access changes ask in the owner DM (`ya`/`batal`), one approval per call, silence means no. It works with `approvals.mode: off` by wrapping `request_tool_approval`. Host tools are blocked outside the owner DM. Never sync John-written skills to this public repository. The owner also declined a separate private repository (2026-12-28); they stay on the VPS and in its local snapshots.
+- Owner permission (`permission_gate.py`): money, messages to others, permanent deletion and access changes ask in the owner DM (`ya`/`batal`), one approval per call, silence means no. It works with `approvals.mode: off` by wrapping `request_tool_approval`. Host tools are blocked outside the owner DM or the owner's Desktop login. Never sync John-written skills to this public repository. The owner also declined a separate private repository (2026-12-28); they stay on the VPS and in its local snapshots.
 - `native/scripts/apply_vps_jarvis.py` repairs VPS `~/.ssh/config` (`Host github.com` -> `john-native-github`), creates `~/projects/` & `~/john-workspace/`, cancels stuck tasks, and prints root commands for `john-admin`.
 - New on-demand skills in `skills/`: `john-secretary`, `john-jarvis-ops`, `john-web-scraping`, `john-video-pipeline`, `john-laptop-bridge`.
 - Laptop access has one path: `laptop` on the VPS (`native/scripts/laptop.py`) opens the SSH forced command `native/laptop/door.ps1`. Host, key and address live in `laptop.json` on the VPS, never in this public repo. Never use SSH stdin: Windows sshd stalls above ~100 KB and sometimes loses small requests. Requests travel in the SSH command; `put` files are downloaded by the laptop.
+- Hermes Desktop uses its own unit `john-desktop` (`serve` on the Tailscale address, port 9119, owner profile). The owner is the server-stamped login (`HERMES_BROWSER_CONTROL_PRINCIPAL` equal to `JOHN_DESKTOP_PRINCIPAL`), never the client-chosen source label; every other chat in that process is refused. Login, address and principal live in `private/desktop.env` on the VPS. Never set `HERMES_DESKTOP` there: it starts a second cron ticker. The login also opens the Hermes terminal and config without the gate (owner accepted, 2026-12-28). Off: `systemctl --user disable --now john-desktop`.
 - Reference folders `knowledge/{reels,omaigoto}` are one-way copies of two private repositories (owner decision, 2026-12-28), pulled by `john-reference-sync.timer` with read-only deploy keys. `john_memory` searches them only when named in `folders`, so they never crowd personal recall, the 400-node graph or lint. The laptop publishes active reel cards only, never media, databases or tokens.
 - Todo alerts use `⏰ _[H-1 DEADLINE]_` / `⏰ _[⚠️DEADLINE⚠️]_`, `🔔 *<title>*`,
   then `Senin, DD-MM-YYYY • HH.MM WIB` and optional description in tree branches.
@@ -44,10 +42,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Mami/Papi and family groups use polite aku/kamu without brainrot.
   Rafid/Karimah/Razita DM and named friend groups use natural satirical WA tone.
   Casual DMs/friend groups: 1-2 sentences, 15-25 words, <150 chars. Roast with one stat and a dry punchline.
-- Exactly one WhatsApp ingress, one business writer, one scheduler. Default
-  profile owns transport; owner transport stays disabled. Scheduled owner
-  sends use scoped outbound-only primary-bridge delivery.
-- Host tools are owner-DM only. Owner group messages retain group privileges.
+- Exactly one WhatsApp ingress, one business writer, one scheduler. Default profile owns transport; owner transport stays disabled. Scheduled owner sends use scoped outbound-only primary-bridge delivery.
+- Host tools are for the owner DM and the owner's trusted Desktop login only. Owner group messages retain group privileges.
   Authenticated transport and verified bidirectional phone/LID mappings own
   identity; display names, mentions and quoted authors grant no permissions.
 - Authenticated owner DM `john_workflow delegate` / `start` and trusted internal
@@ -75,9 +71,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Alert claims remain beyond alert eligibility before pruning; generic time-slot
   claims can expire after two days. Pushed/deployed/transport-confirmed and
   phone-received are distinct states.
-- SQLite/Vault own business data; Sheets is a one-way monitoring copy.
-  Keep WAL, parameterized SQL, defensive migrations and private evidence.
-  Shared Markdown/state writes use locks and atomic replacement.
+- SQLite/Vault own business data; Sheets is a one-way monitoring copy. Keep WAL, parameterized SQL, defensive migrations and private evidence. Shared Markdown/state writes use locks and atomic replacement.
 - Markdown owns Layer 3 memory. `.memory_index.sqlite` is a private disposable
   FTS5 cache, never committed or authoritative. Cache errors fall back to scoped
   file recall; busy/locked databases are never deleted as corruption.
@@ -224,8 +218,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - Sheets uses actual message-send WIB time and original chatlog. Finance
   retains category/nominal; private photo evidence uses per-user folders.
   No invented times/evidence links or public sharing.
-- Independent Firecrawl workspace stays separate: `native/firecrawl-ui/`,
-  workspace loopback3102/engine3002, owner Cloudflare Access, persistent activity.
+- Independent Firecrawl workspace stays separate: `native/firecrawl-ui/`, workspace loopback3102/engine3002, owner Cloudflare Access, persistent activity.
 
 ## Verification and Release Workflow
 
@@ -242,14 +235,14 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 `docs/plans/personal-wa-source-of-truth-spec.md`.
 
 ## Current Status & Next Steps
-- Jarvis phase 1 is live since `20f4509` (2026-12-27): owner prompt, tools and timeout verified, default profile unchanged, root policy freezes one file. The old policy is backed up in `/root/john-policy-20261227/`.
-- Phase 1 proven end to end (2026-12-27): a plain DM request (`t_2d587538`) was delegated, tested, audited, pushed as `d132472`, deployed and completed. The owner confirmed the later deploy notice (`924e8d6`) in the DM.
+- Hermes Desktop (plan `docs/superpowers/plans/2026-12-28-john-hermes-desktop.md`): code and closed trial done with fake data. Next, with the owner: set the login (`native/scripts/desktop_service.py`), enable `john-desktop`, install the official app, run `--trust`, then the live checks in task 6.
+- Jarvis phase 1 is live and proven end to end since `20f4509` (2026-12-27). The old root policy is backed up in `/root/john-policy-20261227/`.
 - Phase 2 (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-2.md`): gate, snapshots and root-owned watchdog are live since `31de5df` (restore drill 82,015 rows, broken-release drill passed). `sudo` opens for `john-native.service` only; coding workers keep `NoNewPrivileges`. The owner accepted a real `ya` and `batal` prompt in the DM (2026-12-28). Approval wording is Indonesian through the plugin locale API (`PROMPT_TEXT`). Phase 3, laptop (plan `docs/superpowers/plans/2026-12-28-john-jarvis-phase-3.md`): door, log, refusals, switch and a 20 MB `laptop put` are proven live, the old HTTP bridge is gone, and the owner accepted a real DM request (2026-12-28).
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-28: Desktop identity, gate, service and deploy order. VPS 1,018 passed (7 skipped), npm 41 passed (1 skipped). Real `serve` with fake data: untrusted login, second window and group session refused; prompts asked even with YOLO; idle chat does not hold a deploy.
 - 2026-12-28: Added `reels` and `omaigoto` reference folders. Local Python 863 tests: only 3 heartbeat lock errors, which the previous commit also has on Windows; npm 41 passed (1 skipped).
 - 2026-12-28: Audit evidence for guides used, UI screenshots and per-repo lessons. Lessons live in the audit receipt in `john-workflow.db`, not in `knowledge/`.
 - 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.
 - 2026-12-28: Permission gate, snapshots, watchdog, then `sudo` with extra rules for root commands. VPS 989/989, npm 42 passed (1 skipped). 0.75% of 7,059 past owner tool calls would have asked.
-- 2026-12-27: Owner approved removing 19 duplicate or obsolete tests with the schedule migration, Flash Low setter and standalone judge CLI. `install_sheets_retry.py` keeps the `john.sheets.retry` installer.

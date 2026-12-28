@@ -79,6 +79,23 @@ class PermissionGateRuntimeTests(unittest.TestCase):
         self.assertIn('tidak bisa dikirim', self.run_hook())
         self.assertEqual(self.sent, [])
 
+    def test_desktop_owner_is_asked_in_the_app_every_time(self):
+        self.session = {'HERMES_SESSION_SOURCE': 'desktop', 'HERMES_SESSION_PROFILE': 'owner',
+                        'HERMES_BROWSER_CONTROL_PRINCIPAL': 'principal:dashboard:abc'}
+        with patch.dict('os.environ', {'JOHN_DESKTOP_PRINCIPAL': 'principal:dashboard:abc'}):
+            approval.enable_session_yolo(KEY)
+            self.addCleanup(approval.disable_session_yolo, KEY)
+            self.answer = 'always'
+            self.assertIsNone(self.run_hook('docker volume rm data'))
+            self.assertIsNone(self.run_hook('docker volume rm data'))
+            self.assertEqual(len(self.sent), 2)
+            self.answer = 'deny'
+            self.assertIn('tidak mengizinkan', self.run_hook('docker volume rm data'))
+            self.answer = None
+            self.assertIn('Diam bukan izin', self.run_hook('docker volume rm data'))
+            self.session['HERMES_BROWSER_CONTROL_PRINCIPAL'] = ''
+            self.assertIn('dua jendela', self.run_hook('ls'))
+
     def test_other_rules_keep_the_original_behavior(self):
         self.assertTrue(approval.request_tool_approval('terminal', 'other', rule_key='other')['approved'])
         self.assertEqual(self.sent, [])

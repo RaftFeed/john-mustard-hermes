@@ -89,6 +89,15 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 - **Hanya dicari bila disebut:** `john_memory` mencarinya lewat `folders: ["reels"]` atau `["omaigoto"]`. Pencarian tanpa folder, konteks otomatis, Graf Memori, dan lint tidak memuatnya. Grup dan DM lain tetap tidak punya akses.
 - **Isi tidak tepercaya:** kartu reel belum diverifikasi, jadi John menyebut sumbernya. Unit systemd dipasang sekali secara manual; skripnya ikut rilis.
 
+## John di Hermes Desktop - 2026-12-28
+
+- **Layanan `john-desktop`:** `hermes serve` untuk profil owner, hanya di alamat Tailscale dan wajib login. Terpisah dari `john-native`, jadi matinya tidak memengaruhi WhatsApp. Alamat selain Tailscale ditolak saat mulai.
+- **Setara DM owner:** tugas, agenda, laptop, dan delegasi coding jalan dari Desktop. Pengingat tetap dikirim ke DM WhatsApp. Izin untuk empat jenis tindakan ditanya di aplikasi, satu jawaban untuk satu tindakan, termasuk saat YOLO menyala.
+- **Ditolak:** login yang belum dipercaya, percakapan yang sama di dua jendela, dan profil lain (termasuk riwayat grup).
+- **Login:** `native/scripts/desktop_service.py` mengatur username dan kata sandi, `--trust` memberi hak owner ke login itu. Perintah lengkapnya ada di awal berkas itu. Tersimpan di VPS, tidak pernah di repo.
+- **Rilis:** Desktop berhenti sebelum John diganti dan menyala lagi sesudah John sehat atau rollback. Chat yang hanya terbuka tidak menahan rilis, giliran yang berjalan menahan.
+- **Batas:** login Desktop juga membuka terminal dan config Hermes tanpa pagar izin. Matikan dengan `systemctl --user disable --now john-desktop`.
+
 ## Akses laptop owner - 2026-12-28
 
 - **Perintah `laptop` di VPS (`native/scripts/laptop.py`):** `status`, `run`, `get`, `put`, dan `recall` (Brain laptop) lewat SSH Tailscale. Hanya untuk DM owner; cron, grup, dan SSH langsung ditolak `permission_gate.py`. Hapus berkas dan ubah akses minta izin dulu. Rahasia di keluaran disamarkan dan berkas kredensial ditolak.

@@ -77,13 +77,28 @@ def wait_dashboard_healthy(release):
 def ensure_external_deploy(cgroup_file=Path('/proc/self/cgroup')):
     """Do not let restarting John kill the deployer's health/rollback process."""
     groups = cgroup_file.read_text()
-    if any(part in {'john-native.service', 'john-dashboard.service'} for line in groups.splitlines()
+    if any(part in {'john-native.service', 'john-dashboard.service', 'john-desktop.service'} for line in groups.splitlines()
            for part in line.split('/')):
         raise RuntimeError('Deploy from a separate systemd user unit or operator SSH process, not a John service.')
 
 
 # The receiver unit allows ten minutes and its tests take about two and a half.
 IDLE_WAIT_SECONDS = 300
+
+
+def desktop_waiting(home, entry):
+    """Desktop keeps its entry while a chat is merely open. A running turn also leaves a marker."""
+    pid = entry.get('pid') if isinstance(entry, dict) and entry.get('surface') == 'desktop' else None
+    if type(pid) is not int or pid <= 0:
+        return False
+    if not Path(f'/proc/{pid}').exists():
+        return True  # Left behind by a stopped service.
+    markers = home / 'desktop/interrupted_turns.json'
+    if not markers.exists():
+        return True
+    turns = json.loads(markers.read_text())
+    return isinstance(turns, dict) and all(
+        isinstance(turn, dict) and turn.get('writer_pid') not in (None, pid) for turn in turns.values())
 
 
 def ensure_idle(root, timeout=0):
@@ -98,7 +113,7 @@ def ensure_idle(root, timeout=0):
             state = json.loads(registry.read_text())
             if not isinstance(state, dict) or not isinstance(state.get('entries'), list):
                 raise RuntimeError('Cannot verify active conversation state; deployment deferred.')
-            if state['entries']:
+            if not all(desktop_waiting(home, entry) for entry in state['entries']):
                 busy = True
                 break
         if not busy:
@@ -333,6 +348,12 @@ def start_native():
     checked(['systemctl', '--user', 'restart', 'john-native'])
 
 
+def desktop_enabled():
+    """The owner switches Desktop off with `systemctl --user disable --now john-desktop`."""
+    return (Path.home() / '.config/systemd/user/john-desktop.service').is_file() and subprocess.run(
+        ['systemctl', '--user', 'is-enabled', '--quiet', 'john-desktop']).returncode == 0
+
+
 def notify_owner(root, sha, *, success):
     """Best-effort WhatsApp completion notice via local bridge + DM context mirror. Never raises."""
     try:
@@ -411,6 +432,8 @@ def activate_release(repo, sha, root):
     dashboard_active = dashboard_unit.is_file() and subprocess.run(
         ['systemctl', '--user', 'is-active', '--quiet', 'john-dashboard']
     ).returncode == 0
+    desktop_on = desktop_enabled()
+    desktop_stopped = False
     dashboard_link = root / 'dashboard-release'
     dashboard_previous = dashboard_original = None
     if dashboard_active:
@@ -545,8 +568,17 @@ def activate_release(repo, sha, root):
             soul_backups.append((p_unit, old_p_unit))
             p_unit.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
             shutil.copyfile(p_unit_src, p_unit)
+        desktop_source = release / 'native/host/john-desktop.service'
+        if desktop_source.is_file():
+            desktop_unit = Path.home() / '.config/systemd/user/john-desktop.service'
+            soul_backups.append((desktop_unit, desktop_unit.read_bytes() if desktop_unit.exists() else None))
+            shutil.copyfile(desktop_source, desktop_unit)
         checked(['systemctl', '--user', 'daemon-reload'])
         ensure_idle(root)
+        if desktop_on:
+            # No Desktop turn can start between the idle check and the new release.
+            desktop_stopped = True
+            subprocess.run(['systemctl', '--user', 'stop', 'john-desktop'], check=False)
         restart_attempted = True
         start_native()
         wait_healthy(root)
@@ -563,6 +595,9 @@ def activate_release(repo, sha, root):
             wait_dashboard_healthy(release)
         if restart_personal_wa:
             subprocess.run(['systemctl', '--user', 'restart', 'john-personal-wa'], check=False)
+        if desktop_stopped:
+            # Desktop is optional: its failure must not roll back a healthy John.
+            subprocess.run(['systemctl', '--user', 'start', 'john-desktop'], check=False)
     except Exception:
         if dashboard_restart_attempted:
             rollback_dashboard = root / '.dashboard-rollback'
@@ -608,6 +643,8 @@ def activate_release(repo, sha, root):
                 start_native()
                 wait_healthy(root)
         finally:
+            if desktop_stopped:
+                subprocess.run(['systemctl', '--user', 'start', 'john-desktop'], check=False)
             if dashboard_restart_attempted:
                 checked(['systemctl', '--user', 'restart', 'john-dashboard'])
                 wait_dashboard_healthy(dashboard_previous)

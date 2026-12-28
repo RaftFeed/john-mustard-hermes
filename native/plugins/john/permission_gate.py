@@ -1,4 +1,6 @@
-"""Owner permission for four kinds of action, and host tools for the owner DM only.
+"""Owner permission for four kinds of action, and host tools for the owner only.
+
+The owner is their WhatsApp DM or a Hermes Desktop chat with their login.
 
 This prevents mistakes. It reads command text, so it cannot stop an agent that
 hides its intent: root can always disguise a command.
@@ -25,10 +27,11 @@ LABELS = {
 FROZEN_FILE = 'native/host/PERSONALITY.md'
 FROZEN_MESSAGE = ('DITOLAK: PERSONALITY.md beku. Usulkan perubahannya ke Lord Rafid, '
                   'jangan mengubahnya dengan cara lain.')
-OUTSIDE_MESSAGE = 'DITOLAK: alat host John hanya untuk DM Lord Rafid.'
+OUTSIDE_MESSAGE = 'DITOLAK: alat host John hanya untuk Lord Rafid, lewat DM atau Desktop yang sudah login.'
 LAPTOP_DIRECT_MESSAGE = ('DITOLAK: SSH langsung ke laptop sudah ditutup. Pakai perintah `laptop` '
                          '(skill john-laptop-bridge).')
-LAPTOP_OUTSIDE_MESSAGE = 'DITOLAK: laptop Lord Rafid hanya boleh dipakai dari permintaan di DM-nya, bukan jadwal.'
+LAPTOP_OUTSIDE_MESSAGE = ('DITOLAK: laptop Lord Rafid hanya boleh dipakai dari permintaannya sendiri di DM atau Desktop, '
+                          'bukan jadwal.')
 ERROR_MESSAGE = 'DITOLAK: pemeriksaan izin John gagal, jadi tindakan ini tidak dijalankan.'
 
 HOST_TOOLS = frozenset({
@@ -422,7 +425,7 @@ def _owner_config():
 
 
 def owner_present(read_session, owner_config):
-    """The authenticated owner DM is the only place where a prompt can be answered."""
+    """Only the authenticated owner DM or Desktop login can answer a prompt."""
     from .identity import resolve_caller
     if read_session('HERMES_CRON_SESSION', '') == '1':
         return False
@@ -437,6 +440,9 @@ def owner_context(home, read_session, owner_config):
     home = Path(home)
     if home.name != 'owner' or home.parent.name != 'profiles':
         return False
+    from .identity import desktop_session
+    if desktop_session(read_session):
+        return owner_present(read_session, owner_config)
     if read_session('HERMES_CRON_SESSION', '') == '1' or not read_session('HERMES_SESSION_PLATFORM', ''):
         return True
     return owner_present(read_session, owner_config)
@@ -455,7 +461,9 @@ def guard(tool_name='', args=None, session_id='', *, home=None, read_session=Non
         read_session = read_session or _session_reader()
         owner_config = _owner_config() if owner_config is None else owner_config
         if not owner_context(home, read_session, owner_config):
-            return {'action': 'block', 'message': OUTSIDE_MESSAGE}
+            from .identity import DESKTOP_MESSAGE, desktop_session
+            return {'action': 'block', 'message': 'DITOLAK: ' + DESKTOP_MESSAGE
+                    if desktop_session(read_session) else OUTSIDE_MESSAGE}
         texts = [_command_text(inner) for _, inner in wrapped_calls(args)] if tool_name == WRAPPER else [
             _command_text(args or {})]
         if any(_LAPTOP_DIRECT.search(text) for text in texts):
@@ -497,7 +505,7 @@ def _ask_owner(reason, rule_key):
 
     label, _, detail = reason.partition('\n')
     if not owner_present(_session_reader(), _owner_config()):
-        return blocked(f'Butuh izin Lord Rafid untuk {label}, dan sesi ini bukan DM langsungnya. '
+        return blocked(f'Butuh izin Lord Rafid untuk {label}, dan sesi ini bukan DM langsungnya atau Desktop dengan loginnya. '
                        'Laporkan apa yang perlu diizinkan.')
     session_key = approval.get_current_session_key()
     notify = approval._gateway_notify_cb(session_key)
