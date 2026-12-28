@@ -41,6 +41,7 @@ class DelegateCodingSkillTests(unittest.TestCase):
                 for term in ('non-trivial', '`plan-only`', 'Markdown plan', 'stop without edits',
                              '`.md` attachment', 'explicit owner approval', 'trivial work'):
                     self.assertIn(term, body)
+                self.assertRegex(body, r'Only genuinely trivial work(?: \([^)]+\))? may proceed directly')
         self.assertNotIn('git log', router.read_text(encoding='utf-8'))
         gate = (GUIDES / 'using-skill.md').read_text(encoding='utf-8')
         self.assertLess(gate.index('git log'), gate.index('Plan before editing'))
