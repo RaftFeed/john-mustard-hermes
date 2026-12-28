@@ -20,7 +20,11 @@ INDEX_FILENAME = '.memory_index.sqlite'
 LOCK_FILENAME = '.memory_index.lock'
 INDEXABLE_FOLDERS = frozenset({
     'people', 'facts', 'world', 'learned', 'episodes', 'chats', 'personal_chats', 'tools', 'group_notes', 'vault',
+    'reels', 'omaigoto',
 })
+# Read-only copies of the owner's Git repositories (john-reference-sync). Searched only by name:
+# they would crowd personal memory in unscoped results, the capped graph and the lint report.
+REFERENCE_FOLDERS = frozenset({'reels', 'omaigoto'})
 VALID_STATUSES = frozenset({'active', 'superseded', 'archived'})
 EDITABLE_FOLDERS = frozenset({'people', 'facts', 'world', 'learned', 'preferences', 'episodes'})
 MAX_NOTE_BYTES = 50000
@@ -327,6 +331,9 @@ def _search(knowledge_root, query, *, folders=None, chat_key=None, limit=8,
     if folders is not None:
         clauses.append(f'd.folder IN ({",".join("?" for _ in folders)})')
         params.extend(folders)
+    else:
+        clauses.append(f'd.folder NOT IN ({",".join("?" for _ in REFERENCE_FOLDERS)})')
+        params.extend(sorted(REFERENCE_FOLDERS))
     if chat_key is not None:
         if not isinstance(chat_key, str):
             raise ValueError('Scope chat memori tidak valid.')
@@ -441,7 +448,7 @@ def restore_note_active(knowledge_root, rel_path):
 def lint_memory(knowledge_root):
     root = Path(knowledge_root).resolve()
     documents = []
-    for rel, path, _ in _walk_markdown(root, INDEXABLE_FOLDERS | {'preferences'}):
+    for rel, path, _ in _walk_markdown(root, (INDEXABLE_FOLDERS - REFERENCE_FOLDERS) | {'preferences'}):
         try:
             meta, body = _metadata(path, path.read_text(encoding='utf-8'))
             documents.append((rel, path, meta, body))
@@ -569,7 +576,7 @@ def _wikilinks(body):
 def _graph_catalog(root, *, include_preferences=False):
     rows = _index_operation(root, refresh=True, query_fn=lambda conn: [dict(row) for row in conn.execute(
         'SELECT path,folder,chat_key,title,status,updated_at,superseded_by FROM docs '
-        'ORDER BY updated_at DESC,mtime_ns DESC,path ASC')])
+        'ORDER BY updated_at DESC,mtime_ns DESC,path ASC') if row['folder'] not in REFERENCE_FOLDERS])
     if not include_preferences:
         return rows
     seen = {row['path'] for row in rows}

@@ -81,6 +81,12 @@ Hanya penerbit di bawah supervisor yang boleh push kandidat sekali ke `main` set
 GitHub Actions menangani deploy. Lihat [alur verifikasi](native/WORKFLOW.md) untuk membedakan
 hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 
+## Referensi owner di memori John - 2026-12-28
+
+- **Dua folder baca-saja:** `knowledge/reels/` (kartu aktif Saved Library) dan `knowledge/omaigoto/` (Markdown vault Obsidian). `native/scripts/sync_references.sh` menarik kedua repo privat tiap 30 menit lewat `john-reference-sync.timer` dengan deploy key read-only.
+- **Hanya dicari bila disebut:** `john_memory` mencarinya lewat `folders: ["reels"]` atau `["omaigoto"]`. Pencarian tanpa folder, konteks otomatis, Graf Memori, dan lint tidak memuatnya. Grup dan DM lain tetap tidak punya akses.
+- **Isi tidak tepercaya:** kartu reel belum diverifikasi, jadi John menyebut sumbernya. Unit systemd dipasang sekali secara manual; skripnya ikut rilis.
+
 ## Akses laptop owner - 2026-12-28
 
 - **Perintah `laptop` di VPS (`native/scripts/laptop.py`):** `status`, `run`, `get`, `put`, dan `recall` (Brain laptop) lewat SSH Tailscale. Hanya untuk DM owner; cron, grup, dan SSH langsung ditolak `permission_gate.py`. Hapus berkas dan ubah akses minta izin dulu. Rahasia di keluaran disamarkan dan berkas kredensial ditolak.

@@ -22,10 +22,10 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - `native/scripts/apply_vps_jarvis.py` repairs VPS `~/.ssh/config` (`Host github.com` -> `john-native-github`), creates `~/projects/` & `~/john-workspace/`, cancels stuck tasks, and prints root commands for `john-admin`.
 - New on-demand skills in `skills/`: `john-secretary`, `john-jarvis-ops`, `john-web-scraping`, `john-video-pipeline`, `john-laptop-bridge`.
 - Laptop access has one path: `laptop` on the VPS (`native/scripts/laptop.py`) opens the SSH forced command `native/laptop/door.ps1`. Host, key and address live in `laptop.json` on the VPS, never in this public repo. Never use SSH stdin: Windows sshd stalls above ~100 KB and sometimes loses small requests. Requests travel in the SSH command; `put` files are downloaded by the laptop.
+- Reference folders `knowledge/{reels,omaigoto}` are one-way copies of two private repositories (owner decision, 2026-12-28), pulled by `john-reference-sync.timer` with read-only deploy keys. `john_memory` searches them only when named in `folders`, so they never crowd personal recall, the 400-node graph or lint. The laptop publishes active reel cards only, never media, databases or tokens.
 - Todo alerts use `⏰ _[H-1 DEADLINE]_` / `⏰ _[⚠️DEADLINE⚠️]_`, `🔔 *<title>*`,
   then `Senin, DD-MM-YYYY • HH.MM WIB` and optional description in tree branches.
-  Neither alert includes a TERLEWAT line. Quick lists retain their overdue badge.
-  Never restore legacy deadline headers, `#tugas` or `#done` footers.
+  Neither alert includes a TERLEWAT line. Quick lists retain their overdue badge. Never restore legacy deadline headers, `#tugas` or `#done` footers.
 - Agenda: `⏰ H-1 Jam kegiatan!` for H-1/exact one-hour early;
   `⏰ _Waktunya jadwal kegiatan!_` for day-of/custom early.
 - Quick lists: `_1._`, `Hari ini`/`Besok`/`H-N` (never `Lusa`),
@@ -128,8 +128,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   (`<=5 MB`) extraction with immediate temp cleanup. Billing/UKT/subscription
   items emit `notify_owner` plus pending confirmation (never silent
   auto-write). `update_todo`/`update_reminder` scoped to owner `chat_id`; event
-  reminders use `task_type='acara'`. On-demand `john_email` `search` checks
-  local 7-day cache then live read-only fallback (`read_thread` bounded,
+  reminders use `task_type='acara'`. On-demand `john_email` `search` checks local 7-day cache then live read-only fallback (`read_thread` bounded,
   untrusted data). Nightly `knowledge/emails/<account_label>/YYYY-MM-DD.md`
   summaries retain 14 days (owner-DM-only).
 - `proactive.py`: High-touch JARVIS Living Agent prompt engine with
@@ -245,6 +244,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-28: Added `reels` and `omaigoto` reference folders. Local Python 863 tests: only 3 heartbeat lock errors, which the previous commit also has on Windows; npm 41 passed (1 skipped).
 - 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.
 - 2026-12-28: Permission gate, snapshots, watchdog, then `sudo` with extra rules for root commands. VPS 989/989, npm 42 passed (1 skipped). 0.75% of 7,059 past owner tool calls would have asked.
 - 2026-12-27: Owner approved removing 19 duplicate or obsolete tests with the schedule migration, Flash Low setter and standalone judge CLI. `install_sheets_retry.py` keeps the `john.sheets.retry` installer.

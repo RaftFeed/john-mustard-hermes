@@ -24,6 +24,21 @@ description: Search saved videos and reels, inspect frames, curate tags and note
 - Cite each result by library ID and source URL from the record. If a local
   item has no URL, say so. Never invent a link or share a signed download URL.
 
+## Start with the synced cards
+
+The library itself lives on the owner's laptop. Its active cards are copied here every
+30 minutes, so they work while the laptop is off.
+
+1. Run `john_memory` `search` with `folders: ["reels"]` and the owner's terms. Retry once
+   with a synonym or the English term if nothing matches.
+2. `peek` the best one to three results. Cite `library_id` and `source_url`.
+3. Say that claims are unverified. A card holds a summary and a few timestamps, not the
+   video. For frames, transcripts, archived items or edits, use the laptop library below
+   through `laptop`, and say so if the laptop is unreachable.
+
+The owner's Obsidian vault is searchable the same way with `folders: ["omaigoto"]`.
+Both folders are read-only copies. Local edits are overwritten.
+
 ## MCP-first workflow
 
 Prefer `saved-library-mcp`. Check its advertised tools and arguments.
@@ -57,7 +72,7 @@ an access denial. Check the installed syntax first.
 /home/ubuntu/.local/share/saved-library/.venv/bin/saved-library-tags --help
 ```
 
-On this VPS, resolve `data/demo.db` relative to `/home/ubuntu/.local/share/saved-library/`.
+The VPS installation only holds demo data (`data/demo.db`), never the owner's saves. Resolve it relative to `/home/ubuntu/.local/share/saved-library/`.
 Verify the target database and subcommand options before use. Pass values as
 separate arguments. If the operation is unsupported, stop and report the gap.
 Never edit SQLite directly.

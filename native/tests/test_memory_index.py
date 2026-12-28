@@ -266,6 +266,18 @@ class MemoryIndexTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mark_superseded(self.root, 'facts/test.md', superseded_by='facts/new.md\nstatus: active')
 
+    def test_reference_folders_are_searched_only_by_name_and_stay_out_of_graph_and_lint(self):
+        from john.memory_index import build_memory_graph, lint_memory, search_memory
+        self.write('facts/sensor.md', '# Sensor\nSpektrometer')
+        self.write('reels/card.md', '---\ntitle: "Spektrometer reel"\nstatus: active\n---\nSpektrometer [[hilang]]')
+        self.write('omaigoto/Trade Journal/a & b.md', '# Spektrometer\n![[gambar.png]]')
+        self.assertEqual([r['path'] for r in search_memory(self.root, 'spektrometer')], ['facts/sensor.md'])
+        self.assertEqual([r['path'] for r in search_memory(self.root, 'spektrometer', folders=['reels'])], ['reels/card.md'])
+        self.assertEqual([r['path'] for r in search_memory(self.root, 'spektrometer', folders=['omaigoto'])],
+                         ['omaigoto/Trade Journal/a & b.md'])
+        self.assertEqual([n['id'] for n in build_memory_graph(self.root)['nodes']], ['facts/sensor.md'])
+        self.assertEqual(lint_memory(self.root)['broken_links_count'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

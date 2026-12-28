@@ -1,0 +1,12 @@
+[Unit]
+Description=John Mustard read-only copy of the owner's reference repositories
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/bin/bash %h/.local/share/john-native/code/native/scripts/sync_references.sh %h/.local/share/john-native
+TimeoutStartSec=300
+UMask=0077
+NoNewPrivileges=true
