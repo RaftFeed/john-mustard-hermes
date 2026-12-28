@@ -15,7 +15,10 @@ def exclusive_lock(path):
                 stream.write(b'0')
                 stream.flush()
             stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            try:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            except PermissionError as error:  # Windows reports an occupied lock this way.
+                raise BlockingIOError(error.errno, 'Lock is held elsewhere.') from error
         else:
             import fcntl
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)

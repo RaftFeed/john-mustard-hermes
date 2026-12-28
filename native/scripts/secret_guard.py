@@ -33,8 +33,9 @@ RISKY_FILE_RE = re.compile(
     r'|credentials(\.json)?|.*\.(pem|p12|pfx|key|keystore|tfstate))$',
     re.IGNORECASE,
 )
+# Start names only at the edge of a word run. Starting inside one made long lines quadratic.
 CONFIG_SECRET_RE = re.compile(
-    r'(?<![A-Za-z0-9])([\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d)[\w.-]*\s*[:=]\s*)'
+    r'(?<![\w.-])([\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d)[\w.-]*\s*[:=]\s*)'
     r'(?!\$|\{\{|\[REDACTED:)(?![^\s]*(?:your|xxx|example|changeme|placeholder|<))[^\s"\'#]{12,}',
     re.IGNORECASE,
 )
@@ -55,12 +56,12 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ('pypi_token', re.compile(r'\bpypi-[A-Za-z0-9_-]{20,}\b')),
     ('bearer_token', re.compile(r'\bBearer\s+[A-Za-z0-9._+/=-]{20,}')),
     ('private_key', re.compile(r'-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----')),
-    ('credential_url', re.compile(r'[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@[^\s]+')),
+    ('credential_url', re.compile(r'[a-zA-Z][a-zA-Z0-9+.-]{0,30}://[^/\s:@]+:[^/\s@]+@[^\s]+')),
     ('jwt_token', re.compile(r'\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b')),
     (
         'generic_secret',
         re.compile(
-            r'(?:^|[^A-Za-z0-9])[\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d|client[_-]?secret)'
+            r'(?:[^\w.-]|(?<![\w.-]))[\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d|client[_-]?secret)'
             r'["\']?\s*[:=]\s*["\'][^"\'\s]{12,}["\']',
             re.IGNORECASE,
         ),

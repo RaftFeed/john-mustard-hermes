@@ -58,7 +58,8 @@ class LatencyFailoverTests(unittest.TestCase):
         base = f'http://127.0.0.1:{server.server_port}/v1'
         try:
             with tempfile.TemporaryDirectory() as tmp, patch.object(
-                    model_latency, 'managed', lambda agent: str(agent.base_url).rstrip('/') == base):
+                    model_latency, 'managed', lambda agent: str(agent.base_url).rstrip('/') == base), \
+                    patch('agent.turn_api_error.compute_error_backoff', return_value=0):  # Real retries, no real wait.
                 state, uninstall = model_latency.install_latency_policy(Path(tmp)/'state.db', silence_seconds=.4)
                 try:
                     for sample in range(2):

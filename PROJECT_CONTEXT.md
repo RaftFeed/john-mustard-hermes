@@ -243,8 +243,8 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-28: Test speed and reliability: `secret_guard.py` patterns were quadratic on long lines (20,000 dashes took 27 s, now under 0.1 s) and must start names at a word-run edge. The stalled-stream test keeps real retries without the real backoff wait. An occupied lock raises `BlockingIOError` on Windows too, so the heartbeat tests pass there. A full VPS run takes about 100 s and is CPU bound on 2 cores, so do not parallelize it there.
 - 2026-12-28: Desktop live fixes: merged connections and reopened chats without a source label lost the owner; the second also made idle chats hold deploys. VPS 1,021 passed (7 skipped), npm 41 passed (1 skipped). Trials must restart the server and resume without a label, as the app does.
-- 2026-12-28: Added `reels` and `omaigoto` reference folders. Local Python 863 tests: only 3 heartbeat lock errors, which the previous commit also has on Windows; npm 41 passed (1 skipped).
+- 2026-12-28: Added `reels` and `omaigoto` reference folders.
 - 2026-12-28: Audit evidence for guides used, UI screenshots and per-repo lessons. Lessons live in the audit receipt in `john-workflow.db`, not in `knowledge/`.
 - 2026-12-28: GitHub CI discovers all Python tests with `JOHN_SKIP_HERMES_TESTS=1` instead of a hand-written list. Tests that need Hermes must `import upstream`; they skip there and all run on the VPS. No list to maintain for new tests.
-- 2026-12-28: Permission gate, snapshots, watchdog, then `sudo` with extra rules for root commands. VPS 989/989, npm 42 passed (1 skipped). 0.75% of 7,059 past owner tool calls would have asked.

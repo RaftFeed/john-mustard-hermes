@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -74,6 +75,26 @@ class SecretGuardTests(unittest.TestCase):
         self.assertIn('[REDACTED:github_token]', redacted)
         self.assertIn('[REDACTED:openai_anthropic_key]', redacted)
         self.assertIn('[REDACTED:modal_token]', redacted)
+
+    def test_secret_names_are_found_after_any_separator(self):
+        value = 'a1B2' * 5
+        for text in (f'token={value}', f'x --api-key={value}', f'my.client_secret: "{value}"',
+                     f'"password": "{value}"', f'a="{value}"-token="{value}"',
+                     f'1https://user:{value}@host/x'):
+            with self.subTest(text=text):
+                redacted = secret_guard.redact_text(text)
+                self.assertIn('[REDACTED:', redacted)
+                self.assertNotIn('token="' + value, redacted)
+                self.assertNotIn(f'user:{value}', redacted)
+
+    def test_long_lines_are_redacted_quickly(self):
+        # A long table border from the laptop once took minutes of CPU. CPU time ignores a busy host.
+        for unit in ('-', 'x', 'a1B2', '_.'):
+            with self.subTest(unit=unit):
+                line = unit * (40_000 // len(unit))
+                started = time.process_time()
+                self.assertEqual(secret_guard.redact_text(line), line)
+                self.assertLess(time.process_time() - started, 2)
 
     def test_scan_git_staged_blocks_env_and_tokens(self):
         with tempfile.TemporaryDirectory() as tmp:
