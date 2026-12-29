@@ -61,7 +61,7 @@ export function createMemoryGraph(canvas, options = {}) {
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#080808'; ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, width, height);
     ctx.save(); ctx.translate(width / 2 + panX, height / 2 + panY); ctx.scale(scale, scale);
     const near = neighborhood(), focus = hovered || selected;
     if (grouped) {
@@ -72,7 +72,7 @@ export function createMemoryGraph(canvas, options = {}) {
         const radius = Math.min(230, Math.max(70, ...group.map(n => Math.hypot(n.x - x, n.y - y) + 18)));
         ctx.beginPath(); ctx.setLineDash([3, 6]); ctx.strokeStyle = '#242424'; ctx.lineWidth = 1 / scale;
         ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = `${11 / scale}px "DM Sans", sans-serif`; ctx.fillStyle = '#8a8a8a';
+        ctx.font = `${11 / scale}px "JetBrains Mono", monospace`; ctx.fillStyle = '#8a8a8a';
         ctx.textAlign = 'center';
         ctx.fillText(folder, x, y - radius - 8 / scale);
         ctx.textAlign = 'left';
@@ -82,7 +82,7 @@ export function createMemoryGraph(canvas, options = {}) {
       const a = nodes[edge.a], b = nodes[edge.b], highlighted = focus && (edge.source === focus || edge.target === focus);
       const explicit = edge.kind === 'wikilink' || edge.kind === 'supersedes';
       ctx.globalAlpha = focus && !highlighted ? 0.18 : 1;
-      ctx.strokeStyle = highlighted ? (explicit ? '#fff' : '#d4d4d4') : (explicit ? '#6e6e6e' : '#323232');
+      ctx.strokeStyle = highlighted ? (explicit ? '#f0c419' : '#b8961a') : (explicit ? '#6e6e6e' : '#323232');
       ctx.lineWidth = (highlighted ? (explicit ? 1.5 : 1.2) : (explicit ? 1.0 : 0.75)) / scale;
       ctx.setLineDash(edge.kind === 'supersedes' ? [5, 4] : edge.kind === 'topic' ? [2, 3] : []);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
@@ -92,16 +92,16 @@ export function createMemoryGraph(canvas, options = {}) {
       const active = node.id === selected || node.id === hovered, inactive = node.status !== 'active';
       const radius = active ? 6 : 3.5 + Math.min(3, Math.sqrt(node.degree || 0) / 2);
       ctx.globalAlpha = focus && !near.has(node.id) && !matches.has(node.id) ? 0.25 : 1;
-      ctx.fillStyle = active ? '#fff' : inactive ? '#666' : '#d4d4d4';
+      ctx.fillStyle = active ? '#f0c419' : inactive ? '#666' : '#d4d4d4';
       ctx.strokeStyle = active ? '#000' : '#080808'; ctx.lineWidth = 1.5 / scale;
       ctx.setLineDash(inactive ? [2, 2] : []);
       ctx.beginPath(); ctx.arc(node.x, node.y, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       if (matches.has(node.id)) {
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 / scale;
+        ctx.strokeStyle = '#f0c419'; ctx.lineWidth = 1 / scale;
         for (const gap of [3, 6]) { ctx.beginPath(); ctx.arc(node.x, node.y, radius + gap / scale, 0, Math.PI * 2); ctx.stroke(); }
       }
       if ((nodes.length <= 80 && scale > 0.85) || scale > 1.4 || active || matches.has(node.id) || (node.degree || 0) >= 4) {
-        ctx.font = `${11 / scale}px "DM Sans", sans-serif`; ctx.fillStyle = active ? '#fff' : '#a6a6a6';
+        ctx.font = `${11 / scale}px "JetBrains Mono", monospace`; ctx.fillStyle = active ? '#fff' : '#a6a6a6';
         ctx.fillText(String(node.title || node.id).slice(0, 42), node.x + radius + 5 / scale, node.y + 3 / scale);
       }
     }

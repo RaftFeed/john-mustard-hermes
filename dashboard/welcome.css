@@ -1,34 +1,15 @@
-@font-face{font-family:John;src:url('/welcome/JohnNarrow.ttf') format('truetype');font-weight:400;font-display:swap}@font-face{font-family:DM;src:url('/welcome/DMSans.ttf') format('truetype');font-weight:100 1000;font-display:swap}*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:#000;color:#fff;font:14px/1.6 DM,sans-serif;display:flex;flex-direction:column}header{display:flex;align-items:center;gap:12px;padding:28px clamp(24px,5vw,72px);font-weight:550}header img{border-radius:4px;object-fit:cover}main{width:min(100%,510px);padding:35px 28px 64px;margin:auto}.rule{width:40px;height:1px;background:#777;margin-bottom:30px}h1{font:400 clamp(72px,15vw,104px)/.95 John,sans-serif;text-transform:uppercase;letter-spacing:0;margin:0 0 26px}p{color:#aaa;max-width:35ch;margin:0 0 32px;line-height:1.8}.google-login{display:flex;gap:14px;align-items:center;padding:15px 20px;background:#fff;color:#000;text-decoration:none;font-weight:550;border:1px solid #fff;border-radius:4px;transition:background-color 140ms,transform 140ms}.google-login>span{margin-left:auto;transition:transform 160ms}.google-login:hover{background:#ddd}.google-login:hover>span{transform:translate(2px,-2px)}.google-login:active{transform:scale(.985)}a:focus-visible{outline:2px solid #fff;outline-offset:5px}small{display:block;color:#888;font-size:12px;margin-top:16px}footer{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #242424;padding:20px clamp(24px,5vw,72px);color:#888;font-size:12px}::selection{background:#fff;color:#000}@media(max-width:440px){header{padding-top:22px}main{padding-inline:24px}footer{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.google-login,.google-login>span{transition:none;transform:none!important}}
-
-header>span{font-family:John,Impact,sans-serif;font-size:24px;font-weight:400;letter-spacing:.02em;text-transform:uppercase}
-
-/* Low-contrast Monument Valley silhouettes; no grain or particle noise. */
-body{isolation:isolate;background:#000}
-.frontier-scene{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:#000}
-.frontier-ridge{position:absolute;bottom:-12px;left:-3%;width:106%;height:64vh;min-height:320px;transform:translate3d(var(--frontier-x,0px),var(--frontier-y,0px),0);transition:transform 1200ms cubic-bezier(.16,1,.3,1)}
-.frontier-mist{position:absolute;inset:30% -25% -10%;background:radial-gradient(ellipse 34% 9% at 23% 70%,#ffffff08,transparent 100%),radial-gradient(ellipse 38% 13% at 75% 85%,#ffffff07,transparent 100%);animation:frontier-wind 36s ease-in-out infinite alternate}
-@keyframes frontier-wind{from{transform:translate3d(-3%,0,0);opacity:.55}to{transform:translate3d(5%,-2%,0);opacity:1}}
-.app,.workspace{background:transparent}.topbar{background:#0009}.workspace-foot{background:#0006}
-body.frontier-paused .frontier-mist{animation-play-state:paused}
-@media(max-width:720px){.frontier-ridge{width:180%;left:-40%;height:55vh}.frontier-mist{opacity:.6}}
-@media(prefers-reduced-motion:reduce){.frontier-mist{animation:none;opacity:.7}.frontier-ridge{transform:none;transition:none}}
-
-.google-login{transition:background-color 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1);min-height:54px}main{animation:welcome-in 320ms cubic-bezier(.16,1,.3,1)}@keyframes welcome-in{from{opacity:.55;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){main{animation:none}}
-
-/* Layered 2D scene: independent plane motion, drifting cloud bands and two mist passes. */
-.frontier-ridge{width:114%;left:-7%;bottom:-18px}
-.frontier-ridge path{transform-box:fill-box;transform-origin:center}
-.frontier-ridge path:nth-child(1){animation:mesa-far 48s ease-in-out infinite alternate}
-.frontier-ridge path:nth-child(2){animation:mesa-mid 36s ease-in-out infinite alternate}
-.frontier-ridge path:nth-child(3){animation:mesa-near 28s ease-in-out infinite alternate}
-.frontier-scene::before{content:"";position:absolute;inset:24% -20% 12%;background:radial-gradient(ellipse 38% 5% at 25% 40%,#ffffff09,transparent),radial-gradient(ellipse 45% 6% at 74% 55%,#ffffff07,transparent);animation:cloud-travel 42s ease-in-out infinite alternate}
-.frontier-mist{inset:34% -25% -8%;background:radial-gradient(ellipse 40% 11% at 23% 70%,#ffffff10,transparent 100%),radial-gradient(ellipse 40% 15% at 75% 85%,#ffffff0c,transparent 100%);animation-duration:24s}
-.frontier-mist::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 42% 10% at 65% 66%,#ffffff0d,transparent);animation:mist-counter 31s ease-in-out infinite alternate}
-@keyframes mesa-far{from{transform:translateX(-5px)}to{transform:translateX(7px)}}
-@keyframes mesa-mid{from{transform:translate(-10px,2px)}to{transform:translate(12px,-2px)}}
-@keyframes mesa-near{from{transform:translateX(-17px)}to{transform:translateX(19px)}}
-@keyframes cloud-travel{from{transform:translateX(-7%);opacity:.5}to{transform:translateX(8%);opacity:1}}
-@keyframes mist-counter{from{transform:translate(8%,2%);opacity:.35}to{transform:translate(-9%,-2%);opacity:1}}
-.frontier-paused .frontier-ridge path,.frontier-paused .frontier-scene::before,.frontier-paused .frontier-mist::after{animation-play-state:paused}
-@media(max-width:720px){.frontier-ridge{width:190%;left:-45%}.frontier-scene::before{opacity:.6}.frontier-mist::after{display:none}}
-@media(prefers-reduced-motion:reduce){.frontier-ridge path,.frontier-scene::before,.frontier-mist::after{animation:none;transform:none}}
+/* Public sign-in page: static text portrait, no scripts. Tokens match dashboard/style.css. */
+@font-face{font-family:'Chinese Rocks';src:url('/welcome/JohnNarrow.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('/welcome/DMSans.ttf') format('truetype');font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#0a0a0a;color:#ededed;font:14px/1.65 'JetBrains Mono',Consolas,monospace}
+main{min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(24px,5vw,80px);align-items:center;max-width:1320px;margin:0 auto;padding:32px clamp(20px,5vw,72px)}
+h1{margin:0;font:400 clamp(72px,11vw,168px)/.86 'Chinese Rocks',Impact,sans-serif;text-transform:uppercase}
+p{margin:28px 0;max-width:38ch;color:#a3a3a3}
+.google-login{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;background:#f0c419;color:#0a0a0a;font-weight:700;text-decoration:none;transition:background-color 120ms}
+.google-login:hover{background:#ffd93d}
+a:focus-visible{outline:2px solid #ededed;outline-offset:4px}
+::selection{background:#f0c419;color:#0a0a0a}
+.portrait{margin:0;font-size:clamp(6px,.72vw,10px);line-height:1;color:#f0c419;user-select:none}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr);align-content:center;gap:28px}.portrait{order:-1;font-size:min(1.25vw,7px)}p{margin:20px 0}}
+@media(prefers-reduced-motion:reduce){.google-login{transition:none}}

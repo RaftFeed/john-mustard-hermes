@@ -140,3 +140,39 @@ test('Dashboard scopes include all contacts, resolve bidirectional LIDs, and rej
   const todos = await todosRes.json();
   assert.deepEqual(todos.map(t => t.task).sort(), ['Task via LID', 'Task via phone']);
 });
+
+test('Service worker prefers fresh static files and falls back to the cache offline', async () => {
+  const source = fs.readFileSync(new URL('../dashboard/sw.js', import.meta.url), 'utf8');
+  const listeners = {}, stored = new Map([['/dashboard/app.js', new Response('old')]]);
+  const cache = { addAll: async () => {}, put: async (request, response) => { stored.set(new URL(request.url).pathname, response); } };
+  const caches = { open: async () => cache, keys: async () => [], match: async request => stored.get(new URL(request.url).pathname)?.clone() };
+  let online = true;
+  const fetchStub = async () => { if (!online) throw new TypeError('offline'); return new Response('new'); };
+  const self = { addEventListener: (type, fn) => { listeners[type] = fn; }, location: { origin: 'https://john.test' }, skipWaiting() {}, clients: { claim() {} } };
+  new Function('self', 'caches', 'fetch', source)(self, caches, fetchStub);
+  const ask = async path => {
+    let answer; const waits = [];
+    listeners.fetch({ request: new Request('https://john.test' + path), respondWith: value => { answer = value; }, waitUntil: value => waits.push(value) });
+    const text = answer && await (await answer).text();
+    await Promise.all(waits);
+    return text;
+  };
+  assert.equal(await ask('/dashboard/app.js'), 'new');
+  online = false;
+  assert.equal(await ask('/dashboard/app.js'), 'new', 'the refreshed copy serves offline');
+  assert.equal(await ask('/dashboard/api/overview'), undefined, 'API calls are never intercepted');
+});
+
+test('Every module and asset the dashboard page needs is served, and retired ones are gone', async t => {
+  const store = new Storage(':memory:');
+  const dashboard = createDashboard(store, { password: 'test-password-for-assets' });
+  const server = http.createServer((req, res) => dashboard(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); store.db.close(); });
+  const read = name => fs.readFileSync(new URL('../dashboard/' + name, import.meta.url), 'utf8');
+  const wanted = new Set(['index.html', 'style.css', 'sw.js', 'portrait.js'].flatMap(name => read(name).match(/\/dashboard\/[\w./-]+\.(?:ttf|png|jpg|js|css|webmanifest)/g) || []));
+  for (const name of ['app.js', 'memory-explorer.js']) for (const [, file] of read(name).matchAll(/(?:from |import\()'\.\/([\w-]+\.js)'/g)) wanted.add('/dashboard/' + file);
+  assert.ok(wanted.has('/dashboard/view-model.js') && wanted.size > 8);
+  for (const route of wanted) assert.equal((await fetch(`http://127.0.0.1:${server.address().port}${route}`)).status, 200, route);
+  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/dashboard/vendor/three.module.js`)).status, 404);
+});

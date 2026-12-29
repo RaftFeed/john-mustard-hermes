@@ -1,8 +1,12 @@
-const CACHE_NAME = 'john-shell-v1';
+// Network first: a deploy must reach the owner on the next load. The cache is only for offline use.
+const CACHE_NAME = 'john-shell-v2';
 const STATIC_ASSETS = [
   '/dashboard/style.css',
   '/dashboard/app.js',
-  '/dashboard/mark.svg',
+  '/dashboard/view-model.js',
+  '/dashboard/portrait.js',
+  '/dashboard/assets/ChineseRocks.ttf',
+  '/dashboard/assets/JetBrainsMono-Regular.ttf',
   '/dashboard/assets/john-mustard-source.png'
 ];
 
@@ -31,7 +35,18 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html')) return;
   if (!STATIC_ASSETS.includes(url.pathname)) return;
 
-  event.respondWith(
-    caches.match(request).then(cached => cached || fetch(request))
-  );
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(request);
+      if (response.ok) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy)));
+      }
+      return response;
+    } catch (error) {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      throw error;
+    }
+  })());
 });

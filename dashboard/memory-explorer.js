@@ -498,6 +498,7 @@ export function createMemoryExplorer(container, { api, confirm, toast, onDirty =
   return {
     setSearch,
     isDirty: () => dirty,
+    open: async path => { choosePane('note'); await openNote(path); if (!destroyed) graph.setSelected(selected); },
     async refresh({ discard = false } = {}) {
       if (saving) { onDirty(dirty); report('Tunggu sampai penyimpanan catatan selesai.'); return; }
       if (discard) { editing = false; markDirty(false); }
