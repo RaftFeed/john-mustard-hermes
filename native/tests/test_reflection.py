@@ -234,6 +234,72 @@ class ReflectionTests(unittest.TestCase):
             self.assertEqual(result['episode_bullets'], points[:expected])
         self.assertEqual(distill_day('2026-11-30', turns, [], {}, llm_call=lambda _: '{}')['episode_bullets'], [])
 
+    def test_repeated_owner_patterns_survive_ten_long_days(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from john.knowledge import load_context
+        from john.reflection import run_reflection
+
+        cases = [
+            ('impor CSV', 'cocokkan jumlah baris'),
+            ('migrasi', 'uji pemulihan cadangan'),
+            ('rapat lintas zona', 'cantumkan waktu WIB'),
+            ('rekonsiliasi', 'pisahkan ongkir'),
+            ('rilis', 'tunggu hasil audit'),
+            ('ekspor', 'periksa enkode UTF-8'),
+            ('pengarsipan', 'hapus nomor kontak'),
+            ('inventarisasi', 'hitung stok fisik'),
+            ('penjadwalan', 'cek benturan agenda'),
+            ('pelaporan', 'tampilkan selisih anggaran'),
+        ]
+        highlights = self.kroot / 'learned' / 'episode_highlights.md'
+        expected = []
+        with closing(sqlite3.connect(self.state_db)) as conn, patch.dict(
+                'os.environ', JOHN_LEARNING_ENABLED='1'):
+            for day, (topic, action) in enumerate(cases, 1):
+                now = self.now_dt.replace(day=day)
+                turns = ['Oke' if i % 2 == 0 else 'Siap' for i in range(70)]
+                turns[4] = f'Untuk {topic} proyek A, {action}.'
+                turns[62] = f'Proyek B juga perlu {topic}, {action}.'
+                points = ['Rapat ditunda.', 'Anggaran disetujui.', 'Draf selesai.', 'Jadwal tetap.',
+                          'Laporan dikirim.', 'Audit dimulai.', 'Arsip diperbarui.']
+                turns[10:24:2] = points
+                note = f'Saat {topic}, {action}.'
+                index = 1 + day % 7
+                points.insert(index, note)
+                conn.execute("INSERT INTO sessions(id,source) VALUES (?, 'whatsapp')", (str(day),))
+                conn.executemany("INSERT INTO messages(session_id,role,content,timestamp) VALUES (?,?,?,?)",
+                                 [(str(day), 'user' if i % 2 == 0 else 'assistant', body,
+                                   now.timestamp() - 100 + i) for i, body in enumerate(turns)])
+                conn.commit()
+                response = json.dumps({'episode_bullets': points,
+                                       'pattern': {'bullet': index, 'source_turns': [4, 62]}})
+                with patch('john.reflection._call_reflection_llm', return_value=response) as call:
+                    result = run_reflection(self.db, self.owner_aliases, home=self.root,
+                                            now=int(now.timestamp() * 1000), knowledge_root=self.kroot,
+                                            state_db=self.state_db, weekly_llm_call=lambda _: '- Ulasan')
+                self.assertEqual((result['turns'], result['episode_bullets']), (70, 8))
+                expected.append(f'- Episode {now.date()}: {note}')
+                self.assertIn(expected[-1], highlights.read_text())
+                self.assertIn('pattern', call.call_args.kwargs['system_prompt'])
+        self.assertEqual(highlights.read_text().splitlines()[1:], expected)
+        restricted = load_context('other', ['rekonsiliasi'], knowledge_root=self.kroot,
+                                  include_world=False, include_episodes=False)
+        self.assertNotIn('pisahkan ongkir', restricted)
+
+    def test_pattern_requires_two_distinct_owner_turns_and_valid_point(self):
+        from john.reflection import distill_day
+
+        turns = [{'role': 'user', 'text': 'Cek stok.'}] * 69 + [{'role': 'assistant', 'text': 'Siap'}]
+        turns[2] = {'role': 'user', 'text': 'Cek stok gudang kedua.'}
+        points = ['Rapat ditunda.', 'Cek stok.']
+        for index, sources in [(1, [0, 0]), (1, [0, 1]), (1, [0, 69]), (1, [-2, 0]), (1, [0, True]),
+                               (1, None), (True, [0, 2]), (2, [0, 2]), (-1, [0, 2])]:
+            response = json.dumps({'episode_bullets': points,
+                                   'pattern': {'bullet': index, 'source_turns': sources}})
+            result = distill_day('2026-11-30', turns, [], {}, llm_call=lambda _: response)
+            self.assertEqual(result['episode_bullets'], points)
+
     def test_long_day_keeps_pruned_highlights_separate_from_owner_corrections(self):
         from contextlib import closing
         from unittest.mock import patch

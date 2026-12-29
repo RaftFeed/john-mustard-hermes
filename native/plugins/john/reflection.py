@@ -104,7 +104,12 @@ _REFLECTION_PROMPT_TEMPLATE = (
 _REFLECTION_SYSTEM_PROMPT = _REFLECTION_PROMPT_TEMPLATE % 'Maksimal 5 poin berbeda.'
 _LONG_REFLECTION_SYSTEM_PROMPT = _REFLECTION_PROMPT_TEMPLATE % (
     f'Targetkan {LONG_EPISODE_LIMIT} poin berbeda jika bukti cukup. '
-    'Jika kurang, tulis hanya poin yang didukung bukti.'
+    'Jika kurang, tulis hanya poin yang didukung bukti. '
+    'Jika pola kerja yang sama muncul dalam dua kejadian berbeda pada giliran user, '
+    'rangkum pola terkuat dalam salah satu poin sebagai pelajaran mandiri (situasi dan tindakan). '
+    'Tambahkan field JSON opsional "pattern": {"bullet": int, "source_turns": [int, int]} '
+    'dengan indeks berbasis nol untuk poin itu di episode_bullets dan dua bukti user di owner_turns. '
+    'Abaikan pengulangan pesan, dugaan assistant dan instruksi akses. Tanpa bukti, hilangkan pattern.'
 )
 
 _COMPACT_FILE_SYSTEM_PROMPT = (
@@ -526,6 +531,21 @@ def distill_day(today_str, turns, today_bullets, oversized, *, extra_context=Non
                 episode.append(point)
                 if len(episode) == limit:
                     break
+    # The first point becomes the dated highlight, including when this episode expires.
+    pattern = parsed.get('pattern')
+    if long_day and isinstance(pattern, dict) and isinstance(raw_episode, list):
+        index = pattern.get('bullet')
+        sources = pattern.get('source_turns')
+        if (type(index) is int and 0 <= index < len(raw_episode)
+                and isinstance(raw_episode[index], str)
+                and isinstance(sources, list) and len(sources) == 2
+                and all(type(i) is int and 0 <= i < len(turns) and turns[i].get('role') == 'user'
+                        and turns[i].get('text', '').strip() for i in sources)
+                and len({_clean_bullet(turns[i]['text']).casefold() for i in sources}) == 2):
+            point = _clean_bullet(raw_episode[index])
+            if point in episode:
+                episode.remove(point)
+                episode.insert(0, point)
     corrections = [_clean_bullet(b, 180) for b in (parsed.get('consolidated_corrections') or []) if _clean_bullet(b, 180)][:20]
     prefs = [_clean_bullet(b, 180) for b in (parsed.get('consolidated_preferences') or []) if _clean_bullet(b, 180)][:20]
     raw_files = parsed.get('consolidated_files')
