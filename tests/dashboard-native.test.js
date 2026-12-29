@@ -115,6 +115,8 @@ test('reopening dashboard storage preserves pending agenda times and task types'
   }
 
   const reopened = new Storage(file);
-  t.after(() => reopened.db.close());
-  assert.deepEqual(reopened.db.prepare(query).all(), before);
+  let after;
+  try { after = reopened.db.prepare(query).all(); }
+  finally { reopened.db.close(); } // Windows cannot remove the folder while the file is open.
+  assert.deepEqual(after, before);
 });
