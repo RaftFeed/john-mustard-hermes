@@ -38,7 +38,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   history. Use `include_done=true` or `include_completed=true` for history.
 - Chat default and native video use `ag/gemini-helium-medium`.
   Auxiliary vision/approval use `cx/gpt-6-luna`; Gemini video failure falls
-  back to storyboard and optional Whisper.
+  back to storyboard and optional Whisper. `john-whisper` explicitly requests `task="transcribe"` and defaults to `language="id"`.
 - WhatsApp persona: always `Lord Rafid`, never `Mas`; no em/en dashes.
   Mami/Papi and family groups use polite aku/kamu without brainrot.
   Rafid/Karimah/Razita DM and named friend groups use natural satirical WA tone.

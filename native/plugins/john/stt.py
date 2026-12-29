@@ -115,6 +115,7 @@ class JohnWhisper(TranscriptionProvider):
                 'beam_size': 5,
                 'condition_on_previous_text': False,
                 'vad_filter': True,
+                'task': 'transcribe',
                 'language': selected_language,
             }
             if prompt:
