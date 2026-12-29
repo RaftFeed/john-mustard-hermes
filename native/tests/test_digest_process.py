@@ -46,7 +46,9 @@ sender._mirror_sent_message=lambda *args,**kwargs:False
 runpy.run_path({str(owner/'scripts'/generated)!r},run_name='__main__')
 """)
         argv, extra = _posix_cron_script_argv(wrapper)
-        env = {**os.environ, **extra, 'HERMES_HOME': str(owner)}
+        # Discovery can put the fixture under ~/.hermes/cache/scratch. Keep
+        # Hermes from resolving the fixture's primary profile to the runner's.
+        env = {**os.environ, **extra, 'HOME': str(self.root), 'HERMES_HOME': str(owner)}
         result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
         calls = [json.loads(line) for line in observations.read_text().splitlines()] if observations.exists() else []
         return result, calls

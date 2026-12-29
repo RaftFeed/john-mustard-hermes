@@ -214,12 +214,23 @@ not reset watchdog. Defaults (600-second useful-progress idle window,
 are conservative configurable resource ceilings, **not measured response SLAs**.
 Read-only analysis can advance without Git changes; hard runtime bounds novel churn.
 
+Only a trusted SSH connectivity diagnostic from a pre-push Git read can
+schedule `blocked/network_retry_pending`. The supervisor stores the retry count,
+resume step and due time in evidence under the supervisor lock and a DB
+transaction. Retry after 2 minutes, then 10 minutes. A third failure stops at
+`blocked/publish_failed`. Publication rechecks approval and audit. Never retry
+an uncertain push. Test, hook and authentication failures do not use this budget.
+
 Transition notices are keyed by task/attempt/state/stage and claimed before native
 cron delivery. Unknown send outcome is never retried by John; claimed means
 delivery unknown, not receipt. Reconnect coalesces pending milestones to latest
 per job. Native cron retains its own execution/delivery evidence.
-Non-milestone transitions use concise deterministic Indonesian copy (zero tokens).
-Key milestones (`awaiting_approval`, `blocked`, `completed`, `deploying`, and
+Cron announces verification and audit on separate ticks before synchronous
+checks and publication. Progress, the first network delay, confirmed push and
+stops use deterministic copy. The deployer alone announces activation.
+Ordinary heartbeat reports stalled jobs after 30 minutes, overdue retries and
+jobs waiting for action. It respects quiet hours, recent chat and 6h cooldowns.
+Other milestones (`awaiting_approval`, `completed`, and
 `deploy_host.py` completion/rollback) use `workflow_notice.py`: one bounded
 loopback 9Router call (`12s` timeout, `max_tokens=220`) phrases 2-3 lines in
 John's owner-DM persona (zero em/en dashes), while exact `task_id`, `sha12`,

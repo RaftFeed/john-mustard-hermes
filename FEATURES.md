@@ -18,6 +18,7 @@ judge opsional dan meminta revisi bila perlu. Kegagalan audit memblokir
 publikasi. Repo VPS lain tetap lokal. Operasi `admin` untuk tiga layanan dan
 acuan milik root memerlukan [instalasi terpisah](native/admin/README.md).
 
+- **Pemulihan workflow.** Jika pemeriksaan Git sebelum push mengalami gangguan DNS atau koneksi sementara, John menyimpan jadwal dan mencoba lagi setelah 2 lalu 10 menit. Setelah itu publikasi berhenti. John tidak mengulang push yang hasilnya belum pasti. DM owner memberi kabar saat pemeriksaan dimulai, koneksi terganggu pertama kali, audit lulus, push berhasil, atau pekerjaan tertahan. Heartbeat biasa merangkum pekerjaan tertahan dan yang melewati jadwal dengan cooldown 6 jam.
 
 - **Bukti audit (`workflow_evidence.py`, 2026-12-28):** status job memuat `skills_used` (skill yang benar-benar dibuka worker menurut log tool), `ui_check` (screenshot offline ukuran desktop dan HP yang ikut dinilai saat audit), dan `lesson` (satu pelajaran per job). Pelajaran dari job yang selesai diteruskan ke worker berikutnya di repo yang sama. Kalau tampilan gagal dirender, job tetap jalan dan John bilang tampilannya belum dilihat.
 

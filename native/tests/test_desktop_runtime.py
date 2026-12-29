@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from pathlib import Path
 from importlib.util import find_spec
 import os
@@ -9,6 +10,19 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 import desktop_service
 from desktop_runtime import desktop_environment
+
+
+@contextmanager
+def offline_server():
+    # Hermes suppresses import-time errors, so check attempts after the import.
+    with patch('socket.getaddrinfo', side_effect=AssertionError) as dns, \
+            patch('socket.gethostbyname', side_effect=AssertionError) as lookup, \
+            patch('socket.socket.connect', side_effect=AssertionError) as connect, \
+            patch('hermes_cli.banner.prefetch_update_check'), \
+            patch('hermes_cli.banner.source_check.check_for_updates', side_effect=AssertionError) as updates:
+        yield
+        for guard in (dns, lookup, connect, updates):
+            guard.assert_not_called()
 
 
 class DesktopRuntimeTests(unittest.TestCase):
@@ -35,6 +49,11 @@ class DesktopRuntimeTests(unittest.TestCase):
 
 
 class DesktopServiceTests(unittest.TestCase):
+    def setUp(self):
+        # Hermes initializes scratch paths and terminal settings during import.
+        self.enterContext(patch.dict(os.environ))
+        self.enterContext(patch.object(tempfile, 'tempdir', tempfile.tempdir))
+
     @unittest.skipUnless(find_spec('ruamel'), 'The Hermes YAML library is not installed.')
     def test_only_a_tailscale_address_starts_with_the_owner_tools(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -101,13 +120,16 @@ class DesktopServiceTests(unittest.TestCase):
         import subprocess
         import upstream
         # A fresh process, because the label must be set before the server module loads.
-        code = ('import sys; sys.path[:0] = sys.argv[1:3]; import desktop_service; {}'
+        code = ('import sys; sys.path[:0] = sys.argv[1:4]; import desktop_service; '
+                'from test_desktop_runtime import offline_server\n'
+                'with offline_server():\n    {}'
                 'from tui_gateway import server; '
                 'print(*map(server._resolve_session_source, (None, "", "tui")), server._session_source({{}}))')
         with tempfile.TemporaryDirectory() as home:
             def labels(setup):
                 return subprocess.run(
-                    [sys.executable, '-c', code.format(setup), str(upstream.SOURCE), str(Path(desktop_service.__file__).parent)],
+                    [sys.executable, '-c', code.format(setup), str(upstream.SOURCE), str(Path(desktop_service.__file__).parent),
+                     str(Path(__file__).resolve().parent)],
                     env={**os.environ, 'HERMES_HOME': home, 'HERMES_DESKTOP': ''}, cwd=home,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60, check=True
                 ).stdout.splitlines()[-1].split()  # Hermes moves prints to stderr.
@@ -119,6 +141,7 @@ class DesktopServiceTests(unittest.TestCase):
     def test_merged_connections_keep_a_login_only_when_all_share_it(self):
         from types import SimpleNamespace
         import upstream  # noqa: F401
+        self.enterContext(offline_server())
         from tui_gateway import server
         from tui_gateway.transport import FanoutTransport
         owner, same, other = ({'user_id': name, 'provider': 'basic'} for name in ('owner', 'owner', 'someone'))

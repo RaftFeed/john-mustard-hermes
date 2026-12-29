@@ -572,6 +572,114 @@ class MainReleaseLineTests(unittest.TestCase):
             push.assert_called_once()
             self.assertEqual(self.state(workflow, ident)[0], 'deploying')
 
+    def test_network_retry_schedule_and_milestones(self):
+        workflow, ident = self.candidate()
+        self.assertIn('lolos audit', self.notices(workflow))
+        self.assertEqual(self.notices(workflow), '')
+        now = workflow.clock()
+        workflow.clock = lambda: now
+        error = supervisor.PrePushError('network_transient', 'secret=private')
+        with patch.object(supervisor, 'publish', side_effect=error) as push, \
+                patch('john.workflow_verify.release_healthy', return_value=True):
+            for count, delay in enumerate((120, 600), 1):
+                supervisor.release_tick(workflow, self.root, self.task.parent)
+                self.assertEqual(self.state(workflow, ident), ('blocked', 'network_retry_pending'))
+                proof = self.evidence(workflow)
+                self.assertEqual(proof['network_retry_at'], now + delay)
+                self.assertEqual(proof['network_retries'], count)
+                self.assertNotIn('private', json.dumps(proof))
+                notice = self.notices(workflow)
+                self.assertEqual('2 menit' in notice, count == 1)
+                self.assertNotIn('private', notice)
+                now += delay - 1
+                supervisor.release_tick(workflow, self.root, self.task.parent)
+                self.assertEqual(push.call_count, count)
+                now += 1
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            self.assertEqual(push.call_count, 3)
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+        self.assertIn('2 kali', self.notices(workflow))
+        self.assertEqual(self.notices(workflow), '')
+
+    def test_remote_network_error_only_before_push(self):
+        workflow, ident = self.candidate()
+        self.publishing(lambda: 'exit 0')
+        from john import workflow_verify as verifier
+        dns = 'ssh: Could not resolve hostname github.com: Temporary failure in name resolution'
+        for msg in ('Permission denied (publickey)', 'AssertionError: ' + dns, 'secret_guard failed'):
+            self.assertFalse(verifier.transient_remote_error(msg))
+        self.assertTrue(verifier.transient_remote_error(dns))
+        with patch.object(verifier, 'git', side_effect=verifier.NetworkTransient):
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.state(workflow, ident)[1], 'network_retry_pending')
+        now = workflow.clock() + 121
+        workflow.clock = lambda: now
+        supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.state(workflow, ident)[0], 'deploying')
+        self.assertIn('deploy', self.notices(workflow))
+        self.assertEqual(self.notices(workflow), '')
+
+    def test_verification_dns_retry_survives_restart_and_shares_publish_budget(self):
+        from john.workflow import Workflow
+        from john import workflow_verify as verifier
+        workflow, ident, row = self.job()
+        checks = self.passing()
+        with workflow.transaction():
+            workflow.transition(row, 'running', 'independent_verification')
+        self.assertIn('mulai periksa', self.notices(workflow))
+        self.assertEqual(self.notices(workflow), '')
+        with patch.object(verifier, 'git', side_effect=verifier.NetworkTransient):
+            self.settle(workflow, workflow._head())
+        checks.assert_not_called()
+        due = self.evidence(workflow)['network_retry_at']
+        reopened = Workflow(self.root / 'workflow.db', clock=lambda: due)
+        self.addCleanup(reopened.close)
+        with patch.object(verifier, 'release_healthy', return_value=True), \
+                patch.object(supervisor, 'publish', side_effect=supervisor.PrePushError('network_transient', '')):
+            supervisor.release_tick(reopened, self.root, self.task.parent)
+        checks.assert_called_once()
+        self.assertEqual(self.evidence(reopened)['network_retry_at'], due + 600)
+        self.assertEqual(self.evidence(reopened)['network_retries'], 2)
+
+    def test_network_failure_on_push_readback_never_replays(self):
+        from john import workflow_verify as verifier
+        workflow, ident = self.candidate()
+        self.publishing(lambda: 'exit 0')
+        with patch.object(verifier, 'git', side_effect=[self.base + ' refs/heads/main', verifier.NetworkTransient]):
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.remote_main(), self.evidence(workflow)['local_sha'])
+        self.assertTrue(self.evidence(workflow)['uncertain_effects'])
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+        with patch.object(supervisor, 'publish') as push:
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+            push.assert_not_called()
+
+    def test_failed_assertion_is_not_retried_when_final_lookup_fails(self):
+        from john import workflow_verify as verifier
+        workflow, ident, row = self.job()
+        self.enterContext(patch.object(supervisor, 'validate_candidate'))
+        real = verifier.git
+        def lookup(work, *args):
+            if args[0] == 'ls-remote' and checks.called:
+                raise verifier.NetworkTransient()
+            return real(work, *args)
+        with patch.object(verifier, 'git', side_effect=lookup), \
+                patch.object(verifier, 'run_checks', return_value=[{'exit': 1}, {'exit': 0}]) as checks:
+            self.settle(workflow, row)
+        checks.assert_called_once()
+        self.assertEqual(self.state(workflow, ident)[0], 'blocked')
+        self.assertNotIn('network_retry_at', self.evidence(workflow))
+
+    def test_auth_failure_does_not_schedule_retry(self):
+        workflow, ident = self.candidate()
+        self.publishing(lambda: 'exit 0')
+        with patch('john.workflow_verify.git', side_effect=RuntimeError('Permission denied (publickey)')):
+            supervisor.release_tick(workflow, self.root, self.task.parent)
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'publish_failed'))
+        self.assertNotIn('network_retry_at', self.evidence(workflow))
+        self.assertNotIn('publickey', self.notices(workflow))
+
     def test_hook_failure_keeps_only_safe_reason(self):
         workflow, ident = self.candidate()
         error = supervisor.PrePushError('pre_push_hook_failed', 'private hook output')

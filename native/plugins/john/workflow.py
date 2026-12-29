@@ -39,6 +39,8 @@ STAGE_LABELS = {'autonomous': 'Antrean otomatis', 'john_audited': 'Lulus audit J
                 'approval_invalid': 'Persetujuan sudah tidak berlaku',
                 'publish_failed': 'Push belum terverifikasi',
                 'rebase_conflict': 'Bentrok dengan perubahan baru di main',
+                'network_retry_pending': 'Menunggu pemeriksaan jaringan ulang',
+                'network_recovered': 'Menunggu pemeriksaan ulang sebelum push',
                 'retest_pending': 'Menunggu main terbaru live sebelum dites ulang',
                 'deploy_failed': 'Deploy belum terverifikasi',
                 'revision': 'Revisi diminta', 'plan_review': 'Rencana siap ditinjau',
@@ -334,6 +336,10 @@ class Workflow:
                     f"Selesaikan/batalkan {earlier['task_id']} dulu "
                     f"(batal {earlier['task_id']} atau resume {earlier['task_id']})"
                 )
+        pending_network = row['stage'] == 'network_retry_pending'
+        if pending_network:
+            blocker = 'Gangguan koneksi ke repo'
+            next_action = 'Tunggu supervisor mencoba lagi secara otomatis'
         if proof.get('supervisor_active') is False:
             blocker = 'Pekerjaan tersimpan; supervisor belum aktif'
             next_action = 'Operator periksa dan pulihkan supervisor; jangan buat pekerjaan duplikat'
@@ -358,7 +364,7 @@ class Workflow:
                 'john_audit': {key: proof['john_audit'][key] for key in ('approved', 'digest', 'model', 'summary', 'lesson', 'ui_summary')
                                if key in (proof.get('john_audit') or {})},
                 'skills_used': proof.get('skills_used', []), 'ui_check': proof.get('ui_check'),
-                'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped,
+                'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped and not pending_network,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
     def status(self, caller, recent=False, max_attempts=None):

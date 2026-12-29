@@ -341,6 +341,8 @@ def render_deterministic(payload):
 
 
 PUBLISH_REASONS = {
+    'network_transient': 'jaringan masih bermasalah setelah gw coba lagi 2 kali. Publikasi berhenti sebelum push.',
+    'remote_read_failed': 'gw gagal cek main, jadi belum gw push.',
     'release_unhealthy': 'rilis sebelumnya belum aktif atau sehat di VPS, jadi belum gw push.',
     'main_drifted': 'ada commit baru di main, jadi perubahan ini belum gw push.',
     'pre_push_hook_failed': 'pemeriksaan sebelum push gagal atau gak bisa dijalankan.',
@@ -391,6 +393,8 @@ def payload_from_summary(row, status, *, state=None, stage=None):
     )
     return {
         'kind': kind,
+        'retested': proof.get('retested') is True,
+        'network_retries': proof.get('network_retries', 0),
         'stage': resolved_stage,
         'publish_error_code': publish_error_code(proof.get('publish_error_code', proof.get('publish_error'))),
         'repo_mode': status.get('repo_mode', 'john_self'),
@@ -493,8 +497,21 @@ def _job_title(value):
 
 
 def owner_notice(payload, home):
-    """Only actionable messages and verified results leave the transition journal."""
     kind = payload['kind']
+    stage = payload.get('stage')
+    if kind == 'blocked' and stage == 'network_retry_pending':
+        if payload.get('network_retries') == 1:
+            return 'Lord Rafid, koneksi jaringan atau DNS ke repo lagi bermasalah. Gw coba lagi dalam 2 menit.'
+        return ''
+    if kind == 'blocked' and stage == 'publish_failed' and payload.get('publish_error_code') == 'network_transient':
+        return 'Lord Rafid, ' + PUBLISH_REASONS['network_transient']
+    if not payload.get('retested'):
+        if (kind, stage) == ('running', 'independent_verification'):
+            return 'Lord Rafid, gw mulai periksa perubahannya.'
+        if (kind, stage) in {('approved', 'john_audited'), ('publishing', 'publishing')}:
+            return 'Lord Rafid, perubahannya lolos audit. Gw mulai proses publikasi.'
+        if (kind, stage) == ('deploying', 'deploying'):
+            return 'Lord Rafid, push ke main berhasil. Sekarang nunggu deploy resmi.'
     if kind in {'blocked', 'interrupted'}:
         reason = {
             'deploy_failed': 'gw belum bisa pastiin versi barunya udah aktif.',

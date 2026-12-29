@@ -13,7 +13,7 @@ import time
 from .identity import owner_aliases
 from .locks import exclusive_lock
 from .workflow import Workflow, approval_binding
-from .workflow_verify import systemd_environment
+from .workflow_verify import NetworkTransient, systemd_environment, transient_remote_error
 
 
 def _row_value(row, key, default=''):
@@ -519,6 +519,8 @@ def _classify_push_stderr(stderr_text):
 
 MAX_RETESTS = 2
 RETEST_STAGE = 'retest_pending'
+NETWORK_STAGE = 'network_retry_pending'
+NETWORK_DELAYS = (120, 600)
 RELEASE_WAIT_SECONDS = 30 * 60
 CONTEXT_FILE = 'PROJECT_CONTEXT.md'
 
@@ -543,7 +545,10 @@ def rebase_onto_main(task_root):
     def run(*args, **kwargs):
         return subprocess.run([*identity, *args], capture_output=True, text=True, timeout=120, **kwargs)
 
-    if run('fetch', REPOSITORY, 'refs/heads/main', env=git_environment()).returncode:
+    fetch = run('fetch', REPOSITORY, 'refs/heads/main', env=git_environment())
+    if fetch.returncode:
+        if transient_remote_error(fetch.stderr):
+            raise NetworkTransient()
         raise RuntimeError('Cannot fetch remote main.')
     target = run('rev-parse', 'FETCH_HEAD').stdout.strip()
     if not re.fullmatch(r'[0-9a-f]{40}', target):
@@ -599,6 +604,9 @@ def run_retests(workflow, home, root):
         if time.time() - row['updated'] < RELEASE_WAIT_SECONDS:
             try:
                 remote = git(root / row['task_id'] / 'worktree', 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+            except NetworkTransient:
+                defer_network(workflow, row, 'retest')
+                continue
             except (OSError, RuntimeError, subprocess.SubprocessError):
                 continue
             if len(remote) != 2 or not release_healthy(home, remote[0]):
@@ -625,6 +633,8 @@ def main_at_baseline(root, row):
         return False
     try:
         remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    except NetworkTransient:
+        raise
     except (OSError, RuntimeError, subprocess.SubprocessError):
         return None
     if len(remote) != 2 or remote[1] != 'refs/heads/main':
@@ -704,7 +714,13 @@ def publish(home, root, row):
     if not os.access(hooks / 'pre-push', os.X_OK):
         raise PrePushError('pre_push_hook_failed', 'Pre-push guard unavailable.')
 
-    if git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split() != [base, 'refs/heads/main']:
+    try:
+        tip = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    except NetworkTransient:
+        raise PrePushError('network_transient', 'Remote temporarily unavailable.') from None
+    except RuntimeError:
+        raise PrePushError('remote_read_failed', 'Cannot read remote main.') from None
+    if tip != [base, 'refs/heads/main']:
         raise PrePushError('main_drifted', 'Remote main changed since review.')
     if not release_healthy(home, base):
         raise PrePushError('release_unhealthy', 'Active release is not healthy at baseline.')
@@ -732,12 +748,67 @@ def publish(home, root, row):
     return {'remote_main_sha': sha}
 
 
-def release_tick(workflow, home, root):
+def defer_network(workflow, row, resume):
+    """Persist the budget and transition together under the supervisor lock."""
+    with workflow.transaction():
+        current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=? AND token=?',
+                                      (row['task_id'], row['token'])).fetchone()
+        if not current or current['state'] != row['state'] or current['stage'] != row['stage']:
+            return
+        proof = json.loads(current['evidence'])
+        if resume != 'verify' and proof.get('uncertain_effects') is not False:
+            workflow.transition(current, 'blocked', 'publish_failed')
+            return
+        if row['stage'] == RETEST_STAGE:
+            proof['retested'] = True
+        count = proof.get('network_retries', 0)
+        proof.update(worker_stopped=True, uncertain_effects=False, publish_error='network_transient',
+                     publish_error_code='network_transient')
+        stage = 'publish_failed'
+        if count < len(NETWORK_DELAYS):
+            proof.update(network_retries=count + 1, network_resume=resume,
+                         network_retry_at=workflow.clock() + NETWORK_DELAYS[count])
+            stage = NETWORK_STAGE
+        workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                            (json.dumps(proof), row['task_id']))
+        workflow.transition(current, 'blocked', stage)
+
+
+def resume_network(workflow, home, root):
+    # Claim before doing any work. Publication still requires take_approval().
+    with workflow.transaction():
+        row = workflow._head()
+        if not row or row['state'] != 'blocked' or row['stage'] != NETWORK_STAGE:
+            return
+        proof = json.loads(row['evidence'])
+        if proof.get('uncertain_effects') is not False or workflow.clock() < proof['network_retry_at']:
+            return
+        resume = proof.pop('network_resume')
+        for key in ('network_retry_at', 'publish_error', 'publish_error_code'):
+            proof.pop(key, None)
+        workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                            (json.dumps(proof), row['task_id']))
+        if resume == 'retest':
+            workflow.transition(row, 'blocked', RETEST_STAGE)
+            return
+        if resume == 'publish':
+            workflow.transition(row, 'approved', 'network_recovered')
+            return
+        workflow.transition(row, 'blocked', 'worker_exit_verifying')
+        current = dict(workflow._head())
+    automatic_settle(workflow, home, root, current, policy(home))
+
+
+def release_tick(workflow, home, root, *, notice_origin=None):
     # The supervisor lock excludes another publisher. A leftover claim means
     # a crash or timeout. Never reissue a push with an uncertain outcome.
     pending = workflow.db.execute(
-        "SELECT * FROM john_workflow WHERE state IN ('publishing','deploying')").fetchall()
+        "SELECT * FROM john_workflow WHERE state IN ('publishing','deploying') "
+        "OR (state='blocked' AND stage=? AND repo_mode='john_self')", (NETWORK_STAGE,)).fetchall()
     for row in pending:
+        if row['stage'] == NETWORK_STAGE:
+            resume_network(workflow, home, root)
+            continue
         if row['state'] == 'publishing':
             workflow.publish_result(row, {}, pushed=False)
             continue
@@ -751,14 +822,28 @@ def release_tick(workflow, home, root):
     waiting = workflow.db.execute(
         "SELECT * FROM john_workflow WHERE state='approved' AND repo_mode='john_self' "
         'ORDER BY sequence LIMIT 1').fetchall()
-    if waiting and release_pending(home, waiting[0]) and main_at_baseline(root, waiting[0]) is not False:
+    # Let cron deliver a fresh audit milestone before the synchronous push gate.
+    if notice_origin and waiting and waiting[0]['stage'] == 'john_audited' and workflow.db.execute(
+            "SELECT 1 FROM john_workflow_notices WHERE task_id=? AND state='pending' AND origin=? "
+            "AND transition LIKE '%:approved:john_audited'",
+            (waiting[0]['task_id'], notice_origin)).fetchone():
         return
+    if waiting and release_pending(home, waiting[0]):
+        try:
+            if main_at_baseline(root, waiting[0]) is not False:
+                return
+        except NetworkTransient:
+            defer_network(workflow, waiting[0], 'publish')
+            return
     row = workflow.take_approval()
     if row:
         try:
             _sync_planned_scope(root / row['task_id'], workflow, row)
             result = publish(home, root, row)
         except PrePushError as exc:
+            if exc.code == 'network_transient':
+                defer_network(workflow, row, 'publish')
+                return
             from .workflow_notice import publish_error_code
             code = publish_error_code(exc.code)
             workflow.publish_result(row, {
@@ -1058,7 +1143,8 @@ def owner_notices(workflow, home, origin, max_attempts):
     rendered = []
     for task_id, item in notices.items():
         parts = item['transition'].split(':', 3)
-        if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed'}:
+        if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed',
+                                               'running', 'approved', 'publishing', 'deploying'}:
             continue
         if parts[3] == RETEST_STAGE:
             continue  # Recovers by itself; the outcome gets its own notice.
@@ -1097,6 +1183,10 @@ def tick(home, origin):
                 if not alive:
                     if _row_value(row, 'repo_mode', 'john_self') == 'vps_repo':
                         settle_vps_job(workflow, home, root, row, settings)
+                    elif (row['stage'] != 'independent_verification'
+                          and (root / row['task_id'] / f"worker-ok-{row['attempt']}").is_file()):
+                        with workflow.transaction():
+                            workflow.transition(row, 'running', 'independent_verification')
                     else:
                         automatic_settle(workflow, home, root, row, settings)
                     continue
@@ -1134,7 +1224,7 @@ def tick(home, origin):
                     temporary = steering.with_suffix('.new')
                     temporary.write_text(row['steering'])
                     temporary.replace(steering)
-            release_tick(workflow, home, root)
+            release_tick(workflow, home, root, notice_origin=origin)
             max_workers = max(1, int(settings.get('max_concurrent_workers', 3)))
             while True:
                 row = workflow.claim(max_concurrent=max_workers)
@@ -1311,7 +1401,7 @@ def settle_vps_job(workflow, home, root, row, settings):
 def automatic_settle(workflow, home, root, row, settings):
     """Normal exit/watchdog only. Boot recovery deliberately never calls this.
 
-    Returns True when main moved and the candidate now waits for a retest.
+    Returns True when verification is deferred for drift or a network retry.
     """
     from .workflow_verify import verify
     try:
@@ -1346,6 +1436,14 @@ def automatic_settle(workflow, home, root, row, settings):
                 evidence.update(candidate_verified=False, safe_local_retry=True, stage='independent_verification',
                                 blocker='verification_tests_failed')
                 (task / 'verify-failure.log').write_text(problem, encoding='utf-8')
+        previous = json.loads(row['evidence'])
+        if 'network_retries' in previous:
+            evidence['network_retries'] = previous['network_retries']
+        if row['stage'] == RETEST_STAGE or previous.get('retested'):
+            evidence['retested'] = True
+    except NetworkTransient:
+        defer_network(workflow, row, 'verify')
+        return True
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         evidence = {'stage': 'verification_unavailable', 'uncertain_effects': True, 'worker_stopped': True}
     with workflow.transaction():

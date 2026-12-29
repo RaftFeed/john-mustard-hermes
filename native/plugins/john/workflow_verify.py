@@ -52,8 +52,24 @@ def systemd_environment():
     return {key: value for key, value in os.environ.items() if key != 'DBUS_SESSION_BUS_ADDRESS'}
 
 
+class NetworkTransient(RuntimeError):
+    """A Git read failed with a transient SSH diagnostic. Callers decide if retry is safe."""
+
+
+def transient_remote_error(stderr):
+    # Only the SSH diagnostic from the fixed remote, never worker/test output.
+    first = stderr.strip().partition('\n')[0].rstrip()
+    return bool(re.fullmatch(
+        r'ssh: (?:Could not resolve hostname github\.com: (?:Temporary failure in name resolution|Name or service not known)'
+        r'|connect to host github\.com port 22: (?:Connection timed out|Network is unreachable|No route to host))',
+        first, re.I))
+
+
 def run(argv, *, cwd=None, env=None, timeout=30):
     result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+    if (result.returncode and argv[:2] == ['git', '-C'] and argv[3:5] == ['ls-remote', REPOSITORY]
+            and transient_remote_error(result.stderr.decode(errors='replace'))):
+        raise NetworkTransient()
     return {'argv': argv, 'exit': result.returncode,
             'output_sha256': hashlib.sha256(result.stdout + result.stderr).hexdigest()}, result.stdout.decode(errors='replace').strip()
 
@@ -179,11 +195,16 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     # Tests may write tracked files; re-read, and never attest stale HEAD.
     clean = not git(work, 'status', '--porcelain') and git(work, 'rev-parse', 'HEAD') == sha
     # Gates can take minutes. A pre-test remote read is not current authority.
-    final_remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    passed = tests and len(receipt['tests']) == 2 and all(item['exit'] == 0 for item in receipt['tests'])
+    try:
+        final_remote = git(work, 'ls-remote', REPOSITORY, 'refs/heads/main').split()
+    except NetworkTransient:
+        if not passed or not clean or dirty or receipt['uncertain_effects']:
+            raise RuntimeError('Verification failed before remote check.') from None
+        raise
     if len(final_remote) != 2 or not re.fullmatch('[a-f0-9]{40}', final_remote[0]):
         raise RuntimeError('Cannot verify final remote main.')
     receipt['remote_main_sha'] = final_remote[0]
-    passed = tests and len(receipt['tests']) == 2 and all(item['exit'] == 0 for item in receipt['tests'])
     if (branch == 'main' and not dirty and clean
             and remote[0] == base == final_remote[0]
             and not remote_branch and not receipt['uncertain_effects']

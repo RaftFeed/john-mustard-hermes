@@ -175,6 +175,41 @@ class HeartbeatTests(unittest.TestCase):
         self.assertNotIn('Done task', titles)
         self.assertNotIn('Imminent', titles)
 
+    def test_unfinished_workflow_digest_respects_delivery_windows(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from john.heartbeat import run_heartbeat
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO bot_settings VALUES ('john_heartbeat_chat',?,1)", (self.owner_chat,))
+        with closing(sqlite3.connect(self.wf_db)) as db, db:
+            for index, (state, stage, age) in enumerate([
+                ('blocked', 'private-token', 1), ('queued', '', 1900), ('running', '', 1),
+                ('blocked', 'network_retry_pending', 1), ('blocked', 'retest_pending', 1900),
+                ('awaiting_plan', '', 1), ('publishing', '', 1900), ('deploying', '', 1900),
+                ('blocked', 'network_retry_pending', 200),
+            ]):
+                db.execute('INSERT INTO john_workflow(task_id,origin,state,stage,updated,evidence) VALUES (?,?,?,?,?,?)',
+                           (f't_{index}', self.owner_chat, state, stage, self.now_sec-age,
+                            json.dumps({'network_retry_at': self.now_sec-age+120, 'publish_error': 'private-token'})))
+        sent = []
+        def tick(hours):
+            return run_heartbeat(self.db, self.owner_aliases, now=self.now_ms+hours*3600000,
+                                 workflow_db=self.wf_db, knowledge_root=self.kroot,
+                                 llm_call=lambda *_: self.fail('unexpected triage'),
+                                 send_fn=lambda _, msg: sent.append(msg) or True)['status']
+        with patch('john.heartbeat._owner_active_recently', return_value=True):
+            self.assertEqual(tick(0), 'deferred_active_chat')
+        self.assertEqual(tick(0), 'sent')
+        for index in (0, 1, 4, 5, 6, 7, 8):
+            self.assertIn(f't_{index}', sent[0])
+        for text in ('private-token', 't_2', 't_3'):
+            self.assertNotIn(text, sent[0])
+        self.assertEqual(tick(1), 'sent')
+        self.assertNotIn('t_0', sent[1])
+        self.assertEqual(tick(2), 'quiet')
+        self.assertEqual(tick(6), 'sent')
+        self.assertEqual(tick(7), 'quiet_hours')
+
     def test_zero_signals_spends_zero_llm_calls(self):
         from john.heartbeat import run_heartbeat
         conn = sqlite3.connect(self.db)

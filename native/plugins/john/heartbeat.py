@@ -248,37 +248,44 @@ def _scan_ops(store, aliases, workflow_db, now_sec):
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if 'john_workflow' in tables:
                     placeholders = ','.join('?' for _ in aliases)
-                    has_tasks = 'tasks' in tables
-                    if has_tasks:
-                        sql = (
-                            f'SELECT w.task_id, w.state, w.stage, w.stagnant, w.updated, t.title '
-                            f'FROM john_workflow w LEFT JOIN tasks t ON t.id = w.task_id '
-                            f'WHERE w.origin IN ({placeholders}) '
-                            f"AND w.state NOT IN ('completed', 'cancelled') ORDER BY w.sequence"
-                        )
-                    else:
-                        sql = (
-                            f'SELECT task_id, state, stage, stagnant, updated, "" AS title '
-                            f'FROM john_workflow WHERE origin IN ({placeholders}) '
-                            f"AND state NOT IN ('completed', 'cancelled') ORDER BY sequence"
-                        )
+                    from .workflow_notice import publish_error_code
+                    sql = ('SELECT task_id,state,stage,stagnant,updated,evidence FROM john_workflow '
+                           f"WHERE origin IN ({placeholders}) AND state NOT IN ('completed','cancelled') "
+                           'ORDER BY sequence')
                     for row in conn.execute(sql, aliases):
-                        state = str(row['state'] or '')
-                        stagnant = int(row['stagnant'] or 0)
-                        updated = float(row['updated'] or 0)
-                        stale_running = state in {'starting', 'running'} and (now_sec - updated) > WORKFLOW_STALE_SECONDS
-                        if str(row['stage'] or '') == 'retest_pending':
-                            continue  # Waits for the owner's release, then resumes by itself.
-                        if state in {'blocked', 'interrupted'} or stagnant > 0 or stale_running:
-                            signals.append({
-                                'kind': 'workflow_stalled',
-                                'fingerprint': f"workflow:{row['task_id']}:{state}",
-                                'task_id': str(row['task_id']),
-                                'title': _redact(row['title'], 120) or str(row['task_id']),
-                                'state': state,
-                                'stage': str(row['stage'] or ''),
-                                'stagnant': stagnant,
-                            })
+                        state, stage = row['state'], row['stage']
+                        if state not in {'blocked', 'interrupted', 'awaiting_plan', 'awaiting_approval',
+                                         'queued', 'starting', 'running', 'judging', 'publishing', 'deploying'}:
+                            continue
+                        try:
+                            proof = json.loads(row['evidence'] or '{}')
+                        except ValueError:
+                            proof = {}
+                        if not isinstance(proof, dict):
+                            proof = {}
+                        stale_at = float(row['updated'] or 0) + WORKFLOW_STALE_SECONDS
+                        reason = state
+                        if stage in {'network_retry_pending', 'retest_pending'}:
+                            due = proof.get('network_retry_at') if stage == 'network_retry_pending' else None
+                            if now_sec <= (due if isinstance(due, (int, float)) else stale_at):
+                                continue
+                            reason = stage
+                        elif state not in {'blocked', 'interrupted', 'awaiting_plan', 'awaiting_approval'}:
+                            if now_sec <= stale_at and not (state == 'running' and row['stagnant']):
+                                continue
+                        elif stage == 'publish_failed':
+                            reason = publish_error_code(proof.get('publish_error_code', proof.get('publish_error'))) or stage
+                        elif stage in {'verification_tests_failed', 'rebase_conflict', 'audit_rejected',
+                                       'approval_invalid', 'deploy_failed', 'judge_exhausted'}:
+                            reason = stage
+                        ident = str(row['task_id'])
+                        signals.append({
+                            'kind': 'workflow_stalled',
+                            'fingerprint': f'workflow:{ident}:{state}',
+                            'task_id': ident if re.fullmatch(r't_?[a-f0-9]{1,32}', ident) else 'job',
+                            'state': state,
+                            'reason': reason,
+                        })
         except (OSError, sqlite3.Error, ValueError):
             pass
     return signals
@@ -1218,6 +1225,12 @@ def run_heartbeat(database, original_owner_aliases_tuple, *, now=None, force=Fal
                     from .quick_lists import plain
                     message = f"Lord Rafid, review minggu {weekly['week']}:\n{plain(weekly['summary'])}"
                     verdict = {'decision': 'notify', 'message': _sanitize_bubble(message)}
+                elif jobs := [item for item in fresh if item['kind'] == 'workflow_stalled']:
+                    # Cool down only jobs actually included in this bubble.
+                    fresh = jobs[:8]
+                    lines = [f"- {job['task_id']} ({job['reason']})" for job in fresh]
+                    verdict = {'decision': 'notify', 'message': 'Lord Rafid, pekerjaan yang belum selesai:\n'
+                               + '\n'.join(lines)}
                 else:
                     verdict = triage_signals(
                         fresh, prompt_text=prompt_text, llm_call=llm_call,
