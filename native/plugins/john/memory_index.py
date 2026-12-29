@@ -270,7 +270,8 @@ def _index_operation(knowledge_root, *, refresh, force=False, query_fn=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = root / LOCK_FILENAME
     _private_file(lock)
-    with exclusive_lock(lock):
+    # The dashboard asks for the graph and a note at the same moment; both rebuild from here.
+    with exclusive_lock(lock, wait=5):
         for attempt in range(2):
             for path in _cache_paths(root):
                 _private_file(path)

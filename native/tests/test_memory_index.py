@@ -5,6 +5,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -277,6 +278,33 @@ class MemoryIndexTests(unittest.TestCase):
                          ['omaigoto/Trade Journal/a & b.md'])
         self.assertEqual([n['id'] for n in build_memory_graph(self.root)['nodes']], ['facts/sensor.md'])
         self.assertEqual(lint_memory(self.root)['broken_links_count'], 0)
+
+
+    def test_overlapping_reads_wait_for_the_index_instead_of_failing(self):
+        from john.locks import exclusive_lock
+        from john.memory_index import LOCK_FILENAME, read_note_with_backlinks
+        self.write('facts/sensor.md', '# Sensor\nSpektrometer')
+        held, release = threading.Event(), threading.Event()
+
+        def hold():
+            with exclusive_lock(self.root / LOCK_FILENAME):
+                held.set()
+                release.wait(5)
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        self.assertTrue(held.wait(5))
+        with self.assertRaises(BlockingIOError):  # Other locks still refuse at once.
+            with exclusive_lock(self.root / LOCK_FILENAME):
+                pass
+        timer = threading.Timer(0.2, release.set)
+        timer.start()
+        try:
+            self.assertEqual(read_note_with_backlinks(self.root, 'facts/sensor.md')['path'], 'facts/sensor.md')
+        finally:
+            release.set()
+            holder.join()
+            timer.join()
 
 
 if __name__ == '__main__':
