@@ -1,12 +1,9 @@
 // Network first: a deploy must reach the owner on the next load. The cache is only for offline use.
-const CACHE_NAME = 'john-shell-v2';
+const CACHE_NAME = 'john-shell-v3';
 const STATIC_ASSETS = [
   '/dashboard/style.css',
   '/dashboard/app.js',
-  '/dashboard/view-model.js',
-  '/dashboard/portrait.js',
-  '/dashboard/assets/ChineseRocks.ttf',
-  '/dashboard/assets/JetBrainsMono-Regular.ttf',
+  '/dashboard/mark.svg',
   '/dashboard/assets/john-mustard-source.png'
 ];
 

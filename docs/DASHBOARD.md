@@ -106,11 +106,27 @@ Build container dan pengujian WhatsApp produksi tidak dilakukan oleh demo.
   kontrol ukuran viewport tidak tersedia pada browser pengujian ini.
 - Koneksi MCP eksternal dengan secret nyata dan WhatsApp produksi belum diuji.
 
-## Tampilan
+## Redesign monokrom
 
-Remake 29 Desember 2026: satu warna mustard di atas hitam, judul Chinese Rocks,
-teks JetBrains Mono, dan potret ASCII John dari canvas 2D tanpa pustaka luar.
-Aturannya ada di `docs/DESIGN.md`, sumber aset di `dashboard/ASSETS.md`.
+Dashboard memakai tipografi John Narrow, Rye, dan DM Sans, palet hitam-putih,
+serta ilustrasi cowboy monokrom pada bidang Three.js r180. Aset disimpan lokal; tidak ada
+npm dependency baru, CDN runtime, atau perubahan ke engine/personality John.
+Sumber dan lisensi tercatat di `dashboard/ASSETS.md`.
+Bidang ilustrasi dirender saat ukuran panel atau pointer berubah. Reduced motion mematikan
+respons geraknya; tanpa WebGL dashboard tetap bekerja dengan tampilan pengganti.
 
-Halaman, API, login, dan proteksi CSRF/CSP tidak berubah. Service worker sekarang
-mengambil berkas terbaru dari server dulu dan memakai cache hanya saat offline.
+Verifikasi redesign: `npm test` lulus (170 Node, self-test modul/runner, 4 Python),
+aset ilustrasi tampil di browser, dan pemeriksaan desain mekanis tanpa temuan.
+Review terpisah menilai tiga perbaikan selesai: lebar tabel saat editor terbuka,
+nama dialog untuk pembaca layar, dan pemulihan status loading. Viewport ponsel
+belum diverifikasi secara visual.
+
+Font heading Hermes yang sebenarnya adalah Rules Gothic Condensed (Blaze Type).
+John Narrow adalah alternatif Roboto Flex yang dipersempit, bukan font Hermes asli.
+Ilustrasi cowboy mengacu pada John Marston/RDR2 dan dihasilkan khusus untuk UI.
+Browser pada lebar pengguna 699 px diperiksa: judul dan figur berdampingan, tabel
+bergulir di dalam region, dan halaman tidak melebar.
+
+Potret John sekarang dirender sebagai ASCII memakai AsciiEffect resmi Three.js.
+Gerakkan pointer, klik, atau tekan Enter/Space untuk mengubah sudutnya. Reduced
+motion mempertahankan versi diam. Jika WebGL tidak tersedia, ilustrasi asli tampil.

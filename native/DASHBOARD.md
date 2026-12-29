@@ -1,7 +1,6 @@
 # John dashboard with native Hermes controls
 
-The original John dashboard is the product UI. Preserve its style
-(`docs/DESIGN.md`),
+The original John dashboard is the product UI. Preserve its frontier style,
 Google login through Cloudflare Access, welcome page and existing feature pages.
 Do not replace it with the upstream Hermes SPA or introduce another password.
 

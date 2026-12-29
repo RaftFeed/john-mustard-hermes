@@ -9,14 +9,15 @@ const assets = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..
 const files = { "": ["index.html","text/html"], "/": ["index.html","text/html"],
   "/app.js": ["app.js","text/javascript"], "/style.css": ["style.css","text/css"], "/mark.svg": ["mark.svg","image/svg+xml"],
   "/portrait.js": ["portrait.js","text/javascript"],
-  "/view-model.js": ["view-model.js","text/javascript"],
   "/memory-graph.js": ["memory-graph.js","text/javascript"],
   "/memory-explorer.js": ["memory-explorer.js","text/javascript"],
   "/manifest.webmanifest": ["manifest.webmanifest","application/manifest+json"],
   "/sw.js": ["sw.js","text/javascript"],
-  ...Object.fromEntries(["JetBrainsMono-Regular.ttf","JetBrainsMono-Medium.ttf","JetBrainsMono-Bold.ttf","ChineseRocks.ttf"].map(name=>["/assets/"+name,["assets/"+name,"font/ttf"]])),
+  ...Object.fromEntries(["three.module.js","three.core.min.js","AsciiEffect.js"].map(name=>["/vendor/"+name,["vendor/"+name,"text/javascript"]])),
+  ...Object.fromEntries(["JohnNarrow.ttf","Rye.ttf","DMSans.ttf","ChineseRocks.ttf"].map(name=>["/assets/"+name,["assets/"+name,"font/ttf"]])),
   "/assets/john-marston.jpg": ["assets/john-marston.jpg","image/jpeg"],
-  "/assets/john-mustard-source.png": ["assets/john-mustard-source.png","image/png"] };
+  "/assets/john-mustard-source.png": ["assets/john-mustard-source.png","image/png"],
+  "/assets/john-frontier.png": ["assets/john-frontier.png","image/png"] };
 
 export function createDashboard(store, options = {}) {
   const password = options.password ?? process.env.DASHBOARD_PASSWORD;

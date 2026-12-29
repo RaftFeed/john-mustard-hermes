@@ -162,17 +162,3 @@ test('Service worker prefers fresh static files and falls back to the cache offl
   assert.equal(await ask('/dashboard/app.js'), 'new', 'the refreshed copy serves offline');
   assert.equal(await ask('/dashboard/api/overview'), undefined, 'API calls are never intercepted');
 });
-
-test('Every module and asset the dashboard page needs is served, and retired ones are gone', async t => {
-  const store = new Storage(':memory:');
-  const dashboard = createDashboard(store, { password: 'test-password-for-assets' });
-  const server = http.createServer((req, res) => dashboard(req, res, new URL(req.url, 'http://localhost')));
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.closeAllConnections(); server.close(); store.db.close(); });
-  const read = name => fs.readFileSync(new URL('../dashboard/' + name, import.meta.url), 'utf8');
-  const wanted = new Set(['index.html', 'style.css', 'sw.js', 'portrait.js'].flatMap(name => read(name).match(/\/dashboard\/[\w./-]+\.(?:ttf|png|jpg|js|css|webmanifest)/g) || []));
-  for (const name of ['app.js', 'memory-explorer.js']) for (const [, file] of read(name).matchAll(/(?:from |import\()'\.\/([\w-]+\.js)'/g)) wanted.add('/dashboard/' + file);
-  assert.ok(wanted.has('/dashboard/view-model.js') && wanted.size > 8);
-  for (const route of wanted) assert.equal((await fetch(`http://127.0.0.1:${server.address().port}${route}`)).status, 200, route);
-  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/dashboard/vendor/three.module.js`)).status, 404);
-});

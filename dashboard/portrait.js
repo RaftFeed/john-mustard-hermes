@@ -1,186 +1,111 @@
-// John as live ASCII. The photo becomes a grid of brightness values once; each frame
-// only picks glyphs from a small atlas, so no WebGL or library is needed.
-const RAMP = ' .:-=+*ox%#@';
-const CELL_W = 4, CELL_H = 7, TONES = 6;
-// Head and collar of the 735x920 photo; the dark coat adds nothing at this size.
-const CROP = { x: 95, y: 0, width: 600, height: 640 };
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const coarse = matchMedia('(pointer: coarse)');
-const GREETING = '🤠 MY NAME IS JOHN MUSTARDDD DEW DEW DEW 🥀';
+import * as THREE from './vendor/three.module.js';
+import { AsciiEffect } from './vendor/AsciiEffect.js';
 
-let host, hint, canvas, context, atlas, grid, cols = 0, rows = 0, ratio = 1;
-let frame = 0, last = 0, visible = false, nodAt = -Infinity, hintTimer = 0;
-let targetX = 0, targetY = 0, leanX = 0, leanY = 0;
-
-const photo = new Promise((resolve, reject) => {
-  const image = new Image();
-  image.onload = () => resolve(image);
-  image.onerror = reject;
-  image.src = '/dashboard/assets/john-marston.jpg';
+// A shallow print in 3D space, not a reconstructed character mesh.
+// Reuse one renderer. Bound ASCII redraws and suspend when hidden or offscreen.
+const renderer = new THREE.WebGLRenderer({ alpha:true, antialias:true, powerPreference:'low-power' });
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setClearColor(0x000000,1);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.domElement.setAttribute('aria-hidden','true');
+const effect=new AsciiEffect(renderer,'  .:;ox%#@',{resolution:.4/1.15,invert:true});
+effect.domElement.className='ascii-effect';
+effect.domElement.setAttribute('aria-hidden','true');
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(33,1,.1,30);
+camera.position.z=5.7;
+const portrait=new THREE.Group();scene.add(portrait);
+let host,ready=false,frame=0,visible=false,lost=false,last=0,nodAt=-Infinity;
+let targetX=0,targetY=0,hint,hintTimer;
+const motion={time:{value:0},ripple:{value:0}};
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+function canMove(){return host?.isConnected&&ready&&visible&&!document.hidden&&!reduced.matches&&!lost;}
+function draw(){if(host?.isConnected&&!document.hidden&&!lost)effect.render(scene,camera);}
+function animate(now){
+ frame=0;if(!canMove())return;
+ const step=matchMedia('(pointer:coarse)').matches?80:50;
+ if(now-last>=step){
+  const dt=Math.min((now-last)/1000,.1);last=now;
+  const blend=1-Math.exp(-dt*7), t=now/1000;
+  const nod=Math.max(0,1-(now-nodAt)/1100);
+  portrait.rotation.y+=(targetY+Math.sin(t*.55)*.025-portrait.rotation.y)*blend;
+  portrait.rotation.x+=(targetX+(nod>0?Math.sin((now-nodAt)/1100*Math.PI)*nod*.14:0)-portrait.rotation.x)*blend;
+  portrait.position.y=Math.sin(t*.8)*.035;
+  motion.time.value=t;motion.ripple.value=nod;
+  draw();
+ }
+ frame=requestAnimationFrame(animate);
+}
+function requestRender(){if(!frame){draw();if(canMove()){last=performance.now();frame=requestAnimationFrame(animate);}}}
+function stop(){cancelAnimationFrame(frame);frame=0;}
+function syncMotion(){stop();if(!canMove())reset();motion.ripple.value=0;if(!canMove()){portrait.rotation.set(0,0,0);portrait.position.y=0;draw();}else requestRender();}
+const visibility=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;syncMotion();});
+const observer=new ResizeObserver(entries=>{
+ const {width,height}=entries[0].contentRect;
+ if(width&&height){effect.setSize(width,height);camera.aspect=width/height;camera.position.z=5.7*Math.max(1,.8/camera.aspect);camera.updateProjectionMatrix();requestRender();}
 });
-
-function buildAtlas() {
-  // One row per tone, one column per glyph.
-  const ink = getComputedStyle(document.documentElement).getPropertyValue('--mustard').trim() || '#f0c419';
-  atlas = document.createElement('canvas');
-  atlas.width = RAMP.length * CELL_W * ratio;
-  atlas.height = TONES * CELL_H * ratio;
-  const draw = atlas.getContext('2d');
-  draw.scale(ratio, ratio);
-  draw.font = `700 ${CELL_H}px "JetBrains Mono", monospace`;
-  draw.textAlign = 'center';
-  draw.textBaseline = 'middle';
-  draw.fillStyle = ink;
-  for (let tone = 0; tone < TONES; tone++) {
-    draw.globalAlpha = 0.4 + 0.6 * (tone / (TONES - 1));
-    for (let glyph = 0; glyph < RAMP.length; glyph++) draw.fillText(RAMP[glyph], (glyph + 0.5) * CELL_W, (tone + 0.55) * CELL_H);
-  }
+const image=new THREE.TextureLoader().loadAsync('/dashboard/assets/john-marston.jpg').then(texture=>{
+ texture.colorSpace=THREE.SRGBColorSpace;
+ const ratio=texture.image.width/texture.image.height;
+ // Lift the portrait midtones while keeping its dark background empty.
+ const material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.johnTime=motion.time;shader.uniforms.johnRipple=motion.ripple;
+  shader.vertexShader='uniform float johnTime; uniform float johnRipple;\n'+shader.vertexShader;
+  shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   float distanceFromCenter=length(uv-vec2(.5));
+   transformed.z+=sin(uv.y*8.0+johnTime*1.5)*.025+sin(distanceFromCenter*24.0-johnTime*9.0)*johnRipple*.16;
+  `);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   float luminance=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+   // Reject the nearly-black backdrop before lifting facial shadows.
+   float subject=smoothstep(.008,.025,luminance);
+   diffuseColor.rgb=vec3(pow(clamp(luminance*1.65,0.0,1.0),.45)*subject);
+  `);
+ };
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.45*ratio*1.12,3.45,48,48),material);
+ portrait.add(mesh);ready=true;if(host?.isConnected)host.dataset.loaded='true';requestRender();
+}).catch(()=>{/* The HTML illustration remains when WebGL cannot load its texture. */});
+function move(event){
+ if(!canMove())return;
+ const rect=host.getBoundingClientRect();
+ host.style.setProperty('--tilt-y',(((event.clientX-rect.left)/rect.width-.5)*14)+'deg');
+ host.style.setProperty('--tilt-x',(-((event.clientY-rect.top)/rect.height-.5)*12)+'deg');
+ host.dataset.tilt='true';
+ host.style.setProperty('--pointer-x',((event.clientX-rect.left)/rect.width*100)+'%');
+ host.style.setProperty('--pointer-y',((event.clientY-rect.top)/rect.height*100)+'%');
+ targetY=(event.clientX-rect.left-rect.width/2)/rect.width*.25;
+ targetX=(event.clientY-rect.top-rect.height/2)/rect.height*.10;
 }
-
-function buildGrid(image) {
-  const box = host.getBoundingClientRect();
-  if (!box.width || !box.height) return false;
-  ratio = Math.min(devicePixelRatio || 1, 2);
-  cols = Math.floor(box.width / CELL_W);
-  rows = Math.floor(box.height / CELL_H);
-  canvas.width = cols * CELL_W * ratio;
-  canvas.height = rows * CELL_H * ratio;
-  const sample = document.createElement('canvas');
-  sample.width = cols; sample.height = rows;
-  const draw = sample.getContext('2d', { willReadFrequently: true });
-  draw.imageSmoothingQuality = 'high';
-  const scale = Math.min(box.width / CROP.width, box.height / CROP.height);
-  const width = CROP.width * scale / CELL_W, height = CROP.height * scale / CELL_H;
-  draw.drawImage(image, CROP.x, CROP.y, CROP.width, CROP.height, (cols - width) / 2, rows - height, width, height);
-  const pixels = draw.getImageData(0, 0, cols, rows).data;
-  grid = new Float32Array(cols * rows);
-  for (let i = 0; i < grid.length; i++) {
-    const light = (pixels[i * 4] * 0.2126 + pixels[i * 4 + 1] * 0.7152 + pixels[i * 4 + 2] * 0.0722) / 255;
-    // Drop the near-black backdrop, then lift the shadows of the face.
-    grid[i] = light < 0.045 ? 0 : Math.min(1, Math.pow((light - 0.03) * 1.75, 0.72));
-  }
-  buildAtlas();
-  return true;
+function reset(){targetX=0;targetY=0;if(host){host.style.removeProperty("--tilt-x");host.style.removeProperty("--tilt-y");delete host.dataset.tilt;}}
+function turn(){
+ if(!host||!hint)return;
+ if(canMove())nodAt=performance.now();
+ clearTimeout(hintTimer);
+ const text='🤠 MY NAME IS JOHN MUSTARDDD DEW DEW DEW 🥀';
+ const characters=Array.from(text);
+ const panel=hint.closest('.john-dialogue');
+ panel.dataset.speaking='true';
+ panel.querySelector('.dialogue-live').textContent=text;
+ hint.textContent='';
+ let index=0;
+ function write(){
+  if(!hint)return;
+  hint.textContent=characters.slice(0,++index).join('');
+  if(index<characters.length)hintTimer=setTimeout(write,32);
+  else delete panel.dataset.speaking;
+ }
+ if(reduced.matches){hint.textContent=text;delete panel.dataset.speaking;}else write();
 }
-
-function paint(time = 0) {
-  if (!grid) return;
-  const nod = Math.max(0, 1 - (time - nodAt) / 1100);
-  const breath = Math.sin(time / 1300) * 0.35;
-  const cx = cols / 2, cy = rows * 0.42;
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      // Bright cells sit closer to the viewer, so they lean further.
-      const depth = grid[y * cols + x];
-      let sx = x - leanX * (0.4 + depth), sy = y - leanY * (0.4 + depth) - breath * (1 - y / rows);
-      if (nod) {
-        const distance = Math.hypot(x - cx, (y - cy) * 1.8);
-        sy += Math.sin(distance * 0.32 - (1 - nod) * 16) * nod * 1.6;
-      }
-      const gx = Math.round(sx), gy = Math.round(sy);
-      if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) continue;
-      const value = grid[gy * cols + gx];
-      const glyph = Math.min(RAMP.length - 1, Math.floor(value * RAMP.length));
-      if (!glyph) continue;
-      const tone = Math.min(TONES - 1, Math.floor(value * TONES));
-      context.drawImage(atlas, glyph * CELL_W * ratio, tone * CELL_H * ratio, CELL_W * ratio, CELL_H * ratio,
-        x * CELL_W * ratio, y * CELL_H * ratio, CELL_W * ratio, CELL_H * ratio);
-    }
-  }
+export function mountPortrait(target){
+ unmountPortrait();host=target;host.append(effect.domElement);if(ready)host.dataset.loaded='true';
+ hint=host.parentElement.querySelector('.portrait-hint');
+ observer.observe(host);visibility.observe(host);host.addEventListener('pointermove',move);host.addEventListener('pointerleave',reset);host.addEventListener('click',turn);image.then(requestRender);
 }
-
-const canMove = () => Boolean(host?.isConnected && grid && visible && !document.hidden && !reduced.matches);
-
-function tick(now) {
-  frame = 0;
-  if (!canMove()) return;
-  const step = coarse.matches ? 80 : 50;
-  if (now - last >= step) {
-    const blend = 1 - Math.exp(-Math.min(now - last, 100) / 140);
-    last = now;
-    leanX += (targetX + Math.sin(now / 1900) * 0.6 - leanX) * blend;
-    leanY += (targetY - leanY) * blend;
-    paint(now);
-  }
-  frame = requestAnimationFrame(tick);
+export function unmountPortrait(){
+ stop();clearTimeout(hintTimer);reset();if(!host)return;
+ observer.unobserve(host);visibility.unobserve(host);host.removeEventListener('pointermove',move);host.removeEventListener('pointerleave',reset);host.removeEventListener('click',turn);effect.domElement.remove();hint=null;host=null;visible=false;
 }
-
-function sync() {
-  cancelAnimationFrame(frame);
-  frame = 0;
-  if (canMove()) frame = requestAnimationFrame(tick);
-  else if (host && grid && !document.hidden) { leanX = leanY = 0; nodAt = -Infinity; paint(); }
-}
-
-const seen = new IntersectionObserver(entries => { visible = entries.at(-1).isIntersecting; sync(); });
-const sized = new ResizeObserver(() => { rebuild(); });
-
-async function rebuild() {
-  const target = host;
-  try {
-    const image = await photo;
-    await document.fonts.load('700 7px "JetBrains Mono"').catch(() => {});
-    if (host !== target || !host || !buildGrid(image)) return;
-    host.dataset.loaded = 'true';
-    paint();
-    sync();
-  } catch { if (host) host.dataset.fallback = 'true'; }
-}
-
-function lean(event) {
-  const box = host.getBoundingClientRect();
-  targetX = ((event.clientX - box.left) / box.width - 0.5) * 5;
-  targetY = ((event.clientY - box.top) / box.height - 0.5) * 3;
-}
-function settle() { targetX = targetY = 0; }
-
-function greet() {
-  if (!hint) return;
-  nodAt = performance.now();
-  clearTimeout(hintTimer);
-  hint.parentElement.querySelector('.dialogue-live').textContent = GREETING;
-  if (reduced.matches) { hint.textContent = GREETING; return; }
-  const letters = Array.from(GREETING);
-  let index = 0;
-  const write = () => {
-    if (!hint) return;
-    hint.textContent = letters.slice(0, ++index).join('');
-    if (index < letters.length) hintTimer = setTimeout(write, 32);
-  };
-  write();
-}
-
-export function mountPortrait(target) {
-  unmountPortrait();
-  host = target;
-  canvas = document.createElement('canvas');
-  canvas.setAttribute('aria-hidden', 'true');
-  context = canvas.getContext('2d');
-  host.append(canvas);
-  hint = host.parentElement.querySelector('.portrait-hint');
-  sized.observe(host);
-  seen.observe(host);
-  host.addEventListener('pointermove', lean);
-  host.addEventListener('pointerleave', settle);
-  host.addEventListener('click', greet);
-}
-
-export function unmountPortrait() {
-  cancelAnimationFrame(frame);
-  frame = 0;
-  clearTimeout(hintTimer);
-  settle();
-  if (!host) return;
-  sized.unobserve(host);
-  seen.unobserve(host);
-  host.removeEventListener('pointermove', lean);
-  host.removeEventListener('pointerleave', settle);
-  host.removeEventListener('click', greet);
-  canvas.remove();
-  host = hint = canvas = context = grid = null;
-  visible = false;
-}
-
-reduced.addEventListener('change', sync);
-document.addEventListener('visibilitychange', sync);
+reduced.addEventListener('change',syncMotion);document.addEventListener('visibilitychange',syncMotion);
+renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();lost=true;stop();if(host)delete host.dataset.loaded;});
+renderer.domElement.addEventListener('webglcontextrestored',()=>{lost=false;if(host&&ready)host.dataset.loaded='true';syncMotion();});

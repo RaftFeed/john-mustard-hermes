@@ -200,8 +200,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - `john_runtime inspect`: bounded/read-only owner diagnostics. Active release
   is `source_revision`; business workspace Git HEAD is a different fact.
 - Dashboard: `native/scripts/john_dashboard.mjs`, `dashboard/`,
-  `src/dashboard/`, `src/db.js`; loopback 4600 behind authentication. Design rules
-  in `docs/DESIGN.md`; welcome file names match the public tunnel. Topbar hosts `Perbarui` and last-updated timestamp, hiding
+  `src/dashboard/`, `src/db.js`; loopback 4600 behind authentication. Prompt
+  view is read-only. Topbar hosts `Perbarui` and last-updated timestamp, hiding
   empty filterbars on views without filters. Knowledge > Graf Memori offers
   bounded Canvas graph (`fit()`, legible labels, folder clusters), FTS search,
   backlinks, safe reader/editor, full owner CRUD (`create`, `save`, `supersede`,
@@ -209,7 +209,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   `vault/`), `preferences/` visibility in graph, `Split`/`Fokus Graf`/`Fokus Baca`
   modes, and automatic `memory_sync` after dashboard mutations to notes,
   contacts, or vault. Preferences stay outside FTS while visible in graph and
-  backlinks.
+  backlinks. No retired hybrid modules.
 - WhatsApp notes/save-delete, contacts/save and vault/save sync existing knowledge
   nonfatally. Only hash-matching generated note mirrors may be removed on delete;
   manual edits stay protected. Owner SQLite communication preference owns a
@@ -243,7 +243,7 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
-- 2026-12-29: Dashboard remake (owner asked, style delegated): mustard on black, canvas ASCII portrait without Three.js, overview led by overdue work, side editor, phone bar. Service worker is network-first, because the old one kept serving stale files after deploys. Overlapping memory reads now wait for the index lock instead of answering 503. npm and local native tests pass; 18 browser checks pass at desktop and phone size. `test_dashboard_native` needs the VPS gate.
+- 2026-12-29: The owner rejected the mustard ASCII dashboard remake (`2d492f7`) and had it reverted the same day. Keep the monochrome look in `docs/DESIGN.md`; show a picture and get a yes before any new redesign. Two fixes stay: the network-first service worker, and overlapping memory reads wait for the index lock instead of answering 503.
 - 2026-12-28: Test speed and reliability: `secret_guard.py` patterns were quadratic on long lines (20,000 dashes took 27 s, now under 0.1 s) and must start names at a word-run edge. The stalled-stream test keeps real retries without the real backoff wait. An occupied lock raises `BlockingIOError` on Windows too, so the heartbeat tests pass there. A full VPS run takes about 100 s and is CPU bound on 2 cores, so do not parallelize it there.
 - 2026-12-28: Desktop live fixes: merged connections and reopened chats without a source label lost the owner; the second also made idle chats hold deploys. VPS 1,021 passed (7 skipped), npm 41 passed (1 skipped). Trials must restart the server and resume without a label, as the app does.
 - 2026-12-28: Added `reels` and `omaigoto` reference folders.
