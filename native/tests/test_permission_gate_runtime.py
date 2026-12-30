@@ -57,6 +57,19 @@ class PermissionGateRuntimeTests(unittest.TestCase):
         with patch('hermes_cli.lifecycle.invoke_hook', return_value=[directive]):
             return plugins.resolve_pre_tool_block(tool, args)
 
+    @patch('hermes_cli.config.load_config_readonly',
+           return_value={'john_permission_gate': {'akses': False, 'pesan': False, 'uang': False}})
+    def test_owner_toggle_skips_optional_prompts_but_deletion_still_needs_consent(self, load):
+        self.answer = 'deny'
+        self.assertIsNone(self.run_hook())
+        self.session = {'HERMES_SESSION_SOURCE': 'desktop', 'HERMES_SESSION_PROFILE': 'owner',
+                        'HERMES_BROWSER_CONTROL_PRINCIPAL': 'principal:dashboard:abc'}
+        with patch.dict('os.environ', {'JOHN_DESKTOP_PRINCIPAL': 'principal:dashboard:abc'}):
+            self.assertIsNone(self.run_hook())
+            self.assertEqual(self.sent, [])
+            self.assertIn('tidak mengizinkan', self.run_hook(tool='mcp_pay_send_delete', args={}))
+            self.assertEqual(self.sent[0]['description'], 'hapus data permanen')
+
     def test_yes_runs_one_call_and_the_next_call_asks_again(self):
         self.answer = 'always'
         self.assertIsNone(self.run_hook())

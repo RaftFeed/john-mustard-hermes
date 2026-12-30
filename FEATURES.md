@@ -718,10 +718,23 @@ effect verification. See `native/WORKFLOW.md` for exact acceptance gates.
 
 ## Owner permission and recovery - 2026-12-28
 
-- John works on the VPS with `sudo` from the owner DM. Before spending money, messaging
-  other people, permanently deleting data or changing access, he asks in that DM.
-  `ya` allows one call, `batal` or silence (5 minutes) refuses it. Groups, other people
-  and the default profile never get host tools.
+- John asks for permission in the owner DM or authenticated Desktop session.
+  `ya` allows one call. `batal` or five minutes of silence refuses it. Groups,
+  other people and the default profile never get host tools.
+- In the owner profile's `config.yaml`, each optional check defaults to `true`.
+  Set an individual key to `false` to skip that prompt for an interactive owner.
+
+  ```yaml
+  john_permission_gate:
+    uang: true   # spending money
+    pesan: true  # messaging other people
+    akses: true  # changing access or credentials
+  ```
+
+- Permanent deletion always requires permission, including mixed MCP actions.
+  Any unknown key (including `hapus`), non-boolean value, malformed section or
+  read failure keeps all checks enabled and logs a warning without config values.
+  Cron and laptop calls retain all checks, including inside wrappers.
 - The check reads command text. It prevents mistakes, not deliberate disguise: it cannot
   see inside a script file or name a button clicked by coordinates.
 - A verified local snapshot is taken before every deployment, seven are kept.

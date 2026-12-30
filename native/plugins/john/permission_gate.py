@@ -381,12 +381,14 @@ def _classify_host(tool, args, owner_ids, session_id):
         return _labels(text, quoted=True) if tool == 'computer_use' or _INTERACT.search(text) else []
     if tool.startswith('mcp_'):
         name = tool.lower()
+        findings = []
         for kind, words in (('uang', 'pay|payment|purchase|checkout|order|charge|refund|subscribe'),
                             ('pesan', 'send|reply|post_message|publish|tweet'),
                             ('hapus', 'delete|drop|destroy|purge'),
                             ('akses', 'invite|grant|revoke|token|secret|permission')):
             if re.search(rf'(?:^|_)(?:{words})(?:_|$)', name):
-                return [Finding(kind, _short(tool + ' ' + json.dumps(args, ensure_ascii=False, default=str)))]
+                findings.append(Finding(kind, _short(tool + ' ' + json.dumps(args, ensure_ascii=False, default=str))))
+        return findings
     return []
 
 
@@ -401,7 +403,11 @@ def wrapped_calls(args):
                     inner = json.loads(inner)
                 except ValueError:
                     inner = {}
-            yield call['name'], inner if isinstance(inner, dict) else {}
+            inner = inner if isinstance(inner, dict) else {}
+            if call['name'] == WRAPPER:
+                yield from wrapped_calls(inner)
+            else:
+                yield call['name'], inner
 
 
 def _is_host_tool(name):
@@ -448,6 +454,23 @@ def owner_context(home, read_session, owner_config):
     return owner_present(read_session, owner_config)
 
 
+def _disabled_categories():
+    try:
+        from hermes_cli.config import load_config_readonly
+        settings = load_config_readonly().get('john_permission_gate', {})
+        if isinstance(settings, dict) and all(
+            key in ('uang', 'pesan', 'akses') and type(value) is bool
+            for key, value in settings.items()
+        ):
+            return {key for key, enabled in settings.items() if not enabled}
+    except Exception:
+        # Loader errors can include private configuration values.
+        logger.warning('Cannot read john_permission_gate, keeping all checks enabled')
+        return set()
+    logger.warning('Invalid john_permission_gate, keeping all checks enabled')
+    return set()
+
+
 def guard(tool_name='', args=None, session_id='', *, home=None, read_session=None, owner_config=None,
           gate_ready=None, **_ignored):
     """pre_tool_call hook. Hermes ignores hook exceptions, so errors must block here."""
@@ -468,7 +491,8 @@ def guard(tool_name='', args=None, session_id='', *, home=None, read_session=Non
             _command_text(args or {})]
         if any(_LAPTOP_DIRECT.search(text) for text in texts):
             return {'action': 'block', 'message': LAPTOP_DIRECT_MESSAGE}
-        if any(_LAPTOP.search(text) for text in texts) and not owner_present(read_session, owner_config):
+        laptop = any(_LAPTOP.search(text) for text in texts)
+        if laptop and not owner_present(read_session, owner_config):
             return {'action': 'block', 'message': LAPTOP_OUTSIDE_MESSAGE}
         from .identity import owner_aliases
         findings = classify(tool_name, args, owner_aliases(owner_config), session_id)
@@ -476,6 +500,11 @@ def guard(tool_name='', args=None, session_id='', *, home=None, read_session=Non
             return None
         if any(item.kind == 'beku' for item in findings):
             return {'action': 'block', 'message': FROZEN_MESSAGE}
+        if not laptop and 'cronjob_manage' not in names and owner_present(read_session, owner_config):
+            disabled = _disabled_categories()
+            findings = [item for item in findings if item.kind not in disabled]
+            if not findings:
+                return None
         kinds = list(dict.fromkeys(item.kind for item in findings))
         if not (human_gate_installed() if gate_ready is None else gate_ready):
             return {'action': 'block', 'message': ERROR_MESSAGE}

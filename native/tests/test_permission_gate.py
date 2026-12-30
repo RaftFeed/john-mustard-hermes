@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
 from john import permission_gate as gate  # noqa: E402
@@ -164,6 +164,65 @@ class OtherToolTests(unittest.TestCase):
     def test_mcp_names(self):
         self.assertEqual(kinds('mcp_gmail_send_email', {}), {'pesan'})
         self.assertEqual(kinds('mcp_shop_list_items', {}), set())
+
+
+class ToggleTests(unittest.TestCase):
+    def setUp(self):
+        config = Mock()
+        self.load = config.load_config_readonly
+        self.enterContext(patch.dict(sys.modules, {'hermes_cli.config': config}))
+
+    def test_independent_defaults_and_reload(self):
+        tools = {'uang': 'mcp_shop_pay', 'pesan': 'mcp_mail_send', 'akses': 'mcp_team_invite'}
+        for disabled in tools:
+            config = {'john_permission_gate': {disabled: False}}
+            self.load.return_value = config
+            for kind, tool in tools.items():
+                if kind == disabled:
+                    self.assertIsNone(call(tool, {}, ready=False))
+                else:
+                    self.assertEqual(call(tool, {})['rule_key'], 'john_gate:' + kind)
+            self.assertEqual(config, {'john_permission_gate': {disabled: False}})
+        self.load.return_value = {}
+        self.assertEqual(call('mcp_team_invite', {})['action'], 'approve')
+
+    def test_invalid_section_or_load_failure_keeps_every_gate(self):
+        for section in (None, [], {'uang': False, 'pesan': 'false'}, {'uang': False, 'akses': 0},
+                        {'uang': False, 'akses': None}, {'uang': False, 'private-marker': True},
+                        {'uang': False, 'hapus': False}, {'uang': False, 'hapus': True}):
+            self.load.return_value = {'john_permission_gate': section}
+            with self.assertLogs(gate.logger, 'WARNING') as logs:
+                self.assertEqual(call('mcp_shop_pay', {})['rule_key'], 'john_gate:uang')
+            self.assertNotIn('private-marker', str(logs.output))
+
+        self.load.side_effect = RuntimeError('private-marker')
+        with self.assertLogs(gate.logger, 'WARNING') as logs:
+            self.assertEqual(call('mcp_shop_pay', {})['rule_key'], 'john_gate:uang')
+        self.assertNotIn('private-marker', str(logs.output))
+
+    def test_mixed_deletion_survives_filter_and_prompt_stays_ordered(self):
+        self.load.return_value = {'john_permission_gate': {'uang': False, 'pesan': False, 'akses': True}}
+        args = {'calls': [{'name': 'mcp_shop_pay'}, {'name': 'mcp_mail_send_delete'},
+                          {'name': 'mcp_team_invite'}, {'name': 'mcp_shop_pay_drop'}]}
+        result = call('tool_call', args)
+        self.assertEqual(result['rule_key'], 'john_gate:hapus+akses')
+        self.assertEqual(result['message'].splitlines()[0], 'hapus data permanen dan ubah akses atau kredensial')
+        self.assertNotIn('mcp_shop_pay {}', result['message'])
+        self.assertEqual(call('tool_call', args, ready=False)['message'], gate.ERROR_MESSAGE)
+
+    def test_full_policy_outside_interactive_owner_and_on_laptop(self):
+        self.load.return_value = {'john_permission_gate': {'akses': False, 'pesan': False}}
+        for session in ({}, {**DM, 'HERMES_CRON_SESSION': '1'}):
+            self.assertEqual(call('mcp_team_invite', {}, session=session)['action'], 'approve')
+        self.assertEqual(call('mcp_team_invite', {}, home=Path('/srv/home'))['message'], gate.OUTSIDE_MESSAGE)
+        self.assertEqual(call('write_file', {'path': gate.FROZEN_FILE})['message'], gate.FROZEN_MESSAGE)
+        self.assertEqual(call('cronjob_manage', {'action': 'create', 'deliver': 'other'})['action'], 'approve')
+        laptop = {'command': "laptop run 'net user x /add'"}
+        wrapped = {'name': 'terminal', 'arguments': json.dumps(laptop)}
+        for tool, args in (('terminal', laptop), ('tool_call', wrapped),
+                           ('tool_call', {'name': 'tool_call', 'args': wrapped})):
+            self.assertEqual(call(tool, args)['rule_key'], 'john_gate:akses')
+        self.load.assert_not_called()
 
 
 class GuardTests(unittest.TestCase):
