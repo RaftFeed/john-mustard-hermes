@@ -15,6 +15,35 @@ from john.identity import Caller
 
 
 class VerificationTests(unittest.TestCase):
+    def test_settle_commits_board_title_as_one_argument(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            w = Workflow(home / 'workflow.db')
+            self.addCleanup(w.close)
+            w.enqueue(Caller('12345', ('12345',), True), 'request',
+                      '  Perbaiki\n `agenda`\x00\t$(date)  ', 'Local changes')
+            row = w.claim()
+            task = home / row['task_id']
+            (task / 'worktree' / '.git').mkdir(parents=True)
+            (task / f"worker-ok-{row['attempt']}").touch()
+            (task / 'started-steering.json').write_text(row['steering'])
+            with patch('john.workflow_supervisor.command', return_value='changed') as command, \
+                    patch('john.workflow_supervisor._sync_planned_scope', side_effect=AssertionError('stop')):
+                with self.assertRaisesRegex(AssertionError, 'stop'):
+                    automatic_settle(w, home, home, row, {})
+            self.assertEqual(command.call_args.args[0][-3:],
+                             ['commit', '-m', 'fix(john): Perbaiki agenda $(date) ' + row['task_id']])
+
+    def test_commit_message_sanitizes_and_bounds_title(self):
+        from john.workflow_supervisor import _commit_message
+        for title in (None, 42, '', ' \r\n`\x07\u202e'):
+            self.assertEqual(_commit_message(title, 't_12345678'),
+                             'fix(john): prepare owner request t_12345678')
+        self.assertEqual(_commit_message('feat(wa)!: Rilis [skip ci] token=abc', 't_12345678'),
+                         'feat(wa)!: Rilis [redacted] t_12345678')
+        self.assertEqual(_commit_message('a' * 200, 't_12345678'),
+                         'fix(john): ' + 'a' * 50 + ' t_12345678')
+
     def test_operator_finish_rejects_worker_written_done_receipt(self):
         import importlib.util
         script = Path(__file__).parents[1] / 'scripts/workflow_operator.py'

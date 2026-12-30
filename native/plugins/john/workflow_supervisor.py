@@ -12,7 +12,7 @@ import time
 
 from .identity import owner_aliases
 from .locks import exclusive_lock
-from .workflow import PLAN_LIMIT, Workflow, approval_binding
+from .workflow import PLAN_LIMIT, Workflow, approval_binding, display
 from .workflow_verify import NetworkTransient, systemd_environment, transient_remote_error
 
 
@@ -1536,6 +1536,18 @@ def settle_vps_job(workflow, home, root, row, settings):
     workflow.finish(row['task_id'], evidence)
 
 
+def _commit_message(title, task_id):
+    title = title if isinstance(title, str) else ''
+    title = ''.join(c if c.isprintable() else ' ' for c in title.replace('`', ''))
+    title = re.sub(r'\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]', '', display(title), flags=re.I)
+    title = ' '.join(title.split())
+    if not title:
+        return 'fix(john): prepare owner request ' + task_id
+    if not re.match(r'^[a-zA-Z][\w-]*(?:\([^)]+\))?!?: ', title):
+        title = 'fix(john): ' + title
+    return title[:71 - len(task_id)].rstrip() + ' ' + task_id
+
+
 def automatic_settle(workflow, home, root, row, settings):
     """Normal exit/watchdog only. Boot recovery deliberately never calls this.
 
@@ -1552,9 +1564,12 @@ def automatic_settle(workflow, home, root, row, settings):
                 raise RuntimeError('Worker interrupted or instructions changed.')
             command(['git', '-C', str(work), 'add', '-A'])
             if command(['git', '-C', str(work), 'diff', '--cached', '--name-only']):
+                title = _row_value(row, 'title', None)
+                if title is None:
+                    title = getattr(workflow.board.get_task(workflow.db, row['task_id']), 'title', None)
                 command(['git', '-C', str(work), '-c', 'user.name=John Workflow',
                          '-c', 'user.email=john-workflow@localhost', 'commit', '-m',
-                         'fix(john): prepare owner request ' + row['task_id']])
+                         _commit_message(title, row['task_id'])])
             _sync_planned_scope(task, workflow, row)
             if not rebase_onto_main(task):
                 with workflow.transaction():
