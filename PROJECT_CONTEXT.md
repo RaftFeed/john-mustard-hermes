@@ -95,6 +95,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 
 ## Current Runtime and Code Map
 
+- WhatsApp outbound (`mentions.py`) cuts internal `shared_delivery._LABEL` echoes and repeated long blocks before chunking. Only ordinary replies get a fallback. Bridge and standalone reject fully blocked text or captions without a delivery receipt.
 - `native/plugins/john/`: identity/store, business tools, media, persona,
   inbound hooks, delivery, heartbeat/reflection/learning/evolution.
 - `john_hour`: daily context resets at 00:00 WIB with 30-minute midnight

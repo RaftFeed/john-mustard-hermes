@@ -27,6 +27,7 @@ from john.mentions import (
     remember_chat_participants,
     resolve_outbound_mentions,
 )
+from john.shared_delivery import _LABEL
 from john.tools import execute
 
 
@@ -643,6 +644,68 @@ class MentionResolutionTests(unittest.TestCase):
         for non_marker in ('gw ngeluarin [NO_REPLY]', 'NO_REPLY berarti diam', '', '   ', None, '[NO_REPLY'):
             self.assertFalse(is_bare_silence_marker(non_marker), msg=repr(non_marker))
 
+    def test_response_guard_marker_and_repeated_blocks(self):
+        from john.mentions import sanitize_whatsapp_response as clean
+
+        prefix = _LABEL.split('.')[0]
+        for marker in (_LABEL, prefix, '```\n' + prefix, '> **' + prefix.upper() + '**',
+                       '```text\n' + prefix + '\n```', prefix.replace(' ', '  \n> ')):
+            self.assertEqual(clean('Jawaban.\n' + marker + ' @secret'), 'Jawaban.')
+            self.assertEqual(clean(marker), 'Maaf, jawabanku tadi kepotong. Bisa ulangi pertanyaannya?')
+        block = 'Kalimat panjang untuk pengujian. ' * 4
+        for repeated in (block * 3, '\n'.join([block] * 3),
+                         '\n\n'.join([block[:65] + '\n' + block[65:]] * 3)):
+            result = clean('Awal\n' + repeated + '\nAkhir')
+            self.assertEqual(result.replace('\n', ''), 'Awal' + block + 'Akhir')
+            self.assertEqual(clean(result), result)
+        self.assertEqual(clean(f'{block}\nUnik\n{block}\nPenutup'), f'{block}\nUnik\nPenutup')
+        for unchanged in ('NO_REPLY', '', block, block * 2, 'singkat\n' * 4,
+                          '\n'.join(f'_{i}._ 🟡 {block} Hari ini {i}' for i in range(50))):
+            self.assertEqual(clean(unchanged), unchanged)
+
+    def test_response_guard_before_chunking_and_transport(self):
+        import asyncio
+        from john.mentions import _patch_whatsapp_adapter
+
+        sent = []
+
+        class Adapter:
+            async def send(self, chat_id, content, **kwargs):
+                for i in range(0, len(content), 12):
+                    await self._post_bridge_message('send', {'message': content[i:i+12]}, timeout=1)
+
+            async def _post_bridge_message(self, path, payload, *, timeout):
+                sent.append(payload.get('message', payload.get('caption')))
+
+        async def standalone(config, chat, message, **kwargs):
+            sent.append((message, kwargs['caption']))
+
+        mod = SimpleNamespace(_standalone_send=standalone, to_whatsapp_jid=str)
+        _patch_whatsapp_adapter(Adapter, mod)
+        methods = Adapter.send, Adapter._post_bridge_message, mod._standalone_send
+        _patch_whatsapp_adapter(Adapter, mod)
+        self.assertEqual(methods, (Adapter.send, Adapter._post_bridge_message, mod._standalone_send))
+        adapter = Adapter()
+        block = 'x' * 120
+        asyncio.run(adapter.send('chat', content=block * 3 + _LABEL))
+        self.assertEqual(''.join(sent), block)
+        sent.clear()
+        with patch('john.mentions.resolve_outbound_mentions', side_effect=AssertionError):
+            self.assertFalse(asyncio.run(adapter.send('chat', _LABEL)).success)
+            for path, key in [('send', 'message'), ('send-media', 'caption')]:
+                payload = {'chatId': 'chat', key: _LABEL + '@secret'}
+                self.assertFalse(asyncio.run(adapter._post_bridge_message(path, payload, timeout=1)).success)
+            for message, caption in [(_LABEL, None), ('ok', _LABEL)]:
+                result = asyncio.run(mod._standalone_send(None, 'chat', message, caption=caption))
+                self.assertIn('error', result)
+                self.assertFalse(result.get('success'))
+            self.assertEqual(sent, [])
+            asyncio.run(adapter._post_bridge_message(
+                'send-media', {'caption': 'aman' + _LABEL + '@secret', 'chatId': 'chat'}, timeout=1))
+            self.assertEqual(sent.pop(), 'aman')
+            asyncio.run(mod._standalone_send(None, 'chat', 'ok' + _LABEL, caption='foto' + _LABEL))
+            self.assertEqual(sent, [('ok', 'foto')])
+
     def test_install_silence_guard_rejects_unexpected_silence_and_allows_post_tag_or_machinery(self):
         import asyncio
 
@@ -690,6 +753,15 @@ class MentionResolutionTests(unittest.TestCase):
                     agent_result, src, [], None, 'sess', 'qk', 1, 's1', 'whatsapp', 0.0,
                     persist_user_display_kind=kind, reply_expected=reply_expected,
                 ))
+
+            echo = {'final_response': _LABEL, 'messages': msgs}
+            self.assertEqual(call(echo), ('Maaf, jawabanku tadi kepotong. Bisa ulangi pertanyaannya?', False, msgs))
+            self.assertEqual(call(echo, src=tg_group), (_LABEL, False, msgs))
+            self.assertEqual(call(echo, reply_expected=False), ('', True, msgs))
+            with patch.object(fake_gateway.session_context, 'get_session_env', return_value='1'):
+                self.assertEqual(call(echo), ('', True, msgs))
+            record_direct_tag_send(self.group_id)
+            self.assertEqual(call(echo), ('', True, msgs))
 
             # Post-john_tag_members [NO_REPLY] and NO_REPLY turn into clean intentional silence.
             for marker in ('[NO_REPLY]', 'NO_REPLY'):

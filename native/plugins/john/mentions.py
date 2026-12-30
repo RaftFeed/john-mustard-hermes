@@ -12,6 +12,7 @@ import threading
 import time
 
 from .identity import read_profile_env as _read_profile_env
+from .shared_delivery import before_delivery_marker
 
 logger = logging.getLogger(__name__)
 
@@ -652,6 +653,73 @@ def _turn_delivered_direct_tag(agent_messages):
     return False
 
 
+_ECHO_FALLBACK = 'Maaf, jawabanku tadi kepotong. Bisa ulangi pertanyaannya?'
+_BLOCKED = 'Blocked internal delivery context'
+_MIN_BLOCK = 120
+
+
+def _collapse_blocks(text):
+    # Match whole lines so common prefixes of different agenda items survive.
+    text = re.sub(r'(?m)^(.{120,}?)(?:\1){2,}', r'\1', text)
+    lines = text.split('\n')
+    seen = {}
+    kept = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        start = seen.get(line)
+        size = 0
+        if start is not None:
+            while (start + size < len(kept) and i + size < len(lines)
+                   and kept[start + size] == lines[i + size]):
+                size += 1
+            while size and not lines[i + size - 1]:
+                size -= 1
+        if not size or len('\n'.join(lines[i:i + size])) < _MIN_BLOCK:
+            if line.strip():
+                seen[line] = len(kept)
+            kept.append(line)
+            i += 1
+            continue
+
+        # Adjacent pairs alone may be deliberate. Require a third copy.
+        end = i + size
+        copies = 2
+        while end < len(lines):
+            following = end
+            while following < len(lines) and not lines[following]:
+                following += 1
+            if lines[following:following + size] != lines[i:i + size]:
+                break
+            copies += 1
+            end = following + size
+        if not any(kept[start + size:]) and copies == 2:
+            kept.extend(lines[i:end])
+        else:
+            while kept and not kept[-1]:
+                kept.pop()
+        i = end
+    return '\n'.join(kept)
+
+
+def sanitize_whatsapp_response(text, *, fallback=_ECHO_FALLBACK):
+    if not isinstance(text, str) or not text.strip():
+        return text
+    text = before_delivery_marker(text)
+    while len(text) >= 2 * _MIN_BLOCK:
+        clean = _collapse_blocks(text)
+        if clean == text:
+            break
+        text = clean
+    return text or fallback
+
+
+def _blocked_send_result(wa_mod):
+    from types import SimpleNamespace
+    result = getattr(wa_mod, 'SendResult', SimpleNamespace)
+    return result(success=False, error=_BLOCKED)
+
+
 def _suppressed_send_result(wa_mod, reason=''):
     send_result_cls = getattr(wa_mod, 'SendResult', None)
     if send_result_cls is not None:
@@ -665,11 +733,33 @@ def _suppressed_send_result(wa_mod, reason=''):
 
 def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
     """Patch *WhatsAppAdapter* (and optional *wa_mod*) idempotently."""
+    original_send = getattr(WhatsAppAdapter, 'send', None)
+    if original_send and not getattr(original_send, '_john_outbound_mentions', False):
+
+        @wraps(original_send)
+        async def send(self, chat_id, content, *args, **kwargs):
+            clean = sanitize_whatsapp_response(content, fallback='')
+            if content and not clean:
+                return _blocked_send_result(wa_mod)
+            return await original_send(self, chat_id, clean, *args, **kwargs)
+
+        send._john_outbound_mentions = True
+        WhatsAppAdapter.send = send
+
     original_post = getattr(WhatsAppAdapter, '_post_bridge_message', None)
     if original_post is not None and not getattr(original_post, '_john_outbound_mentions', False):
 
         @wraps(original_post)
         async def post_bridge_message(self, path, payload, *, timeout):
+            if path in ('send', 'send-media') and isinstance(payload, dict):
+                key = 'message' if path == 'send' else 'caption'
+                raw = payload.get(key)
+                if isinstance(raw, str):
+                    clean = before_delivery_marker(raw)
+                    if raw and not clean:
+                        return _blocked_send_result(wa_mod)
+                    if clean != raw:
+                        payload = {**payload, key: clean}
             if path == 'send' and isinstance(payload, dict):
                 msg_text = str(payload.get('message') or '').strip()
                 chat_id = str(payload.get('chatId') or '')
@@ -744,6 +834,11 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
         @wraps(original_standalone)
         async def standalone_send(pconfig, chat_id, message, *, thread_id=None, media_files=None,
                                   force_document=False, caption=None, mentions=None):
+            body = sanitize_whatsapp_response(message, fallback='')
+            clean_caption = sanitize_whatsapp_response(caption, fallback='')
+            if (message and not body) or (caption and not clean_caption):
+                return {'error': _BLOCKED}
+            message, caption = body, clean_caption
             if isinstance(message, str) and not media_files and is_bare_silence_marker(message):
                 logger.warning('Suppressed unexpected standalone %r for %s', message.strip(), chat_id)
                 return {'success': True, 'messageId': 'suppressed', 'suppressed': True}
@@ -822,15 +917,21 @@ def install_silence_guard():
 
         delivered_tag = bool(not is_cron and _turn_delivered_direct_tag(agent_messages))
         raw_final = str(agent_result.get('final_response') or '').strip()
+        blocked = False
         if not is_bare_silence_marker(raw_final):
             if delivered_tag and chat_id:
                 clear_direct_tag_suppression(chat_id)
                 logger.info('Suppressed duplicate post-tag text response for %s before chunking', chat_id)
                 return '', True, agent_messages
-            return response, intentional_silence, agent_messages
+            clean = sanitize_whatsapp_response(response, fallback='')
+            if clean or not response:
+                return clean, intentional_silence, agent_messages
+            blocked = True
 
         if not is_cron and chat_id and (consume_direct_tag_suppression(chat_id) or delivered_tag):
             clear_direct_tag_suppression(chat_id)
+            if blocked:
+                return '', True, agent_messages
             logger.info('Suppressed post-tag silence marker %r for %s', raw_final, chat_id)
             return '', True, agent_messages
 
@@ -850,6 +951,10 @@ def install_silence_guard():
         except Exception:
             allowed = False
 
+        if blocked:
+            if intentional_silence or allowed or is_cron:
+                return '', True, agent_messages
+            return _ECHO_FALLBACK, False, agent_messages
         if allowed or is_cron:
             return response, intentional_silence, agent_messages
 
