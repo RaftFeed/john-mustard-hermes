@@ -8,10 +8,25 @@ from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
+import tempfile
 import time
 import uuid
 import re
 import sqlite3
+
+
+PLAN_LIMIT = 256 * 1024
+
+
+def save_markdown(target, data):
+    stream = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(data)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def display(value, limit=240):
@@ -30,7 +45,16 @@ STATE_LABELS = {'queued': 'Mengantre', 'starting': 'Menyiapkan worker', 'running
                 'awaiting_approval': 'Menunggu persetujuan', 'approved': 'Disetujui',
                 'publishing': 'Menerbitkan ke main', 'deploying': 'Menunggu deploy resmi',
                 'completed': 'Selesai terverifikasi', 'cancelled': 'Dibatalkan'}
-STAGE_LABELS = {'autonomous': 'Antrean otomatis', 'john_audited': 'Lulus audit John',
+PLAN_FAILURES = {
+    'plan_worker_failed': 'Worker perencanaan gagal',
+    'plan_output_missing': 'Worker belum mengembalikan rencana',
+    'plan_output_invalid': 'Format rencana tidak valid',
+    'plan_stale': 'Arahan berubah saat rencana disusun',
+    'plan_workspace_changed': 'Isi repo berubah atau tidak bisa diverifikasi',
+    'plan_artifact_failed': 'Rencana gagal disimpan',
+}
+STAGE_LABELS = {**PLAN_FAILURES, 'plan_ready': 'Rencana siap ditinjau', 'planning': 'Menyusun rencana',
+                'autonomous': 'Antrean otomatis', 'john_audited': 'Lulus audit John',
                 'audit_revision': 'John meminta revisi', 'audit_unavailable': 'Audit John belum tersedia',
                 'audit_rejected': 'Kandidat ditolak John', 'audit_stale': 'Arahan berubah saat audit',
                 'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker',
@@ -135,6 +159,7 @@ class Workflow:
                 judge INTEGER NOT NULL DEFAULT 0,
                 judge_round INTEGER NOT NULL DEFAULT 0,
                 judge_findings TEXT NOT NULL DEFAULT '[]',
+                job_mode TEXT NOT NULL DEFAULT 'implement',
                 repo_mode TEXT NOT NULL DEFAULT 'john_self',
                 repo_path TEXT NOT NULL DEFAULT '',
                 repo_key TEXT NOT NULL DEFAULT 'john_self',
@@ -163,6 +188,7 @@ class Workflow:
             ('autonomous', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_round', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_findings', "TEXT NOT NULL DEFAULT '[]'"),
+            ('job_mode', "TEXT NOT NULL DEFAULT 'implement'"),
             ('repo_mode', "TEXT NOT NULL DEFAULT 'john_self'"),
             ('repo_path', "TEXT NOT NULL DEFAULT ''"),
             ('repo_key', "TEXT NOT NULL DEFAULT 'john_self'"),
@@ -337,6 +363,11 @@ class Workflow:
                     f"(batal {earlier['task_id']} atau resume {earlier['task_id']})"
                 )
         pending_network = row['stage'] == 'network_retry_pending'
+        if row['stage'] in PLAN_FAILURES:
+            blocker = PLAN_FAILURES[row['stage']]
+        if row['stage'] == 'plan_ready' and state == 'completed':
+            review['plan_sha256'] = proof.get('plan_sha256')
+            next_action = 'Kirim lampiran .md ke owner dan tunggu persetujuan sebelum implementasi'
         if pending_network:
             blocker = 'Gangguan koneksi ke repo'
             next_action = 'Tunggu supervisor mencoba lagi secara otomatis'
@@ -355,6 +386,7 @@ class Workflow:
                 'evidence': flags, 'blocker': blocker, 'next_action': next_action,
                 'attempts': row['attempt'], 'max_attempts': max_attempts,
                 'supervisor_active': proof.get('supervisor_active'),
+                'job_mode': row['job_mode'] if 'job_mode' in keys else 'implement',
                 'repo_mode': repo_mode, 'repo_path': repo_path, 'repo_name': repo_name,
                 'test_cmd': test_cmd, 'engine': engine,
                 'judge': bool(row['judge']) if 'judge' in keys else False,
@@ -384,13 +416,15 @@ class Workflow:
             return resolved.parents[2]
         return None
 
-    def enqueue(self, caller, request_key, title, body, *, judge=False,
+    def enqueue(self, caller, request_key, title, body, *, judge=False, job_mode='implement',
                 repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None, autonomous=False):
         from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, body, repo_mode, repo_path, test_cmd, engine)) or
                 not request_key or len(request_key) > 256 or not title.strip() or
                 len(title) > 240 or not body.strip() or len(body) > 24000 or
+                job_mode not in ('implement', 'plan-only') or
+                (job_mode == 'plan-only' and (judge or test_cmd.strip())) or
                 not isinstance(judge, bool) or
                 repo_mode not in {'john_self', 'vps_repo'} or
                 engine not in {'', 'codex', 'agy', 'opencode'}):
@@ -420,10 +454,10 @@ class Workflow:
                 idempotency_key='john:' + request_key, workspace_kind='scratch')
             self.db.execute(
                 'INSERT INTO john_workflow'
-                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous) '
-                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous,job_mode) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0,
-                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous)),
+                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous), job_mode),
             )
         return self.decode(self.owned(caller, ident))
 
@@ -752,6 +786,32 @@ class Workflow:
             else:
                 self.transition(row, 'running', evidence.get('stage', 'engineering'))
         return stale >= stagnant_limit or not alive
+
+    def finish_plan(self, row, directory, *, failure=None, data=None):
+        """Fence retries and steering against the same transaction as the receipt."""
+        with self.transaction():
+            current = self.db.execute('SELECT * FROM john_workflow WHERE task_id=? AND token=?',
+                                      (row['task_id'], row['token'])).fetchone()
+            if (not current or current['job_mode'] != 'plan-only' or
+                    current['state'] not in {'starting', 'running'}):
+                return
+            if not failure and not data:
+                failure = 'plan_output_missing'
+            if not failure and current['steering'] != row['steering']:
+                failure = 'plan_stale'
+            proof = {'worker_stopped': True, 'uncertain_effects': False}
+            if not failure:
+                try:
+                    save_markdown(directory / 'plan.md', data)
+                    proof['plan_sha256'] = hashlib.sha256(data).hexdigest()
+                except OSError:
+                    failure = 'plan_artifact_failed'
+            if failure:
+                proof['blocker'] = failure
+                proof['uncertain_effects'] = failure == 'plan_workspace_changed'
+            self.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                            (json.dumps(proof), row['task_id']))
+            self.transition(current, 'blocked' if failure else 'completed', failure or 'plan_ready')
 
     def finish(self, ident, evidence):
         """Operator verification is required; worker prose cannot finish a job."""

@@ -232,6 +232,13 @@ def render_deterministic(payload):
     """Clean, concise Indonesian WA notice without any LLM call."""
     kind = payload.get('kind', '')
     stage = str(payload.get('stage') or '').strip()
+    from .workflow import PLAN_FAILURES
+    if kind == 'completed' and stage == 'plan_ready':
+        title = _job_title(payload.get('title'))
+        topic = f' untuk *{title}*' if title else ''
+        return f'Lord Rafid, rencana{topic} udah siap dalam format .md. Gw tunggu persetujuan sebelum implementasi.'
+    if kind == 'blocked' and stage in PLAN_FAILURES:
+        return f'Lord Rafid, {PLAN_FAILURES[stage].lower()}.'
     judge_approved = payload.get('judge_approved') is True
     judge_stderr = sanitize_prose(payload.get('judge_stderr') or '', limit=180)
     task_id = str(payload.get('task_id') or '').strip()
@@ -499,6 +506,9 @@ def _job_title(value):
 def owner_notice(payload, home):
     kind = payload['kind']
     stage = payload.get('stage')
+    from .workflow import PLAN_FAILURES
+    if (kind == 'completed' and stage == 'plan_ready') or (kind == 'blocked' and stage in PLAN_FAILURES):
+        return render_deterministic(payload)
     if kind == 'blocked' and stage == 'network_retry_pending':
         if payload.get('network_retries') == 1:
             return 'Lord Rafid, koneksi jaringan atau DNS ke repo lagi bermasalah. Gw coba lagi dalam 2 menit.'

@@ -7,7 +7,11 @@ memulai delegasi. Dalam Opsi B, John meneruskan konteks permintaan. Untuk tugas
 nontrivial, worker memeriksa repo dan mengembalikan rencana Markdown tanpa
 mengedit berkas (`plan-only`). John mengirim lampiran `.md` dan menunggu
 persetujuan owner sebelum eksekusi. Tugas sepele boleh langsung dikerjakan.
-Perintah `delegate` dan `start` membuka
+Pilih `job_mode="plan-only"` secara eksplisit pada `delegate` atau `start`.
+Semua engine hanya bisa membaca repo. Jangan isi `test_cmd` atau aktifkan judge.
+Setelah `completed / plan_ready`, owner mengambil `plan_file` lewat `status`
+dengan ID tugas. John memeriksa SHA-256 sebelum menyalin Markdown ke scratch.
+Tanpa parameter ini, mode `implement` tetap membuka
 berkas repo selain `native/host/PERSONALITY.md`. Jalur lama `plan` dengan persetujuan manual
 tetap tersedia bila diminta. Aturan tier di bawah berlaku pada jalur manual.
 

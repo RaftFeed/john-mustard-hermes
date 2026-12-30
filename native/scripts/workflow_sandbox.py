@@ -84,9 +84,15 @@ def _mount_source(root, relative):
     return path
 
 
-def _append_john_checkout(args, work):
+def _repo_mount(job_mode):
+    if job_mode not in ('implement', 'plan-only'):
+        raise ValueError('Invalid worker mode.')
+    return '--ro-bind' if job_mode == 'plan-only' else '--bind'
+
+
+def _append_john_checkout(args, work, job_mode='implement'):
     git = _mount_source(work, '.git')
-    args.extend(['--bind', str(work), str(work), '--ro-bind', str(git), str(git)])
+    args.extend([_repo_mount(job_mode), str(work), str(work), '--ro-bind', str(git), str(git)])
     for relative in FROZEN_PATHS:
         path = _mount_source(work, relative)
         if path.is_file():
@@ -126,7 +132,7 @@ def _append_skills_mounts(args, *, include_codex=False):
         args.extend(['--ro-bind', str(skills_dir), f'{SANDBOX_CODEX_HOME}/skills/john-worker'])
 
 
-def build_worker_args(work, argv, *, home_dir=None, install_root=None):
+def build_worker_args(work, argv, *, home_dir=None, install_root=None, job_mode='implement'):
     """Build deterministic bwrap command for Codex, Agy, or OpenCode workers."""
     work = Path(work)
     task = work.parent
@@ -158,7 +164,7 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=True)
-        _append_john_checkout(args, work)
+        _append_john_checkout(args, work, job_mode)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         return args, [resolved_exe, *argv[1:]], task / 'task.md'
@@ -196,7 +202,7 @@ def build_worker_args(work, argv, *, home_dir=None, install_root=None):
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=False)
-        _append_john_checkout(args, work)
+        _append_john_checkout(args, work, job_mode)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         return [*args, *AGY_SESSION], [resolved_exe, *argv[1:]], None
@@ -361,7 +367,7 @@ def _discover_install_root():
     )
 
 
-def build_vps_worker_args(repo, task_root, argv, *, home_dir=None, install_root=None):
+def build_vps_worker_args(repo, task_root, argv, *, home_dir=None, install_root=None, job_mode='implement'):
     """Build bwrap command for an external VPS repository implementer worker."""
     repo = Path(repo).resolve()
     task = Path(task_root).resolve()
@@ -393,7 +399,7 @@ def build_vps_worker_args(repo, task_root, argv, *, home_dir=None, install_root=
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=True)
-        args.extend(['--bind', str(repo), str(repo)])
+        args.extend([_repo_mount(job_mode), str(repo), str(repo)])
         if (repo / '.git').exists():
             args.extend(['--ro-bind', str(repo / '.git'), str(repo / '.git')])
         args.extend(['--chdir', str(repo)])
@@ -434,7 +440,7 @@ def build_vps_worker_args(repo, task_root, argv, *, home_dir=None, install_root=
         if node_dir is None or not Path(resolved_exe).is_relative_to(node_dir):
             args.extend(['--ro-bind', resolved_exe, resolved_exe])
         _append_skills_mounts(args, include_codex=False)
-        args.extend(['--bind', str(repo), str(repo)])
+        args.extend([_repo_mount(job_mode), str(repo), str(repo)])
         if (repo / '.git').exists():
             args.extend(['--ro-bind', str(repo / '.git'), str(repo / '.git')])
         args.extend(['--chdir', str(repo)])
@@ -600,12 +606,12 @@ def build_ui_shot_args(site, out, pages, install_root):
             '/bin/sh', '-c', script, 'ui-shot', str(chrome), _UI_SERVER, *(quote(page) for page in pages)]
 
 
-def vps_worker(repo, task_root, argv):
+def vps_worker(repo, task_root, argv, job_mode='implement'):
     if Path(argv[0]).name == 'opencode':
-        return _opencode_worker(repo, task_root, argv, external=True)
+        return _opencode_worker(repo, task_root, argv, external=True, job_mode=job_mode)
     install_root = _discover_install_root()
     args, exec_argv, stdin_path = build_vps_worker_args(
-        repo, task_root, argv, install_root=install_root,
+        repo, task_root, argv, install_root=install_root, job_mode=job_mode,
     )
     if stdin_path is not None:
         with stdin_path.open('rb') as prompt_file:
@@ -638,7 +644,7 @@ def judge_worker(work, round_num, argv):
         subprocess.run([*args, *exec_argv], check=True)
 
 
-def worker(work, argv):
+def worker(work, argv, job_mode='implement'):
     task = work.parent
     exe_name = Path(argv[0]).name
     if exe_name in {'codex', 'agy'}:
@@ -650,7 +656,7 @@ def worker(work, argv):
              or (p / 'launchers/receive-deploy-python').is_file()),
             None,
         )
-        args, exec_argv, stdin_path = build_worker_args(work, argv, install_root=install_root)
+        args, exec_argv, stdin_path = build_worker_args(work, argv, install_root=install_root, job_mode=job_mode)
         if stdin_path is not None:
             with stdin_path.open('rb') as prompt_file:
                 subprocess.run([*args, *exec_argv], stdin=prompt_file, check=True)
@@ -659,16 +665,16 @@ def worker(work, argv):
         return
     if exe_name != 'opencode':
         raise RuntimeError('Unsupported coding worker.')
-    _opencode_worker(work, task, argv, external=False)
+    _opencode_worker(work, task, argv, external=False, job_mode=job_mode)
 
 
-def _opencode_worker(work, task, argv, *, external):
+def _opencode_worker(work, task, argv, *, external, job_mode='implement'):
     # Only provider configuration goes into the private namespace. No host
     # plugins, sessions, SSH agent, systemd socket, workflow DB or Git writes.
     provider = json.loads((Path.home() / '.config/opencode/opencode.jsonc').read_text())['provider']['9router']
     config = {'provider': {'9router': provider}, 'enabled_providers': ['9router'],
               'permission': {'*': 'deny', 'read': 'allow', 'glob': 'allow',
-                             'grep': 'allow', 'edit': 'allow', 'todowrite': 'allow',
+                             'grep': 'allow', 'edit': 'deny' if job_mode == 'plan-only' else 'allow', 'todowrite': 'allow',
                              'external_directory': {'/tmp/home/.john-worker-skills/**': 'allow',
                                                     '/tmp/home/.agents/skills/**': 'allow',
                                                     '/tmp/home/.john-coding-skills/**': 'allow'}}}
@@ -689,10 +695,10 @@ def _opencode_worker(work, task, argv, *, external):
         _append_skills_mounts(args, include_codex=False)
         if external:
             git = _mount_source(work, '.git')
-            args.extend(['--bind', str(work), str(work), '--ro-bind', str(git), str(git),
+            args.extend([_repo_mount(job_mode), str(work), str(work), '--ro-bind', str(git), str(git),
                          '--chdir', str(work)])
         else:
-            _append_john_checkout(args, work)
+            _append_john_checkout(args, work, job_mode)
         for name in ('task.md', 'steering.json'):
             args.extend(['--ro-bind', str(task / name), str(task / name)])
         subprocess.run([*args, *argv], stdin=subprocess.DEVNULL, pass_fds=(stream.fileno(),), check=True)
@@ -829,6 +835,10 @@ def checks(work, root, timeout, runtime, run):
 
 
 if __name__ == '__main__':
+    mode = 'implement'
+    if sys.argv[1:2] == ['--plan-only']:
+        mode = 'plan-only'
+        del sys.argv[1]
     if len(sys.argv) >= 6 and sys.argv[1] == '--vps-judge':
         repo = Path(sys.argv[2]).resolve(strict=True)
         task_root = Path(sys.argv[3]).resolve(strict=True)
@@ -840,7 +850,7 @@ if __name__ == '__main__':
         repo = Path(sys.argv[2]).resolve(strict=True)
         task_root = Path(sys.argv[3]).resolve(strict=True)
         attempt = int(sys.argv[4])
-        vps_worker(repo, task_root, sys.argv[5:])
+        vps_worker(repo, task_root, sys.argv[5:], job_mode=mode)
         (task_root / f'worker-ok-{attempt}').touch(exist_ok=False)
     elif len(sys.argv) >= 5 and sys.argv[1] == '--judge':
         work = Path(sys.argv[2]).resolve(strict=True)
@@ -850,5 +860,5 @@ if __name__ == '__main__':
         (work.parent / f'judge-ok-{attempt}-r{round_num}').touch(exist_ok=False)
     else:
         work = Path(sys.argv[1]).resolve(strict=True)
-        worker(work, sys.argv[3:])
+        worker(work, sys.argv[3:], job_mode=mode)
         (work.parent / ('worker-ok-' + str(int(sys.argv[2])))).touch(exist_ok=False)

@@ -33,12 +33,14 @@ Use `delegate_task` for parallel research or scraping, not for repository edits.
 
 ### Option B (worker-first)
 
-- For non-trivial or uncertain work, mark the brief `plan-only`. Ask the
+- For non-trivial or uncertain work, set `job_mode="plan-only"` on
+  `delegate` or `start`. Omit judge and test_cmd in `plan-only` mode. Ask the
   worker to inspect the repo, return a Markdown plan and stop without edits.
-  This is a brief instruction, separate from legacy `action=plan`.
-- Send the worker's plan as a `.md` attachment to the authenticated owner.
+  Brief text never selects the mode. Legacy `action=plan` is separate.
+- At `completed / plan_ready`, fetch `plan_file` via `status` with the task ID.
+  Send the worker's plan as a `.md` attachment to the authenticated owner.
   Wait for explicit owner approval of that version before requesting execution
-  with the approved plan. Route plan revisions through the same approval step.
+  with the approved plan and `job_mode="implement"`. Route plan revisions through the same approval step.
 - Only genuinely trivial work (such as a typo fix) may proceed
   directly. Keep the selected engine and repository route.
 - Audit the real implementation diff and test evidence before reporting.
@@ -52,7 +54,7 @@ again. Never modify `native/host/PERSONALITY.md`.
 
 ### Another repository
 
-Use `repo_mode=vps_repo` with an absolute Git root and an offline `test_cmd`.
+Use `repo_mode=vps_repo` with an absolute Git root. For implementation include an offline `test_cmd`.
 For a new project, create it under `~/projects/`, run `git init`, make a first
 commit, then delegate. For a UI that needs a build, include the build in
 `test_cmd` so John can look at the result. Edits stay local. Push only when the owner asks, after

@@ -55,10 +55,9 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   Keep VPS launcher targets read-only via the separate user units in `native/WORKFLOW.md`.
   Private laptop guides exclude Brain and stay outside Hermes profiles and Git.
   Coding skills go to workers only, never to John's own profile (owner, 2026-12-28).
-  `workflow_evidence.py` records guides opened, renders UI changes offline for audit and shares lessons from completed jobs within the same repo.
-  Render failures never block jobs. John tells the owner when the UI was unseen.
+  `workflow_evidence.py` records guides opened, renders UI changes offline for audit and shares lessons from completed jobs within the same repo. Render failures never block jobs. John tells the owner when the UI was unseen.
   Owner DMs announce verification, first network delay, audit, push and stops. Ordinary heartbeat reports unfinished jobs with safe reason codes and a six-hour cooldown. Deploy notices use the matching HEAD subject when supported.
-  Option B (skill guidance): John relays owner context. Workers inspect and plan first. For non-trivial work use `plan-only` without edits, then John sends the `.md` attachment and waits for owner approval before execution. Trivial edits may proceed directly.
+  Option B: use explicit `job_mode="plan-only"` on delegate/start for non-trivial work (read-only, no judge/test_cmd). At completed/plan_ready, owner status by ID yields a SHA-256 checked scratch .md. Send it and wait for approval before a new implement job. Omitted mode and historical jobs remain implement. Manual action=plan stays separate.
   Only the supervisor publishes after independent tests, optional judge and John's final chat-model audit.
   VPS repo changes stay local. See `native/admin/README.md` for root-managed verification and limited service operations installed separately from Actions.
 - DMs have private business scope; each admitted group has shared group scope.

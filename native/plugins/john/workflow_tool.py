@@ -16,7 +16,7 @@ SCHEMA = {
         ' Honor the named engine. Include goal, requested skills and '
         'acceptance tests. John coordinates and audits. Workers may edit all files except native/host/PERSONALITY.md. Tests and independent John audit '
         'are mandatory before publication, including after optional judge. Use plan only for explicit manual '
-        'approval requests (legacy restricted scope). For vps_repo specify repo_path and test_cmd. '
+        'approval requests (legacy restricted scope). For vps_repo specify repo_path and, for implementation, test_cmd. '
         'External changes remain local. Never edit or push directly from chat. '
         'For a matching job use steer. Never create competing writers on the same repo. For status yang tadi / '
         'lanjutkan / ubah instruksinya retrieve status first (recent=true includes finished jobs). Resolve exact '
@@ -33,6 +33,8 @@ SCHEMA = {
                                           'Hasil yang diharapkan, Dipertahankan, Berkas, Langkah, Tes penerimaan, Risiko. '
                                           'For vps_repo plan/start: clear engineering goal and acceptance criteria.'},
                        'scope': {'type': 'string', 'description': 'For plan: files the job may change, one repo path per line (required for john_self, optional for vps_repo).'},
+                       'job_mode': {'type': 'string', 'enum': ['implement', 'plan-only'],
+                           'description': 'delegate/start only. Default implement. For read-only planning use plan-only without judge or test_cmd. Fetch plan_file via status by id.'},
                        'repo_mode': {'type': 'string', 'enum': ['john_self', 'vps_repo'],
                            'description': "Target repo mode: 'john_self' for John repository (default) or 'vps_repo' for other allowed VPS repositories."},
                        'repo_path': {'type': 'string',
@@ -67,6 +69,11 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
         action = args.get('action')
         if action not in SCHEMA['parameters']['properties']['action']['enum']:
             raise ValueError('Aksi workflow tidak valid.')
+        mode = args.get('job_mode', 'implement')
+        if ('job_mode' in args and action not in {'delegate', 'start'}) or mode not in ('implement', 'plan-only'):
+            raise ValueError('job_mode tidak valid.')
+        if mode == 'plan-only' and (args.get('judge') or args.get('test_cmd', '').strip()):
+            raise ValueError('plan-only tanpa judge atau test_cmd.')
         if action == 'admin':
             op, unit = args.get('operation'), args.get('unit')
             if op == 'verify' and not unit:
@@ -98,6 +105,22 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                     if row is None:
                         return clarification(candidates)
                     result = workflow.summary(row)
+                    if (result['job_mode'] == 'plan-only' and result['state'] == 'completed'
+                            and result['stage'] == 'plan_ready'):
+                        from .workflow import PLAN_LIMIT
+                        ident = row['task_id']
+                        root = home.resolve() / 'runtime/engineering'
+                        path = root / ident / 'plan.md'
+                        if path.parent.parent != root:
+                            raise ValueError('ID tidak valid.')
+                        if path.resolve() != path.absolute() or not path.is_file():
+                            raise ValueError('Artefak tidak tersedia.')
+                        with path.open('rb') as stream:
+                            data = stream.read(PLAN_LIMIT + 1)
+                        if len(data) > PLAN_LIMIT or hashlib.sha256(data).hexdigest() != result['plan_sha256']:
+                            raise ValueError('Digest tidak cocok.')
+                        return json.dumps({'ok': True, 'result': result,
+                            'plan_file': write_plan_file(home, ident, data.decode('utf-8'))}, ensure_ascii=False)
             elif action == 'plan':
                 message = request_id(read_session, json.dumps(args, sort_keys=True))
                 if not message:
@@ -125,16 +148,16 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                 message = request_id(read_session, json.dumps(args, sort_keys=True))
                 if not message:
                     raise PermissionError('ID pesan transport diperlukan untuk deduplikasi.')
-                if (action == 'delegate' and args.get('repo_mode') == 'vps_repo'
+                if (mode == 'implement' and action == 'delegate' and args.get('repo_mode') == 'vps_repo'
                         and not args.get('test_cmd', '').strip()):
                     return json.dumps({'ok': False, 'error': 'Isi test_cmd untuk audit repo VPS.'})
                 result = workflow.enqueue(caller, caller.chat_id + ':' + message,
-                    args.get('title', ''), args.get('instructions', ''), autonomous=True,
+                    args.get('title', ''), args.get('instructions', ''), autonomous=True, job_mode=mode,
                     judge=bool(args.get('judge', False)),
                     repo_mode=args.get('repo_mode', 'john_self'),
                     repo_path=args.get('repo_path', ''),
                     test_cmd=(args.get('test_cmd', '').strip() or 'git diff --check HEAD'
-                              if args.get('repo_mode') == 'vps_repo' else args.get('test_cmd', '')),
+                              if mode == 'implement' and args.get('repo_mode') == 'vps_repo' else args.get('test_cmd', '')),
                     engine=args.get('engine', ''))
                 # Persist queue before schedule: a scheduling failure must not
                 # lose work or turn a retry into a second job.
@@ -167,13 +190,13 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
 
 def write_plan_file(home, ident, text):
     """Readable copy of the plan for the owner; the database copy is the one that runs."""
-    folder = Path(home) / 'cache/scratch'
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder = Path(home).resolve() / 'cache/scratch'
     target = folder / f'john-plan-{ident}.md'
-    temporary = target.with_suffix('.new')
-    temporary.write_text(text, encoding='utf-8')
-    temporary.chmod(0o600)
-    temporary.replace(target)
+    from .workflow import save_markdown
+    if folder.resolve() != folder.absolute() or target.parent != folder:
+        raise ValueError('Lokasi scratch tidak valid.')
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    save_markdown(target, text.encode('utf-8'))
     return str(target)
 
 

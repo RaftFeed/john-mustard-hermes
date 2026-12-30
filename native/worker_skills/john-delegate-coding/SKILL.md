@@ -26,10 +26,12 @@ or host access. Report missing guidance.
 3. Relay the owner's goal, observed symptoms, constraints and requested
    acceptance criteria. Leave technical planning to the worker. Exclude
    private messages, credentials and unrelated data. Track the task ID.
-4. For non-trivial or uncertain work, mark the brief `plan-only`. Send the
+4. For non-trivial or uncertain work, set `job_mode="plan-only"` on
+   `delegate` or `start`. Omit judge and test_cmd in `plan-only` mode.
+   At `completed / plan_ready`, fetch `plan_file` via `status` with the task ID. Send the
    worker's Markdown plan as a `.md` attachment to the authenticated owner.
    Wait for explicit owner approval of that version before delegating execution
-   with the approved plan. If the plan changes, repeat this step. If the plan
+   with the approved plan and `job_mode="implement"`. If the plan changes, repeat this step. If the plan
    cannot be retrieved or delivered, report the blocker and stop.
    Only genuinely trivial work may proceed directly.
 
