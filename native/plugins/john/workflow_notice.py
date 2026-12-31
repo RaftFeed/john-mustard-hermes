@@ -409,6 +409,9 @@ def payload_from_summary(row, status, *, state=None, stage=None):
         'repo_mode': status.get('repo_mode', 'john_self'),
         'repo_name': status.get('repo_name', 'john-mustard-hermes'),
         'judge_approved': judge_approved,
+        'audit_approved': (proof.get('john_audit') or {}).get('approved') is True,
+        'acceptance_verified': proof.get('acceptance_verified') is True,
+        'audit_problem': proof.get('audit_problem', ''),
         'ui_unseen': (proof.get('ui_check') or {}).get('status', 'reviewed') != 'reviewed',
         'judge_stderr': sanitize_prose(proof.get('judge_stderr') or '', limit=180),
         'task_id': ident,
@@ -495,6 +498,8 @@ def render_milestone_notice(payload, *, home=None, fallback=None, timeout=DEFAUL
     prose = sanitize_prose(raw_prose, limit=420)
     if not prose or re.search(r'(?im)^\s*[*_]*(?:Update job|Judul:|Status:|Lanjut:|Progres:)', prose):
         return default_text
+    if payload.get('audit_approved') is not True and re.search(r'(?i)\baudit', prose):
+        return default_text  # The relay may not claim an audit that is not on record.
     footer = _deterministic_footer(payload)
     if not footer:
         return prose
@@ -523,6 +528,8 @@ def owner_notice(payload, home):
         if (kind, stage) == ('running', 'independent_verification'):
             return 'Lord Rafid, gw mulai periksa perubahannya.'
         if (kind, stage) in {('approved', 'john_audited'), ('publishing', 'publishing')}:
+            if payload.get('audit_approved') is not True:
+                return 'Lord Rafid, gw mulai proses publikasi perubahannya.'
             return 'Lord Rafid, perubahannya lolos audit. Gw mulai proses publikasi.'
         if (kind, stage) == ('deploying', 'deploying'):
             return 'Lord Rafid, push ke main berhasil. Sekarang nunggu deploy resmi.'
@@ -536,6 +543,10 @@ def owner_notice(payload, home):
             'approval_invalid': 'persetujuan sebelumnya udah gak berlaku. Perlu ditinjau lagi.',
             'judge_exhausted': 'perubahannya belum lolos pemeriksaan. Mau kita revisi?',
             'handoff_failed': 'gw belum bisa mulai ngerjainnya.',
+            'audit_unavailable': {
+                'unauditable': 'kodenya udah jadi, tapi ada berkas yang gak bisa gw audit. Belum gw anggap lolos.',
+                'verifier': 'kodenya udah jadi, tapi tesnya belum bisa dijalankan. Mau gw coba lagi?',
+            }.get(payload.get('audit_problem'), 'kodenya udah jadi, tapi auditnya masih gangguan. Mau gw coba lagi?'),
         }.get(payload.get('stage'))
         if not reason and payload.get('blocker') == 'Tes belum lulus':
             reason = 'perubahannya belum lolos tes. Mau gw cek lagi?'
@@ -564,9 +575,13 @@ def owner_notice(payload, home):
         where = f' di {repo}' if repo and payload.get('repo_mode') == 'vps_repo' else ''
         title = _job_title(payload.get('title'))
         work = f'*{title}*' if title else 'perubahannya'
-        fallback = f'Lord Rafid, {work}{where} udah selesai gw kerjain dan cek.'
+        proven = payload.get('audit_approved') is True and payload.get('acceptance_verified') is True
+        fallback = (f'Lord Rafid, {work}{where} udah selesai gw kerjain dan cek.' if proven else
+                    f'Lord Rafid, {work}{where} belum punya bukti lolos audit. Jangan dianggap beres dulu.')
         if payload.get('ui_unseen'):
             fallback += '\n' + UI_UNSEEN
+        if not proven:
+            return fallback
         return render_milestone_notice(payload, home=home, fallback=fallback)
     if kind == 'awaiting_approval':
         return render_milestone_notice(payload, home=home)

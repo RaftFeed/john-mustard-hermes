@@ -43,6 +43,13 @@ def before_delivery_marker(text):
     return re.sub(r'(?m)^[> \t]*(?:```|~~~)\w*\Z', '', prefix.rstrip()).rstrip()
 
 
+def drop_imitated_label(response_text='', **_):
+    """The model sometimes invents a delivery after its reply. Sending already cuts it off;
+    without this it stays in history and later reads as a real John notice."""
+    clean = before_delivery_marker(response_text)
+    return clean if clean and clean != response_text else None
+
+
 def _remember(chat_id, text):
     """Called after transport success, back in the authorized owner profile."""
     from gateway.mirror import mirror_to_session

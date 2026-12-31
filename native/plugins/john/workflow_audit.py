@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -19,7 +20,9 @@ and new files against the requested goal and latest steering. Check correctness,
 regressions, frozen files, privilege changes, secret exposure, and test coverage.
 Do not rely on the worker or judge for approval. Reject incomplete, unsafe or
 insufficiently verified changes. skills_used lists guides the worker opened. It is
-context, never a reason to approve or reject. When screenshots are attached, each
+context, never a reason to approve or reject. binary_assets lists changed font,
+image and audio files by type, size and hash. Their file signature was checked, their
+content is not shown. Reject one only when the task does not need it. When screenshots are attached, each
 page in ui_check comes as a desktop then a phone image, rendered from static files
 without a backend, login or internet. The phone page is 390 px wide. The gray area
 and a blank strip up to 15 px beside it belong to the capture frame. Reject visible breakage caused by the patch
@@ -30,6 +33,12 @@ on what the screenshots show, empty without screenshots) and lesson (one Indones
 sentence under 240 characters that helps future work in this repository, fix first
 then cause; empty unless previous_failure or the patch proves something non-obvious)."""
 _LIMIT = 256 * 1024
+# Extension -> file signatures. Reviewed as metadata, only in external repositories.
+_ASSETS = {'.ttf': (b'\0\1\0\0', b'true'), '.otf': (b'OTTO', b'\0\1\0\0'), '.woff': (b'wOFF',), '.woff2': (b'wOF2',),
+           '.png': (b'\x89PNG\r\n\x1a\n',), '.jpg': (b'\xff\xd8\xff',), '.jpeg': (b'\xff\xd8\xff',),
+           '.gif': (b'GIF87a', b'GIF89a'), '.webp': (b'RIFF',), '.ico': (b'\0\0\1\0',),
+           '.mp3': (b'ID3', b'\xff\xfb', b'\xff\xf3', b'\xff\xf2'), '.ogg': (b'OggS',), '.wav': (b'RIFF',)}
+_ASSET_LIMIT = 20 * 1024 * 1024
 _PRIVATE_PATH = re.compile(
     r'(?i)(?:^|/)(?:\.env(?:\..*)?|\.npmrc|\.netrc|auth\.json|credentials?\.json|'
     r'id_(?:rsa|ed25519)|.*\.(?:pem|p12|key|sqlite|db))$')
@@ -40,6 +49,10 @@ _SECRET = re.compile(
     r"""|://[^/\s:@]+:[^/\s@]+@""")
 
 
+class Unauditable(RuntimeError):
+    """The candidate itself cannot be reviewed, so trying again changes nothing."""
+
+
 def _git(repo, *args):
     with tempfile.TemporaryFile() as out:
         subprocess.run(['git', '-C', str(repo), '-c', 'core.fsmonitor=false', *args],
@@ -47,8 +60,19 @@ def _git(repo, *args):
         out.seek(0)
         raw = out.read(_LIMIT + 1)
     if len(raw) > _LIMIT:
-        raise RuntimeError('Audit input too large.')
+        raise Unauditable('Audit input too large.')
     return raw.decode('utf-8')
+
+
+def _asset(path, budget):
+    """Metadata for a plain font, image or audio file, None for anything else."""
+    signatures = _ASSETS.get(path.suffix.lower())
+    if not signatures or path.stat().st_mode & 0o111 or path.stat().st_size > budget:
+        return None
+    raw = path.read_bytes()
+    if not raw.startswith(signatures):
+        return None
+    return {'type': path.suffix.lower()[1:], 'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
 
 
 def _snapshot(root, row, evidence, plan):
@@ -70,26 +94,46 @@ def _snapshot(root, row, evidence, plan):
     args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=none']
     paths = _git(repo, *args, '--name-only', '-z', *revisions, '--').split('\0')[:-1]
     if not (paths or new) or any(_PRIVATE_PATH.search(p) for p in paths + new):
-        raise RuntimeError('Missing diff or private file in audit.')
+        raise Unauditable('Missing diff or private file in audit.')
     patch = _git(repo, *args, '--full-index', *revisions, '--')
-    if (paths and not patch) or re.search(r'^Binary files .* differ$', patch, re.M):
-        raise RuntimeError('Incomplete audit diff.')
+    binary = [line.split('\t', 2)[2] for line in _git(repo, *args, '--numstat', '-z', *revisions, '--').split('\0')
+              if line.startswith('-\t-\t')]
+    if (paths and not patch) or (binary and not external):
+        raise Unauditable('Incomplete audit diff.')
+    assets, budget = {}, _ASSET_LIMIT
+    for name in binary:
+        path = repo / name
+        if not os.path.lexists(path) and path.suffix.lower() in _ASSETS:
+            assets[name] = {'deleted': True}
+            continue
+        if path.resolve(strict=True) != path or not path.is_file() or not (asset := _asset(path, budget)):
+            raise Unauditable('Incomplete audit diff.')
+        assets[name] = asset
+        budget -= asset['size']
     remaining = _LIMIT - len(patch.encode())
     additions = {}
     for name in new:
         path = repo / name
         if path.resolve(strict=True) != path or not path.is_file():
-            raise RuntimeError('Unsafe untracked path.')
+            raise Unauditable('Unsafe untracked path.')
+        if asset := _asset(path, budget):
+            assets[name] = asset
+            budget -= asset['size']
+            continue
         with path.open('rb') as stream:
             raw = stream.read(remaining + 1)
         remaining -= len(raw)
         if remaining < 0 or b'\0' in raw:
-            raise RuntimeError('Cannot fully audit untracked files.')
-        additions[name] = {'content': raw.decode('utf-8'), 'mode': path.stat().st_mode}
+            raise Unauditable('Cannot fully audit untracked files.')
+        try:
+            additions[name] = {'content': raw.decode('utf-8'), 'mode': path.stat().st_mode}
+        except UnicodeDecodeError:
+            raise Unauditable('Cannot fully audit untracked files.') from None
     payload = {
         'task_id': row['task_id'], 'attempt': row.get('attempt'), 'plan': plan,
         'steering': row.get('steering'), 'repo_mode': row.get('repo_mode', 'john_self'),
         'revisions': revisions, 'patch': patch, 'untracked': additions,
+        'binary_assets': assets,
         'tests': evidence.get('tests', []), 'judge_approved': evidence.get('judge_approved'),
         'judge_summary': evidence.get('judge_summary', ''),
         'skills_used': evidence.get('skills_used', []), 'ui_check': evidence.get('ui_check'),
@@ -102,6 +146,8 @@ def candidate_digest(root, row):
     # Stable across test and judge stages. The actual audit also binds their results.
     try:
         return hashlib.sha256(_snapshot(Path(root), dict(row), {}, '').encode()).hexdigest()
+    except Unauditable:
+        raise
     except Exception:
         raise RuntimeError('Cannot fingerprint VPS candidate.') from None
 
@@ -130,7 +176,7 @@ def audit(home, root, row, evidence, plan, images=()):
                 raise RuntimeError('Tested candidate changed.')
         payload = _snapshot(Path(root), row, evidence, plan)
         if config['api_key'] in payload or _SECRET.search(payload.replace('\\"', '"')):
-            raise RuntimeError('Possible secret in audit input.')
+            raise Unauditable('Possible secret in audit input.')
         raw = _call_reflection_llm(payload, system_prompt=_PROMPT, model=model,
                                    api_url=config['base_url'] + '/chat/completions',
                                    api_key=config['api_key'], max_tokens=1200, images=images)
@@ -145,6 +191,8 @@ def audit(home, root, row, evidence, plan, images=()):
                 'digest': hashlib.sha256(payload.encode()).hexdigest(), 'model': model,
                 'lesson': _note(result, 'lesson', config['api_key']),
                 'ui_summary': _note(result, 'ui_summary', config['api_key']) if images else ''}
+    except Unauditable:
+        raise
     except Exception:
         # Neither the request, model output nor exceptions may reach owner notices.
         raise RuntimeError('Independent John audit unavailable or invalid.') from None

@@ -265,7 +265,7 @@ def _scan_ops(store, aliases, workflow_db, now_sec):
                             proof = {}
                         stale_at = float(row['updated'] or 0) + WORKFLOW_STALE_SECONDS
                         reason = state
-                        if stage in {'network_retry_pending', 'retest_pending'}:
+                        if stage in {'network_retry_pending', 'retest_pending', 'audit_retry_pending'}:
                             due = proof.get('network_retry_at') if stage == 'network_retry_pending' else None
                             if now_sec <= (due if isinstance(due, (int, float)) else stale_at):
                                 continue

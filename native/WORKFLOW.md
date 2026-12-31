@@ -35,6 +35,9 @@ back for bounded revision. An unavailable or stale review blocks completion.
 John publishes only the audited self-update SHA. External Git projects need
 an offline test command and retain their edits locally, even on rejection.
 The audit rejects sensitive paths, binary changes and patches over 256 KiB.
+In external repositories, font, image and audio files pass as metadata (type, size,
+SHA-256) when the signature matches, the file is not executable and all of them
+stay under 20 MiB. `john_self` publishes to a public repository, so it takes no binaries.
 For the root-owned host checks see [admin setup](admin/README.md).
 
 `workflow_evidence.py` adds three observed facts to the audit. `skills_used` comes
@@ -45,6 +48,14 @@ backend or login. A failed render never blocks a job, but the owner is told that
 the appearance was not checked. A `lesson` stays in the audit receipt. The newest
 eight from completed jobs reach later workers in the same repository as hints.
 Judges stay without history.
+
+When the test runner or the audit is unavailable, `retry_audits` repeats only the
+tests and the audit after 2 and 10 minutes (`audit_retry_pending`, counted in
+`audit_retries`). It never starts the worker or uses an attempt. An approved judge
+verdict is kept while the files are unchanged. After that, or at once for files that
+cannot be audited, the job stops at `audit_unavailable` with one notice. An owner
+resume there repeats the check, not the coding. Tests always run and stay on record.
+Notices claim success only with `john_audit.approved` and `acceptance_verified`.
 
 The private library holds the laptop skills except Brain. `INDEX.md` lists the
 coding guides first. Refresh both when a laptop skill changes.
@@ -208,7 +219,7 @@ and exhausted network retries stay with the owner. A stuck job closes as
 `cancelled/auto_closed` with one notice and the queue moves on: attempts used up,
 a rebase conflict, a rejected audit or an exhausted judge. Its worktree and
 evidence stay. Never closed automatically: uncertain effects, a worker not proven
-stopped, new steering, a missing audit, and edits inside a VPS repo.
+stopped, new steering, finished work that only lacks its audit, and edits inside a VPS repo.
 
 On a gateway restart, reconcile interrupted work before any resume. A stopped or timed-out worker must never automatically replay
 mutations. Distinguish a worker interruption from a deployment in progress.

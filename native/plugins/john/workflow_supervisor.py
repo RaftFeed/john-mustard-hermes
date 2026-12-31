@@ -12,7 +12,7 @@ import time
 
 from .identity import owner_aliases
 from .locks import exclusive_lock
-from .workflow import PLAN_LIMIT, Workflow, approval_binding, display
+from .workflow import AUDIT_STAGE, PLAN_LIMIT, Workflow, approval_binding, audit_only, display
 from .workflow_verify import NetworkTransient, systemd_environment, transient_remote_error
 
 
@@ -37,6 +37,19 @@ def command(args, **kwargs):
     if args[0] in {'systemctl', 'systemd-run'}:
         kwargs.setdefault('env', systemd_environment())
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=30, **kwargs).stdout.strip()
+
+
+def changed_files(repo, limit=50):
+    """Exact names from git status. `command` strips the output, so it cannot be used here."""
+    raw = subprocess.run(['git', '-C', str(repo), 'status', '--porcelain', '-z'],
+                         check=True, capture_output=True, timeout=30).stdout.decode('utf-8', 'replace')
+    entries, files = iter(raw.split('\0')), []
+    for entry in entries:
+        if len(entry) > 3:
+            files.append(entry[3:])
+            if entry[0] in 'RC' or entry[1] in 'RC':
+                next(entries, None)  # The old name follows as its own field.
+    return files[:limit]
 
 
 def worker_unit(engine, task_id, attempt):
@@ -648,6 +661,7 @@ MAX_RETESTS = 2
 RETEST_STAGE = 'retest_pending'
 NETWORK_STAGE = 'network_retry_pending'
 NETWORK_DELAYS = (120, 600)
+AUDIT_DELAYS = (120, 600)
 RELEASE_WAIT_SECONDS = 30 * 60
 CONTEXT_FILE = 'PROJECT_CONTEXT.md'
 
@@ -1076,9 +1090,53 @@ def _format_revision_feedback(verdict):
     return '\n'.join(lines).strip() + '\n'
 
 
+def defer_audit(workflow, row, evidence, problem):
+    """Keep the finished work and schedule another check, or stop once retrying cannot help."""
+    evidence['audit_problem'] = problem
+    final = (problem == 'unauditable' or row['audit_retries'] >= len(AUDIT_DELAYS)
+             or evidence.get('uncertain_effects') is not False or evidence.get('worker_stopped') is not True)
+    workflow.db.execute('UPDATE john_workflow SET evidence=?,audit_retries=? WHERE task_id=?',
+                        (json.dumps(evidence), len(AUDIT_DELAYS) if final else row['audit_retries'], row['task_id']))
+    workflow.transition(row, 'blocked', 'audit_unavailable' if final else AUDIT_STAGE)
+
+
+def retry_audits(workflow, home, root, settings):
+    """Rerun only the tests and John's audit. The finished worker never starts again here."""
+    from .workflow_audit import candidate_digest
+    rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state='blocked' AND audit_retries<? "
+                               'ORDER BY sequence', (len(AUDIT_DELAYS),)).fetchall()
+    for row in rows:
+        proof = json.loads(row['evidence'])
+        if not audit_only(row, proof) or workflow.clock() < row['updated'] + AUDIT_DELAYS[row['audit_retries']]:
+            continue
+        started = root / row['task_id'] / 'started-steering.json'
+        current = started.is_file() and started.read_text(encoding='utf-8') == row['steering']
+        with workflow.transaction():
+            if not current:
+                workflow.transition(row, 'blocked', 'audit_stale')
+                continue
+            # Count first. A crash during the check must not repeat it forever.
+            workflow.db.execute('UPDATE john_workflow SET audit_retries=audit_retries+1 WHERE task_id=?',
+                                (row['task_id'],))
+            workflow.transition(row, 'blocked', 'worker_exit_verifying')
+            row = dict(workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone())
+        judged = proof.get('judge_approved') is True
+        if judged and 'tested_digest' in proof:
+            try:
+                judged = candidate_digest(root, row) == proof['tested_digest']
+            except RuntimeError:
+                judged = False
+        if judged:
+            settle_judge(workflow, home, root, row, settings)
+        elif row['repo_mode'] == 'vps_repo':
+            settle_vps_job(workflow, home, root, row, settings)
+        else:
+            automatic_settle(workflow, home, root, row, settings)
+
+
 def john_review(workflow, home, root, row, settings, evidence):
     """Review after tests and any optional judge. Never hold SQLite open during inference."""
-    from .workflow_audit import _SECRET, audit
+    from .workflow_audit import Unauditable, _SECRET, audit
     from .workflow_evidence import skills_used, ui_check
     from .workflow_notice import sanitize_prose
     ident = row['task_id']
@@ -1087,6 +1145,8 @@ def john_review(workflow, home, root, row, settings, evidence):
     repo = Path(_row_value(row, 'repo_path', '')) if external else root / ident / 'worktree'
     evidence['skills_used'] = skills_used(root / ident)
     evidence.pop('ui_check', None)
+    evidence.pop('audit_problem', None)
+    problem = 'auditor'
     receipt, images = ui_check(repo, 'HEAD' if external else evidence.get('baseline_sha', 'HEAD'),
                                home.parents[2] if home.name == 'owner' else home.parent)
     if receipt:
@@ -1100,9 +1160,11 @@ def john_review(workflow, home, root, row, settings, evidence):
     try:
         receipt = audit(home, root, row, {**evidence, **context}, plan,
                         **({'images': images} if images else {}))
+    except Unauditable:
+        receipt, problem = None, 'unauditable'
     except RuntimeError:
         receipt = None
-    if images and not receipt:
+    if images and not receipt and problem != 'unauditable':
         # Without working vision the code audit still decides. Record that the UI was not seen.
         images = []
         evidence['ui_check'] = {'status': 'unavailable', 'reason': 'review_failed'}
@@ -1119,7 +1181,7 @@ def john_review(workflow, home, root, row, settings, evidence):
             workflow.transition(current, 'blocked', 'audit_stale')
             return False
         if not receipt:
-            workflow.transition(current, 'blocked', 'audit_unavailable')
+            defer_audit(workflow, current, evidence, problem)
             return False
         receipt['binding'] = approval_binding(current, evidence)
         evidence['john_audit'] = receipt
@@ -1312,7 +1374,7 @@ def continue_plans(workflow, home, owners):
 
 # Stops caused by the worker or its tools, never an approval or an owner decision.
 RESUMABLE = ('worker_stopped_wait_resume', 'gateway_restarted', 'stagnant_stop_reconcile', 'worker_exit_verifying',
-             'handoff_failed', 'publish_failed', 'audit_unavailable', 'audit_stale', 'judge_failed',
+             'handoff_failed', 'publish_failed', 'audit_stale', 'judge_failed',
              'plan_worker_failed', 'plan_output_missing', 'plan_output_invalid', 'plan_stale')
 
 
@@ -1327,9 +1389,9 @@ def stuck(row, proof, settings):
     limit = settings['max_attempts']
     if row['judge']:
         limit = max(limit, settings.get('judge_max_rounds', 4))
-    # Finished work waiting for John's audit, and new owner instructions, stay open.
+    # New owner instructions stay open.
     return (row['attempt'] >= limit and row['stage'] in RESUMABLE
-            and row['stage'] not in ('audit_unavailable', 'audit_stale', 'plan_stale'))
+            and row['stage'] not in ('audit_stale', 'plan_stale'))
 
 
 def unblock_queue(workflow, settings):
@@ -1338,8 +1400,8 @@ def unblock_queue(workflow, settings):
                                'AND autonomous=1 ORDER BY sequence').fetchall()
     for row in rows:
         proof = json.loads(row['evidence'])
-        if proof.get('publish_error_code') == 'network_transient':
-            continue
+        if proof.get('publish_error_code') == 'network_transient' or audit_only(row, proof):
+            continue  # Finished work only needs its audit. A new worker run could change it.
         if stuck(row, proof, settings):
             proof['closed_from'] = row['stage']
             with workflow.transaction():
@@ -1364,7 +1426,7 @@ def owner_notices(workflow, home, origin, max_attempts, *, owners=frozenset()):
         if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed',
                                                'running', 'approved', 'publishing', 'deploying', 'cancelled'}:
             continue
-        if parts[3] == RETEST_STAGE:
+        if parts[3] in (RETEST_STAGE, AUDIT_STAGE):
             continue  # Recovers by itself; the outcome gets its own notice.
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (task_id,)).fetchone()
         if current is None or [current['state'], current['stage']] != parts[2:]:
@@ -1471,6 +1533,7 @@ def tick(home, origin):
                     temporary.replace(steering)
             release_tick(workflow, home, root, notice_origin=origin)
             continue_plans(workflow, home, owners)
+            retry_audits(workflow, home, root, settings)
             unblock_queue(workflow, settings)
             max_workers = max(1, int(settings.get('max_concurrent_workers', 3)))
             while True:
@@ -1530,10 +1593,7 @@ def settle_vps_job(workflow, home, root, row, settings):
         diff_stat = ''
         if (repo / '.git').exists():
             try:
-                porcelain = command(['git', '-C', str(repo), 'status', '--porcelain'])
-                for line in porcelain.splitlines()[:50]:
-                    if len(line) > 3:
-                        files.append(line[3:].strip())
+                files = changed_files(repo)
             except (OSError, subprocess.SubprocessError):
                 files = []
             try:
@@ -1566,21 +1626,26 @@ def settle_vps_job(workflow, home, root, row, settings):
     workflow.reconcile(row['task_id'], evidence)
 
     test_cmd = str(_row_value(row, 'test_cmd', '') or '').strip()
+    problem = ''
     if _row_value(row, 'autonomous', 0):
-        from .workflow_audit import candidate_digest
+        from .workflow_audit import Unauditable, candidate_digest
         try:
             if not test_cmd:
                 raise RuntimeError('Missing test command.')
             evidence['tested_digest'] = candidate_digest(root, row)
+        except Unauditable:
+            problem = 'unauditable'
         except RuntimeError:
-            with workflow.transaction():
-                workflow.transition(row, 'blocked', 'audit_unavailable')
-            return
+            problem = 'auditor' if test_cmd else 'verifier'
     if test_cmd:
+        # The tests run even when the audit cannot, so their result is always on record.
         try:
             exit_code, output = run_vps_test(repo, test_cmd, home, settings['test_timeout_seconds'])
-        except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+        except subprocess.SubprocessError as err:
             exit_code, output = 1, str(err)
+        except (OSError, RuntimeError):  # The test never ran, so the worker has nothing to fix.
+            exit_code, output, problem = None, '', problem or 'verifier'
+    if test_cmd and exit_code is not None:
         evidence['tests'] = [{'argv': [test_cmd[:120]], 'exit': int(exit_code)}]
         if exit_code != 0:
             evidence['blocker'] = 'verification_tests_failed'
@@ -1614,6 +1679,11 @@ def settle_vps_job(workflow, home, root, row, settings):
                     workflow.transition(current, 'blocked', 'verification_tests_failed')
             return
 
+    if problem:
+        with workflow.transaction():
+            current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
+            defer_audit(workflow, current, evidence, problem)
+        return
     evidence.pop('blocker', None)
     workflow.reconcile(row['task_id'], evidence)
     current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()

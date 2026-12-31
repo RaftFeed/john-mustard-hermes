@@ -4,8 +4,9 @@
 def register(ctx):
     from .cron_notices import install as install_cron_notices
     install_cron_notices()
-    from .shared_delivery import install
+    from .shared_delivery import drop_imitated_label, install
     install()
+    ctx.register_hook('transform_llm_output', drop_imitated_label)
     from .group_context import install_group_observer, install_group_queue_policy
     install_group_observer()
     install_group_queue_policy()

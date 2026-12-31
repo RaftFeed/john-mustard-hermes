@@ -16,6 +16,30 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 from john import reflection, workflow_evidence as facts, workflow_notice as notice, workflow_audit as review
 from john import workflow_supervisor as supervisor
+from john.identity import Caller
+from john.workflow import Workflow
+
+
+def _connect(path):
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.execute('CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT, body TEXT)')
+    return db
+
+
+def _create_task(db, *, title, body, **kwargs):
+    ident = 't_' + str(1 + db.execute('SELECT count(*) FROM tasks').fetchone()[0])
+    db.execute('INSERT INTO tasks VALUES (?, ?, ?)', (ident, title, body))
+    return ident
+
+
+BOARD = {
+    'hermes_cli': SimpleNamespace(kanban_db=SimpleNamespace(
+        create_task=_create_task, get_task=lambda db, ident: SimpleNamespace(
+            **db.execute('SELECT * FROM tasks WHERE id=?', (ident,)).fetchone()))),
+    'hermes_cli.kanban_db_connect': SimpleNamespace(connect=_connect),
+}
+FONT = b'\0\1\0\0' + b'glyphs\0' * 60_000  # Larger than the text limit.
 
 
 class JohnAuditTests(unittest.TestCase):
@@ -145,6 +169,210 @@ class JohnAuditTests(unittest.TestCase):
                     self.audit()
                 path.unlink()
         self.model.assert_not_called()
+
+    def test_font_and_image_files_are_audited_as_metadata(self):
+        logo = self.repo / 'logo.png'
+        logo.write_bytes(b'\x89PNG\r\n\x1a\n\0old')
+        self.git('add', 'logo.png')
+        self.git('commit', '-qm', 'logo')
+        logo.write_bytes(b'\x89PNG\r\n\x1a\n\0new')
+        font = self.repo / 'press start.ttf'
+        font.write_bytes(FONT)
+        self.assertTrue(self.audit()['approved'])
+        assets = json.loads(self.model.call_args.args[0])['binary_assets']
+        self.assertEqual(sorted(assets), ['logo.png', 'press start.ttf'])
+        self.assertEqual(assets[font.name], {'type': 'ttf', 'size': len(FONT),
+                                             'sha256': hashlib.sha256(FONT).hexdigest()})
+        self.assertNotIn('glyphs', self.model.call_args.args[0])
+        before = review.candidate_digest(self.root, self.row)
+        font.write_bytes(FONT[:-1] + b'x')
+        self.assertNotEqual(review.candidate_digest(self.root, self.row), before)
+
+    def test_disguised_or_executable_binaries_stay_rejected(self):
+        self.tracked.write_text('candidate')
+        for name, content, mode in (('fake.ttf', b'\x7fELF\0', 0o644), ('tool.png', b'\x89PNG\r\n\x1a\n\0', 0o755),
+                                    ('huge.ttf', FONT + bytes(review._ASSET_LIMIT), 0o644)):
+            with self.subTest(name=name):
+                path = self.repo / name
+                path.write_bytes(content)
+                path.chmod(mode)
+                with self.assertRaises(review.Unauditable):
+                    self.audit()
+                path.unlink()
+        self.model.assert_not_called()
+
+    def test_publishable_john_changes_never_carry_binary_files(self):
+        self.row['repo_mode'] = 'john_self'
+        (self.repo / 'font.ttf').write_bytes(FONT)
+        self.git('add', 'font.ttf')
+        self.git('commit', '-qm', 'font')
+        self.proof['local_sha'] = self.git('rev-parse', 'HEAD')
+        with self.assertRaises(review.Unauditable):
+            self.audit()
+
+    def test_changed_files_keep_exact_names(self):
+        (self.repo / 'index.html').write_text('old')
+        (self.repo / 'before.txt').write_text('same content, renamed')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'site')
+        (self.repo / 'index.html').write_text('new')
+        self.git('mv', 'before.txt', 'z after.txt')
+        (self.repo / 'art.js').write_text('x')
+        (self.repo / ' lead é.js').write_text('x')
+        self.assertTrue(subprocess.check_output(
+            ['git', '-C', str(self.repo), 'status', '--porcelain']).startswith(b' M index.html'))
+        self.assertEqual(sorted(supervisor.changed_files(self.repo)),
+                         [' lead é.js', 'art.js', 'index.html', 'z after.txt'])
+
+    def vps_job(self, *, attempt=2, judge=False):
+        self.enterContext(patch.dict(sys.modules, BOARD))
+        self.now = 1_000_000.0
+        workflow = Workflow(self.home / 'john-workflow.db', clock=lambda: self.now)
+        self.addCleanup(workflow.close)
+        self.owner = Caller('12345', ('12345',), True)
+        with patch('john.workflow_repo.validate_vps_repo', return_value=self.repo):
+            ident = workflow.enqueue(self.owner, 'k', 'Redesign portfolio', 'Build it', judge=judge, autonomous=True,
+                                     repo_mode='vps_repo', repo_path=str(self.repo), test_cmd='npm test')['task_id']
+        workflow.db.execute('UPDATE john_workflow SET attempt=? WHERE task_id=?', (attempt - 1, ident))
+        workflow.db.commit()
+        row = workflow.claim()
+        task = self.root / ident
+        task.mkdir()
+        (task / f'worker-ok-{attempt}').touch()
+        (task / 'started-steering.json').write_text(row['steering'])
+        self.tracked.write_text('implemented')
+        self.settings = {**supervisor.policy(self.home), 'max_attempts': 2, 'judge_max_rounds': 4}
+        self.tests = self.enterContext(patch.object(supervisor, 'run_vps_test', return_value=(0, 'ok')))
+        return workflow, row
+
+    def at(self, workflow, ident):
+        row = workflow.owned(self.owner, ident)
+        return row['state'], row['stage'], row['attempt']
+
+    def retry(self, workflow, seconds):
+        self.now += seconds
+        supervisor.retry_audits(workflow, self.home, self.root, self.settings)
+        supervisor.unblock_queue(workflow, self.settings)
+
+    def notices(self, workflow):
+        with patch.object(notice, '_load_relay_config', return_value=None):
+            return supervisor.owner_notices(workflow, self.home, '12345', 2)
+
+    def test_auditor_outage_retries_the_audit_without_the_worker(self):
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                self.setUp()
+                workflow, row = self.vps_job(attempt=attempt)
+                ident = row['task_id']
+                self.model.side_effect = TimeoutError()
+                supervisor.settle_vps_job(workflow, self.home, self.root, row, self.settings)
+                supervisor.unblock_queue(workflow, self.settings)
+                self.assertEqual(self.at(workflow, ident), ('blocked', 'audit_retry_pending', attempt))
+                proof = json.loads(workflow.owned(self.owner, ident)['evidence'])
+                self.assertEqual([test['exit'] for test in proof['tests']], [0])
+                self.assertEqual(self.notices(workflow), '')
+                summary = workflow.summary(workflow.owned(self.owner, ident), 2)
+                self.assertNotIn('Batas percobaan', summary['blocker'])
+                self.assertFalse(summary['can_resume'])
+                self.retry(workflow, 60)
+                self.assertEqual(self.tests.call_count, 1)
+                self.model.side_effect = None
+                self.retry(workflow, 60)
+                self.assertEqual(self.at(workflow, ident), ('completed', 'verified', attempt))
+                self.assertIn('selesai', self.notices(workflow))
+
+    def test_audit_retries_are_bounded_and_owner_can_ask_again(self):
+        workflow, row = self.vps_job()
+        ident = row['task_id']
+        self.model.side_effect = TimeoutError()
+        supervisor.settle_vps_job(workflow, self.home, self.root, row, self.settings)
+        self.retry(workflow, 120)
+        self.assertEqual(self.at(workflow, ident), ('blocked', 'audit_retry_pending', 2))
+        self.retry(workflow, 600)
+        self.assertEqual(self.at(workflow, ident), ('blocked', 'audit_unavailable', 2))
+        text = self.notices(workflow)
+        self.assertIn('audit', text)
+        self.assertNotIn('selesai', text)
+        self.assertNotIn('Batas percobaan', workflow.summary(workflow.owned(self.owner, ident), 2)['blocker'])
+        self.retry(workflow, 9999)
+        self.assertEqual(self.tests.call_count, 3)
+        self.model.side_effect = None
+        workflow.control(self.owner, ident, 'resume', max_attempts=2)
+        self.assertEqual(self.at(workflow, ident), ('blocked', 'audit_retry_pending', 2))
+        self.retry(workflow, 120)
+        self.assertEqual(self.at(workflow, ident), ('completed', 'verified', 2))
+
+    def test_broken_test_runner_is_not_a_failed_test(self):
+        workflow, row = self.vps_job(attempt=1)
+        self.tests.side_effect = OSError('sandbox missing')
+        supervisor.settle_vps_job(workflow, self.home, self.root, row, self.settings)
+        self.assertEqual(self.at(workflow, row['task_id']), ('blocked', 'audit_retry_pending', 1))
+        self.tests.side_effect = subprocess.TimeoutExpired('npm test', 1)
+        self.retry(workflow, 120)
+        self.assertEqual(self.at(workflow, row['task_id']), ('queued', 'alternate_model_reconciled', 1))
+
+    def test_unauditable_files_still_run_tests_and_stop_once(self):
+        workflow, row = self.vps_job(attempt=1)
+        (self.repo / 'blob').write_bytes(b'a\0b')
+        supervisor.settle_vps_job(workflow, self.home, self.root, row, self.settings)
+        self.retry(workflow, 9999)
+        self.assertEqual(self.at(workflow, row['task_id']), ('blocked', 'audit_unavailable', 1))
+        self.assertEqual(self.tests.call_count, 1)
+        self.assertEqual(json.loads(workflow.owned(self.owner, row['task_id'])['evidence'])['tests'][0]['exit'], 0)
+        self.assertIn('berkas', self.notices(workflow))
+
+    def test_retry_never_runs_with_uncertain_effects_or_new_instructions(self):
+        workflow, row = self.vps_job()
+        ident = row['task_id']
+        self.model.side_effect = TimeoutError()
+        supervisor.settle_vps_job(workflow, self.home, self.root, row, self.settings)
+        proof = json.loads(workflow.owned(self.owner, ident)['evidence'])
+        workflow.reconcile(ident, {**proof, 'uncertain_effects': True})
+        self.retry(workflow, 9999)
+        self.assertEqual(self.tests.call_count, 1)
+        workflow.reconcile(ident, proof)
+        workflow.control(self.owner, ident, 'steer', 'Ganti warnanya')
+        self.retry(workflow, 0)
+        self.assertEqual(self.tests.call_count, 1)
+        self.assertEqual(self.at(workflow, ident), ('blocked', 'audit_stale', 2))
+
+    def test_audit_outage_after_the_judge_keeps_the_verdict(self):
+        workflow, row = self.vps_job(judge=True)
+        ident = row['task_id']
+        with patch.object(supervisor, 'launch_judge') as launched:
+            supervisor.settle_vps_job(workflow, self.home, self.root, row, self.settings)
+            verdict = json.dumps({'approved': True, 'summary': 'Good.', 'findings': [], 'revision_instructions': ''})
+            (self.root / ident / 'judge-events-2-r1.jsonl').write_text(verdict)
+            (self.root / ident / 'judge-ok-2-r1').touch()
+            self.model.side_effect = TimeoutError()
+            supervisor.settle_judge(workflow, self.home, self.root, workflow.owned(self.owner, ident), self.settings)
+            self.assertEqual(self.at(workflow, ident), ('blocked', 'audit_retry_pending', 2))
+            self.model.side_effect = None
+            self.retry(workflow, 120)
+        self.assertEqual(self.at(workflow, ident), ('completed', 'verified', 2))
+        self.assertEqual((launched.call_count, self.tests.call_count), (1, 1))
+
+    def test_success_is_only_claimed_with_audit_and_acceptance(self):
+        ok = {'approved': True}
+        for audit, accepted, passed in ((ok, True, True), ({}, True, False), (ok, False, False),
+                                        ({'approved': False}, True, False), ({'approved': 'true'}, True, False)):
+            row = {'task_id': 't_abc', 'state': 'completed', 'stage': 'verified', 'evidence': json.dumps(
+                {'john_audit': audit, 'acceptance_verified': accepted})}
+            payload = notice.payload_from_summary(row, {'repo_mode': 'vps_repo', 'repo_name': 'demo', 'title': 'Web'})
+            with self.subTest(audit=audit, accepted=accepted), \
+                    patch.object(notice, '_load_relay_config', return_value={'model': 'm'}), \
+                    patch.object(notice, '_call_relay_llm', return_value='Web selesai! Audit lulus.') as relay:
+                text = notice.owner_notice(payload, self.home)
+                self.assertEqual('Audit lulus' in text, passed)
+                self.assertEqual(relay.called, passed)
+                self.assertEqual('udah selesai' in text or 'selesai!' in text, passed)
+        for kind, stage in (('approved', 'john_audited'), ('publishing', 'publishing')):
+            self.assertNotIn('lolos audit', notice.owner_notice({'kind': kind, 'stage': stage}, None))
+            self.assertIn('lolos audit', notice.owner_notice(
+                {'kind': kind, 'stage': stage, 'audit_approved': True}, None))
+        with patch.object(notice, '_load_relay_config', return_value={'model': 'm'}), \
+                patch.object(notice, '_call_relay_llm', return_value='Audit lulus, siap publish.'):
+            self.assertNotIn('Audit lulus', notice.render_milestone_notice({'kind': 'awaiting_approval'}))
 
     def test_optional_notes_are_cleaned_and_never_fatal(self):
         self.tracked.write_text('candidate')

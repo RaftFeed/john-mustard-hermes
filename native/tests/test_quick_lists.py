@@ -358,3 +358,9 @@ class QuickListTests(unittest.TestCase):
         self.assertIn(('post_gateway_admission', quick_lists), hooks)
         manifest = hermes_yaml.safe_load((Path(__file__).parents[1] / 'plugins/john/plugin.yaml').read_text())
         self.assertIn('post_gateway_admission', manifest['provides_hooks'])
+        # A reply that goes on to imitate John's own delivery label must not reach history.
+        from john import shared_delivery
+        clean = dict(hooks)['transform_llm_output']
+        self.assertEqual(clean(response_text='Siap.\n' + shared_delivery._LABEL + '\nAudit lulus.', turn_id='1'), 'Siap.')
+        self.assertIsNone(clean(response_text='Siap.'))
+        self.assertIn('transform_llm_output', manifest['provides_hooks'])

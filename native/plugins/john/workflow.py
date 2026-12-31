@@ -56,6 +56,7 @@ PLAN_FAILURES = {
 STAGE_LABELS = {**PLAN_FAILURES, 'plan_ready': 'Rencana siap ditinjau', 'planning': 'Menyusun rencana',
                 'autonomous': 'Antrean otomatis', 'john_audited': 'Lulus audit John',
                 'audit_revision': 'John meminta revisi', 'audit_unavailable': 'Audit John belum tersedia',
+                'audit_retry_pending': 'Menunggu tes dan audit ulang',
                 'audit_rejected': 'Kandidat ditolak John', 'audit_stale': 'Arahan berubah saat audit',
                 'queued': 'Antrean tersimpan', 'handoff': 'Menyerahkan ke worker',
                 'review': 'Kandidat lulus tes', 'approved': 'Izin sekali pakai',
@@ -80,6 +81,8 @@ STAGE_LABELS = {**PLAN_FAILURES, 'plan_ready': 'Rencana siap ditinjau', 'plannin
                 'stagnant_stop_reconcile': 'Kemajuan terhenti', 'handoff_failed': 'Worker gagal dimulai'}
 
 
+AUDIT_STAGE = 'audit_retry_pending'
+AUDIT_PROBLEMS = {'verifier': 'Tes belum bisa dijalankan', 'unauditable': 'Ada berkas yang tidak bisa diaudit'}
 APPROVAL_SECONDS = 24 * 60 * 60
 PLAN_SECTIONS = ('tujuan', 'contoh gagal', 'hasil yang diharapkan', 'dipertahankan',
                  'berkas', 'langkah', 'tes penerimaan', 'risiko')
@@ -115,6 +118,17 @@ def text_sha(text):
 def tests_passed(tests):
     return isinstance(tests, list) and bool(tests) and all(
         isinstance(t, dict) and type(t.get('exit')) is int and t['exit'] == 0 for t in tests)
+
+
+def audit_only(row, proof):
+    """The worker finished safely. Only the tests and John's audit are left to run."""
+    if (row['state'] != 'blocked' or proof.get('uncertain_effects') is not False
+            or proof.get('worker_stopped') is not True):
+        return False
+    if row['stage'] == 'worker_exit_verifying':  # The supervisor itself was interrupted.
+        return proof.get('candidate_verified') is True or (
+            row['repo_mode'] == 'vps_repo' and not proof.get('blocker'))
+    return row['stage'] in (AUDIT_STAGE, 'audit_unavailable')
 
 
 def candidate_ready(proof):
@@ -198,6 +212,7 @@ class Workflow:
             ('engine', "TEXT NOT NULL DEFAULT ''"),
             ('auto_continue', 'INTEGER NOT NULL DEFAULT 0'),
             ('auto_resumed', 'INTEGER NOT NULL DEFAULT 0'),
+            ('audit_retries', 'INTEGER NOT NULL DEFAULT 0'),
         ):
             if name not in existing_wf:
                 self.db.execute(f'ALTER TABLE john_workflow ADD COLUMN {name} {ddl}')
@@ -271,7 +286,9 @@ class Workflow:
             max_attempts = settings['max_attempts']
             if 'judge' in row.keys() and row['judge']:
                 max_attempts = max(max_attempts, int(settings.get('judge_max_rounds', 4)))
-        capped = row['attempt'] >= max_attempts
+        rechecking = audit_only(row, proof)
+        # A recheck costs no worker attempt, so the attempt limit does not apply.
+        capped = row['attempt'] >= max_attempts and not rechecking
         uncertain = proof.get('uncertain_effects', True)
         blockers = {'uncommitted_changes': 'Perubahan belum di-commit',
                     'verification_tests_failed': 'Tes belum lulus', 'main_not_pushed': 'Main belum di-push',
@@ -281,8 +298,10 @@ class Workflow:
         if state in {'awaiting_approval', 'approved', 'publishing', 'deploying', 'completed'} or (
                 proof.get('candidate_verified') and proof.get('blocker') == 'main_not_pushed'):
             blocker = ''
-        if row['stage'] in {'audit_stale', 'audit_rejected', 'audit_unavailable'}:
+        if row['stage'] in {'audit_stale', 'audit_rejected', 'audit_unavailable', AUDIT_STAGE}:
             blocker = STAGE_LABELS[row['stage']]
+        if row['stage'] == 'audit_unavailable':
+            blocker = AUDIT_PROBLEMS.get(proof.get('audit_problem'), blocker)
         if row['stage'] == 'auto_closed' and not blocker:
             blocker = STAGE_LABELS.get(proof.get('closed_from'), '')
         if state in {'blocked', 'interrupted'} and not blocker:
@@ -299,6 +318,9 @@ class Workflow:
             'cancelled': 'Tidak dilanjutkan'}.get(state, 'Periksa status')
         if state in {'blocked', 'interrupted'} and capped:
             next_action = 'Rekonsiliasi efek lalu tentukan scope baru bersama owner'
+        if rechecking:
+            next_action = ('Tunggu supervisor mengulang tes dan audit secara otomatis' if row['stage'] == AUDIT_STAGE
+                           else 'Owner dapat meminta resume; hanya tes dan audit yang diulang')
         review = {}
         if state == 'awaiting_approval':
             ident = row['task_id']
@@ -414,7 +436,8 @@ class Workflow:
                                if key in (proof.get('john_audit') or {})},
                 'skills_used': proof.get('skills_used', []), 'ui_check': proof.get('ui_check'),
                 'auto_resumed': bool(row['auto_resumed']) if 'auto_resumed' in keys else False,
-                'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped and not pending_network,
+                'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped and not pending_network
+                              and row['stage'] != AUDIT_STAGE,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
     def status(self, caller, recent=False, max_attempts=None):
@@ -613,9 +636,17 @@ class Workflow:
             elif action == 'resume':
                 if row['state'] not in {'interrupted', 'blocked'}:
                     raise ValueError('Pekerjaan tidak menunggu lanjut.')
+                proof = json.loads(row['evidence'])
+                if audit_only(row, proof):
+                    self.db.execute('UPDATE john_workflow SET audit_retries=0 WHERE task_id=?', (ident,))
+                    # Another failure after this request is news again.
+                    self.db.execute('DELETE FROM john_workflow_notices WHERE transition=?',
+                                    (f"{ident}:{row['attempt']}:blocked:audit_unavailable",))
+                    self.transition(row, 'blocked', AUDIT_STAGE)
+                    return self.decode(self.owned(caller, ident))
                 if row['attempt'] >= max_attempts:
                     raise ValueError('Batas percobaan tercapai; perlu keputusan owner untuk scope baru.')
-                if json.loads(row['evidence']).get('uncertain_effects', True):
+                if proof.get('uncertain_effects', True):
                     raise ValueError('Efek belum direkonsiliasi; jangan ulangi mutasi.')
                 self.transition(row, 'queued', 'resume_authorized')
             elif action == 'cancel':
@@ -779,7 +810,7 @@ class Workflow:
             if chosen is None:
                 return None
             token = uuid.uuid4().hex
-            self.db.execute('UPDATE john_workflow SET token=?,attempt=attempt+1 WHERE task_id=?',
+            self.db.execute('UPDATE john_workflow SET token=?,attempt=attempt+1,audit_retries=0 WHERE task_id=?',
                             (token, chosen['task_id']))
             self.transition(chosen, 'starting', 'handoff')
             claimed = dict(self.db.execute('SELECT * FROM john_workflow WHERE task_id=?',

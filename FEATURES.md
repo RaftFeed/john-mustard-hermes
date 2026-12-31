@@ -56,6 +56,8 @@ acuan milik root memerlukan [instalasi terpisah](native/admin/README.md).
 
 - **Bukti audit (`workflow_evidence.py`, 2026-12-28):** status job memuat `skills_used` (skill yang benar-benar dibuka worker menurut log tool), `ui_check` (screenshot offline ukuran desktop dan HP yang ikut dinilai saat audit), dan `lesson` (satu pelajaran per job). Pelajaran dari job yang selesai diteruskan ke worker berikutnya di repo yang sama. Kalau tampilan gagal dirender, job tetap jalan dan John bilang tampilannya belum dilihat.
 
+- **Audit ulang tanpa coding ulang (2026-12-31):** kalau alat tes atau auditor sedang gangguan, John mengulang tes dan audit saja setelah 2 lalu 10 menit. Jatah percobaan worker tidak terpakai. `lanjut` pada job yang tertahan di audit juga hanya mengulang pemeriksaan. Font, gambar dan audio di repo VPS lain diaudit lewat jenis, ukuran dan hash. Kabar selesai atau lolos audit hanya keluar kalau bukti audit dan penerimaannya ada.
+
 ## Workflow Coding, Paritas Skill Worker & Notifikasi Hybrid - 2026-12-21
 
 - **Pelacakan unit multi-engine & hardening `bwrap` (`workflow_supervisor.py`, `workflow_sandbox.py`):**
