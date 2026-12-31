@@ -73,7 +73,7 @@ STAGE_LABELS = {**PLAN_FAILURES, 'plan_ready': 'Rencana siap ditinjau', 'plannin
                 'judge_approved': 'Lulus audit judge', 'judge_exhausted': 'Batas ronde judge tercapai',
                 'engineering': 'Implementasi', 'preparing': 'Persiapan',
                 'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
-                'resume_authorized': 'Lanjut diizinkan', 'cancelled': 'Dibatalkan',
+                'resume_authorized': 'Lanjut diizinkan', 'auto_resumed': 'Dilanjutkan otomatis', 'cancelled': 'Dibatalkan',
                 'gateway_restarted': 'Restart; efek perlu diperiksa',
                 'worker_stopped_wait_resume': 'Worker berhenti',
                 'stagnant_stop_reconcile': 'Kemajuan terhenti', 'handoff_failed': 'Worker gagal dimulai'}
@@ -195,6 +195,8 @@ class Workflow:
             ('repo_key', "TEXT NOT NULL DEFAULT 'john_self'"),
             ('test_cmd', "TEXT NOT NULL DEFAULT ''"),
             ('engine', "TEXT NOT NULL DEFAULT ''"),
+            ('auto_continue', 'INTEGER NOT NULL DEFAULT 0'),
+            ('auto_resumed', 'INTEGER NOT NULL DEFAULT 0'),
         ):
             if name not in existing_wf:
                 self.db.execute(f'ALTER TABLE john_workflow ADD COLUMN {name} {ddl}')
@@ -368,6 +370,8 @@ class Workflow:
             blocker = PLAN_FAILURES[row['stage']]
         if row['stage'] == 'plan_ready' and state == 'completed':
             review['plan_sha256'] = proof.get('plan_sha256')
+            review['plan_continued'] = bool(self.db.execute(
+                'SELECT 1 FROM john_workflow WHERE request_key=?', ('plan:' + row['task_id'],)).fetchone())
             if 'origin_platform' in row.keys() and row['origin_platform'] == 'whatsapp':
                 receipt = self.db.execute(
                     'SELECT state FROM john_workflow_notices WHERE transition=?',
@@ -376,6 +380,8 @@ class Workflow:
                 next_action = 'Supervisor menangani lampiran .md. Tunggu persetujuan sebelum implementasi'
             else:
                 next_action = 'Kirim lampiran .md ke owner dan tunggu persetujuan sebelum implementasi'
+            if review['plan_continued']:
+                next_action = 'Implementasi sudah masuk antrean. Jangan buat pekerjaan duplikat'
         if pending_network:
             blocker = 'Gangguan koneksi ke repo'
             next_action = 'Tunggu supervisor mencoba lagi secara otomatis'
@@ -404,6 +410,7 @@ class Workflow:
                 'john_audit': {key: proof['john_audit'][key] for key in ('approved', 'digest', 'model', 'summary', 'lesson', 'ui_summary')
                                if key in (proof.get('john_audit') or {})},
                 'skills_used': proof.get('skills_used', []), 'ui_check': proof.get('ui_check'),
+                'auto_resumed': bool(row['auto_resumed']) if 'auto_resumed' in keys else False,
                 'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped and not pending_network,
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
@@ -425,7 +432,8 @@ class Workflow:
         return None
 
     def enqueue(self, caller, request_key, title, body, *, judge=False, job_mode='implement', origin_platform='',
-                repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None, autonomous=False):
+                repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None, autonomous=False,
+                auto_continue=False):
         from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
         if (not all(isinstance(item, str) for item in (request_key, title, body, repo_mode, repo_path, test_cmd, engine)) or
@@ -462,10 +470,11 @@ class Workflow:
                 idempotency_key='john:' + request_key, workspace_kind='scratch')
             self.db.execute(
                 'INSERT INTO john_workflow'
-                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous,job_mode,origin_platform) '
-                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous,job_mode,origin_platform,'
+                'auto_continue) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0,
-                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous), job_mode, origin_platform),
+                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous), job_mode, origin_platform,
+                 int(auto_continue)),
             )
         return self.decode(self.owned(caller, ident))
 

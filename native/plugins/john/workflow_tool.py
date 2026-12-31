@@ -35,7 +35,10 @@ SCHEMA = {
                                           'For vps_repo plan/start: clear engineering goal and acceptance criteria.'},
                        'scope': {'type': 'string', 'description': 'For plan: files the job may change, one repo path per line (required for john_self, optional for vps_repo).'},
                        'job_mode': {'type': 'string', 'enum': ['implement', 'plan-only'],
-                           'description': 'delegate/start only. Default implement. For read-only planning use plan-only without judge or test_cmd. Fetch plan_file via status by id.'},
+                           'description': 'delegate/start only. Default implement. For read-only planning use plan-only without judge or test_cmd. Fetch plan_file via status by id. '
+                                          'The supervisor sends the finished plan and queues its implementation by itself.'},
+                       'review_first': {'type': 'boolean', 'description': 'plan-only: hold implementation until the owner approves the plan. '
+                                        'Set true only when the owner asks for a plan alone or wants to review it first (default false).'},
                        'repo_mode': {'type': 'string', 'enum': ['john_self', 'vps_repo'],
                            'description': "Target repo mode: 'john_self' for John repository (default) or 'vps_repo' for other allowed VPS repositories."},
                        'repo_path': {'type': 'string',
@@ -63,7 +66,7 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
         caller.require_owner()
         if not isinstance(args, dict) or args.keys() - SCHEMA['parameters']['properties'].keys():
             raise ValueError('Argumen workflow tidak valid.')
-        bool_keys = {'recent', 'judge'}
+        bool_keys = {'recent', 'judge', 'review_first'}
         if (any(not isinstance(value, str) for key, value in args.items() if key not in bool_keys) or
                 any(key in args and not isinstance(args[key], bool) for key in bool_keys)):
             raise ValueError('Field workflow harus berupa teks.')
@@ -75,6 +78,8 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
             raise ValueError('job_mode tidak valid.')
         if mode == 'plan-only' and (args.get('judge') or args.get('test_cmd', '').strip()):
             raise ValueError('plan-only tanpa judge atau test_cmd.')
+        if 'review_first' in args and mode != 'plan-only':
+            raise ValueError('review_first hanya untuk plan-only.')
         if action == 'admin':
             op, unit = args.get('operation'), args.get('unit')
             if op == 'verify' and not unit:
@@ -142,6 +147,7 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                     return json.dumps({'ok': False, 'error': 'Isi test_cmd untuk audit repo VPS.'})
                 result = workflow.enqueue(caller, caller.chat_id + ':' + message,
                     args.get('title', ''), args.get('instructions', ''), autonomous=True, job_mode=mode,
+                    auto_continue=mode == 'plan-only' and not args.get('review_first', False),
                     origin_platform=read_session('HERMES_SESSION_PLATFORM', '') or 'desktop',
                     judge=bool(args.get('judge', False)),
                     repo_mode=args.get('repo_mode', 'john_self'),

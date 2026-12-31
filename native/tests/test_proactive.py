@@ -126,6 +126,27 @@ class ProactiveEngineTests(unittest.TestCase):
         dismiss_prompt(self.store, pid2)
         self.assertEqual(list_open_prompts(self.store), [])
 
+    def test_resolved_checkin_is_not_asked_again(self):
+        now = now_ms()
+        self.store.db.execute(
+            'INSERT INTO todos(chat_id, task, done, created_at) VALUES(?, ?, 0, ?)',
+            ('owner-fixture', 'Repasta laptop', now - 3 * 86400_000))
+        self.store.db.commit()
+
+        def asked(at=now):
+            return [s for s in collect_proactive_signals(self.store, ['owner-fixture'], now_ts=at)
+                    if s.get('source_kind') == 'undated_todo']
+
+        item, = asked()
+        ident = record_prompt(self.store, source_kind='undated_todo', ref_ids=item['ref_ids'],
+                              summary=item['summary'], fingerprint=item['fingerprint'], now_ts=now)
+        self.assertEqual(len(asked()), 1)
+        snooze_prompt(self.store, ident, minutes=60, now_ts=now)
+        self.assertEqual(asked(), [])
+        self.assertTrue(asked(now + 61 * 60_000))
+        answer_prompt(self.store, ident)
+        self.assertEqual(asked(now + 30 * 86400_000), [])
+
     def test_followup_variation_has_no_em_or_en_dash(self):
         p0 = pick_followup_phrase(0, 'overdue_check', 'tugas X')
         p1 = pick_followup_phrase(1, 'overdue_check', 'tugas X')

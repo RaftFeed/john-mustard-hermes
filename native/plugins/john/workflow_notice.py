@@ -236,6 +236,8 @@ def render_deterministic(payload):
     if kind == 'completed' and stage == 'plan_ready':
         title = _job_title(payload.get('title'))
         topic = f' untuk *{title}*' if title else ''
+        if payload.get('plan_continued'):
+            return f'Lord Rafid, rencana{topic} udah siap dalam format .md dan langsung gw kerjain.'
         return f'Lord Rafid, rencana{topic} udah siap dalam format .md. Gw tunggu persetujuan sebelum implementasi.'
     if kind == 'blocked' and stage in PLAN_FAILURES:
         return f'Lord Rafid, {PLAN_FAILURES[stage].lower()}.'
@@ -418,6 +420,8 @@ def payload_from_summary(row, status, *, state=None, stage=None):
         'verified': verified,
         'deploy_verified': flags.get('deploy') is True,
         'can_resume': status.get('can_resume') is True,
+        'auto_resumed': status.get('auto_resumed') is True,
+        'plan_continued': status.get('plan_continued') is True,
         'files': status.get('files', []),
         'file_count': status.get('file_count', 0),
         'checks': checks,
@@ -535,6 +539,8 @@ def owner_notice(payload, home):
         }.get(payload.get('stage'))
         if not reason and payload.get('blocker') == 'Tes belum lulus':
             reason = 'perubahannya belum lolos tes. Mau gw cek lagi?'
+        if not reason and payload.get('auto_resumed'):
+            reason = 'kerjaannya udah gw lanjutin sendiri sekali, tapi berhenti lagi.'
         if not reason and payload.get('can_resume'):
             reason = 'kerjaannya sempat berhenti. Mau gw lanjutin?'
         if not reason:

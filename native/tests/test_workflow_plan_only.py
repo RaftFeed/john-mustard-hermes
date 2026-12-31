@@ -72,6 +72,67 @@ class PlanOnlyTests(unittest.TestCase):
             vps.assert_not_called()
             auto.assert_not_called()
 
+    def jobs(self):
+        return self.w.db.execute('SELECT * FROM john_workflow ORDER BY sequence').fetchall()
+
+    def test_plan_continues_once_without_approval(self):
+        self.prepare(title='Plan perbaiki filter', review_first=False)
+        self.settle('plan_ready')
+        for _ in range(2):
+            supervisor.continue_plans(self.w, self.home, {'12345'})
+        plan, job = self.jobs()
+        self.assertEqual((job['state'], job['job_mode'], job['autonomous'], job['engine'], job['origin']),
+                         ('queued', 'implement', 1, 'codex', plan['origin']))
+        task = self.w.board.get_task(self.w.db, job['task_id'])
+        self.assertEqual(task.title, 'perbaiki filter')
+        self.assertIn('Investigate', task.body)
+        self.assertIn(self.plan, task.body)
+        with patch('john.outbound_wa.send_document', return_value='sent') as send:
+            self.assertEqual(supervisor.owner_notices(self.w, self.home, '12345', 2, owners={'12345'}), '')
+        self.assertIn('langsung gw kerjain', send.call_args.args[2])
+
+    def test_tick_sends_the_plan_and_starts_the_work(self):
+        self.prepare(review_first=False)
+        with patch.dict(sys.modules, {'agent.secret_scope': SimpleNamespace(get_secret=lambda *a: '12345')}), \
+                patch.object(supervisor, 'launch') as launch, \
+                patch('john.outbound_wa.send_document', return_value='sent') as send:
+            self.assertEqual(supervisor.tick(self.home, '12345'), '')
+        send.assert_called_once()
+        launch.assert_called_once()
+        self.assertEqual([row['state'] for row in self.jobs()], ['completed', 'starting'])
+
+    def test_review_first_history_and_foreign_origin_wait(self):
+        self.prepare()
+        self.settle('plan_ready')
+        supervisor.continue_plans(self.w, self.home, {'12345'})
+        self.assertEqual(len(self.jobs()), 1)
+        self.w.db.execute('ALTER TABLE john_workflow DROP COLUMN auto_continue')
+        self.w._migrate_workflow_columns()
+        supervisor.continue_plans(self.w, self.home, {'12345'})
+        self.assertEqual(len(self.jobs()), 1)
+        self.w.db.execute('UPDATE john_workflow SET auto_continue=1')
+        self.w.db.commit()
+        supervisor.continue_plans(self.w, self.home, {'99999'})
+        self.assertEqual(len(self.jobs()), 1)
+
+    def test_unusable_plan_falls_back_to_approval(self):
+        for damage in ('tampered', 'too long', 'decision'):
+            with self.subTest(damage=damage):
+                self.setUp()
+                self.prepare(review_first=False)
+                if damage == 'too long':
+                    self.events.write_text(json.dumps({'type': 'item.completed', 'item': {
+                        'type': 'agent_message', 'text': '# Rencana\n' + 'langkah panjang\n' * 2000}}))
+                if damage == 'decision':
+                    self.events.write_text(json.dumps({'type': 'item.completed', 'item': {
+                        'type': 'agent_message', 'text': '# Rencana\nBersihkan arsip.\n\n**BUTUH KEPUTUSAN:** hapus data lama?'}}))
+                self.settle('plan_ready')
+                if damage == 'tampered':
+                    (self.directory / 'plan.md').write_text('# Lain')
+                supervisor.continue_plans(self.w, self.home, {'12345'})
+                self.assertEqual(len(self.jobs()), 1)
+                self.assertIn('persetujuan', self.w.summary(self.jobs()[0])['next_action'])
+
     def test_malformed_markdown(self):
         self.prepare()
         for text in ('done', '# Heading', '# Title\nBad\x00data', '# Title\n' + 'a' * 262144):
@@ -82,7 +143,7 @@ class PlanOnlyTests(unittest.TestCase):
         self.events.write_text('malformed')
         self.settle('plan_output_invalid')
 
-    def prepare(self, engine='codex', external=False, *, title='goal'):
+    def prepare(self, engine='codex', external=False, *, title='goal', review_first=True):
         repo_args = {}
         if external:
             repo = self.home / 'repo'
@@ -90,7 +151,7 @@ class PlanOnlyTests(unittest.TestCase):
             repo_args = dict(repo_mode='vps_repo', repo_path=str(repo))
         with patch('john.workflow_repo.validate_vps_repo', return_value=self.home / 'repo'):
             result = self.tool(action='delegate', title=title, instructions='Investigate',
-                               job_mode='plan-only', engine=engine, **repo_args)
+                               job_mode='plan-only', engine=engine, review_first=review_first, **repo_args)
         self.assertTrue(result['ok'], result)
         self.assertEqual(result['result']['test_cmd'], '')
         row = self.w.claim()

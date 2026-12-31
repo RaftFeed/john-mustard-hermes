@@ -323,7 +323,7 @@ def scan_todo_and_event_checkins(store, aliases, *, now_ts=None):
             signals.append({
                 'kind': 'proactive_checkin',
                 'source_kind': 'post_event',
-                'fingerprint': f"proactive:post_event:{r['id']}",
+                'fingerprint': f"proactive:post_event:{r['id']}:{r['event_at']}",
                 'ref_ids': {'event_id': int(r['id'])},
                 'summary': clean_text(f"acara '{r['message']}'", 180),
             })
@@ -443,6 +443,11 @@ def collect_proactive_signals(store, aliases, *, email_store=None, knowledge_roo
     signals.extend(scan_todo_and_event_checkins(store, aliases, now_ts=ts))
     signals.extend(detect_cross_source_conflicts(store, aliases, email_store=email_store, now_ts=ts))
     signals.extend(scan_open_loops(store, knowledge_root=knowledge_root, now_ts=ts))
+    ensure_proactive_tables(store.db)
+    settled = {row['fingerprint'] for row in store.db.execute(
+        "SELECT fingerprint FROM proactive_prompts WHERE status IN ('answered', 'dismissed') "
+        "OR (status = 'snoozed' AND snooze_until > ?)", (ts,))}
+    signals = [item for item in signals if item.get('fingerprint') not in settled]
     for prompt in due_for_followup(store, now_ts=ts, limit=5):
         signals.append({
             'kind': 'proactive_followup',

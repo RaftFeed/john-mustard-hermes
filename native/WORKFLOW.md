@@ -7,9 +7,11 @@ A trusted heartbeat can queue a confirmed incident or a structured proposal
 from nightly reflection. Both routes serialize by repo and deduplicate.
 Under Option B, John forwards the request and marks non-trivial briefs
 `plan-only`. The worker inspects the repo and returns Markdown without edits.
-John sends the plan as a `.md` attachment and waits for owner approval before
-execution. Trivial tasks can proceed directly. This skill convention adds
-no supervisor state or legacy tier restrictions.
+John sends the plan as a `.md` attachment and `continue_plans` queues one
+implementation (`request_key` is `plan:<task_id>`). The plan waits for the owner
+when `review_first=true`, when it has a `BUTUH KEPUTUSAN:` line, or when it fails
+its digest or size check. Plans from before this change keep waiting. For a VPS
+repo the queued job uses `git diff --check HEAD` plus John's audit. Trivial tasks can proceed directly.
 `native/host/PERSONALITY.md` remains read-only.
 Autonomous jobs can edit ordinary repo files, add or delete files and update
 scripts, CI, skills and workflow code. Git metadata stays read-only for workers.
@@ -200,8 +202,11 @@ shell. Model IDs are checked against the selected engine catalog before launch.
 Private task files, isolated Git worktrees and steering survive release switches.
 Secretary business tools use their existing independent database and reminder cron path.
 
-On a gateway restart, reconcile interrupted work before explicit owner
-resume. A stopped or timed-out worker must never automatically replay
+`unblock_queue` resumes an autonomous job once (`auto_resumed`) when its stage is
+in `RESUMABLE`, attempts remain and `uncertain_effects` is false. Approval stops,
+rejected audits, conflicts and exhausted network retries stay with the owner.
+
+On a gateway restart, reconcile interrupted work before any resume. A stopped or timed-out worker must never automatically replay
 mutations. Distinguish a worker interruption from a deployment in progress.
 Check the remote SHA and activation evidence before reporting the outcome.
 An interrupted or blocked queue head prevents another writer from starting.
@@ -252,7 +257,7 @@ first. Invoke:
 python native/scripts/workflow_operator.py --home OWNER_PROFILE --id TASK_ID --evidence PRIVATE_JSON
 ```
 
-This proves unit stopped and leaves job waiting for owner's explicit resume.
+This proves unit stopped. An autonomous job then resumes once by itself; others wait for the owner.
 `--finish` reruns independent test/Git/deployment gates; supplied JSON cannot
 authorize completion, even with `acceptance_verified: true` or `verification`.
 It opens queue only after those gates pass. Active workers cannot be cancelled

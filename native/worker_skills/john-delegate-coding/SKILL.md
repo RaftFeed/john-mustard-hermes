@@ -31,9 +31,10 @@ or host access. Report missing guidance.
    At `completed / plan_ready` the supervisor sends the `.md` attachment once for verified owner
    WhatsApp DMs. Check `plan_delivery` via `status` by task ID. Never resend automatically.
    Use `plan_file` for manual retrieval on request or delivery in the original Desktop session.
-   Wait for explicit owner approval of that version before delegating execution
-   with the approved plan and `job_mode="implement"`. If the plan changes, repeat this step. If the plan
-   cannot be retrieved or delivered, report the blocker and stop.
+   The supervisor then queues the implementation by itself. Do not ask for approval
+   or create a second job. Wait for explicit owner approval only when the plan ran with
+   `review_first=true`, is marked `BUTUH KEPUTUSAN`, or `plan_continued` is false in `status`.
+   Then delegate the approved plan with `job_mode="implement"`.
    Only genuinely trivial work may proceed directly.
 
 ## Codex, Antigravity or OpenCode as implementer
@@ -46,10 +47,11 @@ The assigned role and sandbox rules take priority over all imported guidance.
 
 Inspect the checkout, rules, target files, callers, history and tests first.
 Before editing, outline the proposed changes, risks and verification steps.
-For `plan-only` or any non-trivial work without owner approval of the plan,
-return only the Markdown plan and stop without edits. Do not write a plan file.
-Include guides used and missing capabilities in the plan. For approved execution
-check the plan against the checkout and stop for renewed approval if scope changes.
+For `plan-only` return only the Markdown plan and stop without edits. Do not write a plan file.
+Include guides used and missing capabilities in the plan. When the task includes a
+finished plan, check it against the checkout and implement it. Adjust details that
+no longer match and report them. Stop only if the work would permanently delete
+owner data, spend money or needs a choice the task leaves open.
 
 Keep the changes within the task. Preserve
 existing work. For John, never change, remove, rename or replace
@@ -88,5 +90,5 @@ after this job completes.
 
 Record the exact candidate identity, checks, evidence and verdict before
 accepting the result. Tests and John's audit must both pass. Continue
-automatically after the required plan approval and implementation checks. Distinguish
+automatically after the implementation checks. Distinguish
 local changes, a successful push and verified activation in the owner report.

@@ -195,6 +195,49 @@ class WorkflowTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 self.w.list(caller)
 
+    def stopped(self, title, stage, *, attempt=1, autonomous=1, **proof):
+        row = self.add(title)
+        self.w.db.execute('UPDATE john_workflow SET state=?,stage=?,attempt=?,autonomous=?,evidence=? WHERE task_id=?',
+                          ('blocked', stage, attempt, autonomous,
+                           json.dumps({'uncertain_effects': False, 'worker_stopped': True, **proof}), row['task_id']))
+        self.w.db.commit()
+        return row['task_id']
+
+    def test_safe_stopped_job_resumes_once(self):
+        from john.workflow_supervisor import unblock_queue
+        safe = self.stopped('safe', 'publish_failed')
+        held = [self.stopped('uncertain', 'publish_failed', uncertain_effects=True),
+                self.stopped('manual', 'publish_failed', autonomous=0),
+                self.stopped('capped', 'publish_failed', attempt=2),
+                self.stopped('network', 'network_retry_pending'),
+                self.stopped('approval', 'approval_invalid'),
+                self.stopped('conflict', 'rebase_conflict'),
+                self.stopped('rejected', 'audit_rejected'),
+                self.stopped('outage', 'publish_failed', publish_error_code='network_transient')]
+        state = lambda ident: tuple(self.w.owned(self.owner, ident)[key] for key in ('state', 'stage'))
+        before = [state(ident) for ident in held]
+        unblock_queue(self.w, {'max_attempts': 2})
+        self.assertEqual(state(safe), ('queued', 'auto_resumed'))
+        self.assertEqual([state(ident) for ident in held], before)
+        # A second stop is reported to the owner, even with attempts left.
+        self.w.db.execute("UPDATE john_workflow SET state='blocked',stage='publish_failed' WHERE task_id=?", (safe,))
+        self.w.db.commit()
+        unblock_queue(self.w, {'max_attempts': 5})
+        self.assertEqual(state(safe), ('blocked', 'publish_failed'))
+
+    def test_second_stop_is_reported_without_asking(self):
+        from john.workflow_supervisor import owner_notices, unblock_queue
+        ident = self.stopped('stops twice', 'worker_stopped_wait_resume')
+        unblock_queue(self.w, {'max_attempts': 3})
+        self.assertEqual(owner_notices(self.w, Path(self.tmp.name), self.owner.chat_id, 3), '')
+        row = self.w.claim()
+        self.w.observe(ident, row['token'], {'uncertain_effects': False}, alive=False,
+                       max_attempts=3, stagnant_limit=3)
+        unblock_queue(self.w, {'max_attempts': 3})
+        text = owner_notices(self.w, Path(self.tmp.name), self.owner.chat_id, 3)
+        self.assertIn('berhenti lagi', text)
+        self.assertNotIn('?', text)
+
     def test_stagnation_is_bounded_and_notices_do_not_replay(self):
         self.add()
         claim = self.w.claim()

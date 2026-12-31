@@ -40,8 +40,12 @@ Use `delegate_task` for parallel research or scraping, not for repository edits.
 - At `completed / plan_ready` the supervisor sends the `.md` attachment once for verified owner
   WhatsApp DMs. Check `plan_delivery` via `status` by task ID. Never resend automatically.
   Use `plan_file` for manual retrieval on request or delivery in the original Desktop session.
-  Wait for explicit owner approval of that version before requesting execution
-  with the approved plan and `job_mode="implement"`. Route plan revisions through the same approval step.
+  The supervisor then queues the implementation by itself. Do not ask for approval
+  and do not create a second job. `plan_continued` in `status` shows it is queued.
+- Set `review_first=true` only when the owner asks for a plan alone or wants to
+  review it first. That plan, and one marked `BUTUH KEPUTUSAN` (permanent deletion,
+  spending money or a choice only the owner can make), needs explicit owner approval before you
+  delegate it with `job_mode="implement"`.
 - Only genuinely trivial work (such as a typo fix) may proceed
   directly. Keep the selected engine and repository route.
 - Audit the real implementation diff and test evidence before reporting.
