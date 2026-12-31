@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 PASSWORD = 'fixture horse battery'
 HOUR = 3600000
 DAY = 24 * HOUR
+LONG = 'Line one\n' + 'x' * 500 + '\nhttps://example.com/a?b=1'
 
 
 def bearer(app, username):
@@ -72,6 +73,7 @@ class DesktopAgendaTests(unittest.TestCase):
         cls.addClassCleanup(legacy.LegacyStoreTests.doClassCleanups)
         sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
         from john.identity import Caller
+        from john.personal_wa_triage import ensure_personal_wa_bot_tables
         from john.store import Store, now_ms
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory(prefix='john-desktop-agenda-')))
         home = cls.root / 'home/profiles/owner'
@@ -93,7 +95,9 @@ class DesktopAgendaTests(unittest.TestCase):
                 store.db.execute('DELETE FROM reminders')
             add = store.add_task
             cls.ids = {'late': add(owner, 'Late', deadline=now - DAY)['id'],
-                       'open': add(owner, 'Open', description='private detail')['id']}
+                       'open': add(owner, 'Open', description=LONG)['id'],
+                       'older': add(owner, 'Older', description='Bring ID | WA #1 (Study_group)')['id'],
+                       'hidden': add(owner, 'Hidden')['id']}
             done = add(owner, 'Done, deadline ahead', deadline=now + DAY)
             store.update_task(owner, done['id'], {'done': True})
             add(other, 'Not the owner')
@@ -101,11 +105,19 @@ class DesktopAgendaTests(unittest.TestCase):
             def event(caller, title, at, **extra):
                 return store.add_reminder(caller, title, at - HOUR, task_type='acara', event_at=at, **extra)['id']
 
-            cls.ids['weekly'] = event(owner, 'Weekly\nRoom 3', now - DAY, recurrence='weekly')
+            cls.ids['weekly'] = event(owner, 'Weekly\n' + LONG, now - DAY, recurrence='weekly')
             cls.ids['soon'] = event(owner, 'Soon', now + 2 * DAY)
             event(owner, 'Past', now - DAY)
             event(other, 'Not the owner', now + DAY)
             store.add_reminder(owner, 'Plain reminder', now + DAY)
+            ensure_personal_wa_bot_tables(store.db)
+            with store.db:
+                for table, name, chat in (('todos', 'open', '#Family_trip'), ('reminders', 'soon', 'Campus'),
+                                          ('todos', 'hidden', '120363000000000001@g.us')):
+                    store.db.execute(
+                        'INSERT INTO personal_wa_actions(action_type, target_table, target_id, source_chat_id,'
+                        ' source_chat_name, created_at) VALUES (?,?,?,?,?,?)',
+                        ('create_todo', table, cls.ids[name], '120363000000000001@g.us', chat, now))
 
         code = ('import sys; sys.path[:0] = sys.argv[1:3]; import hermes_bootstrap; '
                 'from test_desktop_agenda import serve_and_ask; serve_and_ask()')
@@ -119,11 +131,20 @@ class DesktopAgendaTests(unittest.TestCase):
         cls.answers, cls.output = json.loads(lines[0][7:]), child.stdout.replace(lines[0], '')
 
     def test_owner_reads_open_tasks_and_next_occurrences_only(self):
-        self.assertEqual(self.answers['owner'], [200, {
-            'tasks': [{'id': self.ids['late'], 'title': 'Late', 'due': self.now - DAY},
-                      {'id': self.ids['open'], 'title': 'Open', 'due': None}],
-            'events': [{'id': self.ids['soon'], 'title': 'Soon', 'at': self.now + 2 * DAY},
-                       {'id': self.ids['weekly'], 'title': 'Weekly', 'at': self.now + 6 * DAY}]}])
+        def item(name, title, when, details='', repeats=None, source=''):
+            return {'id': self.ids[name], 'title': title, **when,
+                    'details': details, 'repeats': repeats, 'source': source}
+
+        status, answer = self.answers['owner']
+        self.assertEqual(status, 200)
+        self.assertEqual(answer, {
+            'tasks': [item('late', 'Late', {'due': self.now - DAY}),
+                      item('open', 'Open', {'due': None}, LONG, source='Family trip'),
+                      item('older', 'Older', {'due': None}, 'Bring ID', source='Study group'),
+                      item('hidden', 'Hidden', {'due': None})],
+            'events': [item('soon', 'Soon', {'at': self.now + 2 * DAY}, source='Campus'),
+                       item('weekly', 'Weekly', {'at': self.now + 6 * DAY}, LONG, 'weekly')]})
+        self.assertNotIn('@g.us', json.dumps(answer))
 
     def test_no_login_is_401(self):
         self.assertEqual([self.answers[who][0] for who in ('nobody', 'forged')], [401, 401])
@@ -136,7 +157,7 @@ class DesktopAgendaTests(unittest.TestCase):
         self.assertIn(self.answers['other_profile'][0], (401, 403), self.answers['other_profile'])
 
     def test_titles_stay_out_of_the_log(self):
-        for title in ('Late', 'Weekly', 'Soon'):
+        for title in ('Late', 'Weekly', 'Soon', 'Line one', 'Family trip'):
             self.assertNotIn(title, self.output)
 
 

@@ -14,7 +14,7 @@ if plugins not in sys.path:
     sys.path.append(plugins)
 from john.agenda import agenda_rows
 from john.identity import desktop_owner
-from john.quick_lists import upcoming_events
+from john.quick_lists import RECURRENCE_LABELS, _WA1_SOURCE_RE, _clean_source, lookup_sources, upcoming_events
 from john.store import Store, now_ms
 
 router = APIRouter()
@@ -38,6 +38,16 @@ def signed_in_owner(request, read_config):
     return caller
 
 
+def about(row, details, sources):
+    """What one item opens to. Older items name their source chat at the end of the description."""
+    named = _WA1_SOURCE_RE.search(details)
+    if named:
+        details = details[:named.start()]
+    repeats = row.get('recurrence')
+    return {'details': details.strip(), 'repeats': repeats if repeats in RECURRENCE_LABELS else None,
+            'source': sources.get(row['id']) or (_clean_source(named.group(1)) if named else '')}
+
+
 @router.get('/agenda')
 def agenda(request: Request):
     from agent.secret_scope import get_secret
@@ -46,9 +56,15 @@ def agenda(request: Request):
     try:
         tasks = store.tasks(caller, include_done=False)
         events = upcoming_events(agenda_rows(store, caller, category='event', include_completed=False), now_ms())
+        task_sources = lookup_sources(store, 'todos', tasks)
+        event_sources = lookup_sources(store, 'reminders', events)
     finally:
         store.close()
-    # An event's first line is its title, as in the WhatsApp list; the rest is its description.
-    return {'tasks': [{'id': row['id'], 'title': row['task'], 'due': row['deadline']} for row in tasks],
-            'events': [{'id': row['id'], 'title': row['message'].strip().split('\n')[0],
-                        'at': row.get('occurrence_at') or row['event_at']} for row in events]}
+    answer = {'tasks': [{'id': row['id'], 'title': row['task'], 'due': row['deadline'],
+                         **about(row, row.get('description') or '', task_sources)} for row in tasks], 'events': []}
+    for row in events:
+        # An event's first line is its title, as in the WhatsApp list; the rest is its description.
+        title, _, details = row['message'].strip().partition('\n')
+        answer['events'].append({'id': row['id'], 'title': title, 'at': row.get('occurrence_at') or row['event_at'],
+                                 **about(row, details, event_sources)})
+    return answer
