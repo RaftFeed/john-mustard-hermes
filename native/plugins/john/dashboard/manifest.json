@@ -1,0 +1,8 @@
+{
+  "name": "john",
+  "label": "John",
+  "description": "Read-only agenda for the owner's desktop app.",
+  "version": "0.1.0",
+  "tab": { "hidden": true },
+  "api": "plugin_api.py"
+}
