@@ -823,7 +823,11 @@ def _patch_whatsapp_adapter(WhatsAppAdapter, wa_mod=None):
                         payload[text_key] = new_text
                         if merged:
                             payload['mentions'] = merged
-            return await original_post(self, path, payload, timeout=timeout)
+            result = await original_post(self, path, payload, timeout=timeout)
+            if path == 'send' and isinstance(payload, dict) and chat_id.endswith('@g.us'):
+                from .outbound_wa import remember_draft
+                remember_draft(chat_id, payload.get('message'), result)
+            return result
 
         post_bridge_message._john_outbound_mentions = True
         WhatsAppAdapter._post_bridge_message = post_bridge_message

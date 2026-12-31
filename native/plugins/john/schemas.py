@@ -55,7 +55,10 @@ SCHEMAS = [
             'changes': {'type': 'object', 'properties': TASK_FIELDS, 'additionalProperties': False}}),
     schema('john_notes', 'Read and persist John notes in the current authenticated chat scope.',
            ['list', 'save', 'delete'], {'id': ID, 'key': STRING, 'content': STRING}),
-    schema('john_send_wa', 'Owner WhatsApp DM only. prepare previews a draft. send with recipient_type, '
+    schema('john_send_wa', 'Owner WhatsApp only. Groups allow send only for a verified owner command '
+           'kirim WA <target>: <body> or explicit approval replying to John’s delivered Draft WA <target>: <body>. '
+           'Use exact text. Group results are status only. Never disclose contacts, numbers or codes. '
+           'DM prepare previews a draft. send with recipient_type, '
            'recipient and message may deliver an explicit instruction or return pending_confirmation. '
            'Only the owner can confirm by direct DM. status/cancel take request_id only. Never retry unknown.',
            ['prepare', 'send', 'status', 'cancel'],

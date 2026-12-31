@@ -1,4 +1,4 @@
-"""One admitted owner DM, one immutable WhatsApp request, at most one POST."""
+"""One admitted owner instruction, one immutable WhatsApp request, at most one POST."""
 from contextlib import closing
 import hashlib
 import json
@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from types import ModuleType
+from typing import NamedTuple
 import urllib.error
 import urllib.request
 
@@ -25,15 +26,63 @@ _COMMAND = re.compile(r'(kirim|batal) WA ([0-9a-f]{10})', re.I | re.ASCII)
 _DENIED = {'ok': False, 'error': 'Permintaan WA ditolak. Lanjutkan lewat DM owner.'}
 
 
+class _Evidence(NamedTuple):
+    captured: float
+    digest: str
+    quoted: bool
+    bots: tuple
+    instruction: str | None
+    participant: str | None
+    admitted: bool = False
+
+
 def _digest(*parts):
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+_drafts = vars(_shared).setdefault('drafts', {})
+_SEND = re.compile(r'(?:john[, ]+)?(?:tolong )?kirim WA ([^:\r\n]+): (.+)', re.I | re.S)
+_DRAFT = re.compile(r'Draft WA ([^:\r\n]+): (.+)', re.I | re.S)
+
+
+def remember_draft(chat, text, result):
+    mid = getattr(result, 'message_id', None)
+    raw = getattr(result, 'raw_response', None)
+    if (not isinstance(text, str) or not _DRAFT.fullmatch(text)
+            or not isinstance(mid, str) or not mid or mid == 'suppressed'
+            or getattr(result, 'success', False) is not True
+            or not isinstance(raw, dict) or raw.get('suppressed') or raw.get('success') is not True):
+        return
+    with _lock:
+        if len(_drafts) >= 256:
+            _drafts.pop(next(iter(_drafts)))
+        _drafts[chat, mid] = (time.monotonic(), _digest(text))
+
+
+def _group_instruction(raw, text, quoted, bots):
+    if not quoted:
+        match = _SEND.fullmatch(text)
+    else:
+        if (not raw['hasQuotedMessage'] or raw.get('quotedParticipant') not in bots
+                or raw.get('quotedRemoteJid') not in (None, '', raw['chatId'])
+                or raw.get('quotedMediaUrls') or raw.get('quotedMediaType') or not isinstance(raw.get('quotedMessageId'), str)
+                or not isinstance(raw.get('quotedText'), str)
+                or not re.fullmatch(r'kirim(?: aja)?(?: brochacho)?[!.]?', text, re.I)):
+            return
+        draft = _drafts.get((raw['chatId'], raw['quotedMessageId']))
+        if not draft or time.monotonic() - draft[0] > 300 or draft[1] != _digest(raw['quotedText']):
+            return
+        match = _DRAFT.fullmatch(raw['quotedText'])
+    if match:
+        return _digest(*match.groups())
 
 
 def capture_wa(event):
     source = getattr(event, 'source', None)
     if (getattr(getattr(source, 'platform', None), 'value', '') != 'whatsapp'
-            or getattr(source, 'chat_type', '') != 'dm'):
+            or getattr(source, 'chat_type', '') not in ('dm', 'group')):
         return
+    group = source.chat_type == 'group'
     mid = getattr(event, 'message_id', None)
     if not isinstance(mid, str) or not mid.strip():
         return
@@ -45,10 +94,10 @@ def capture_wa(event):
     with _lock:
         _events.pop(key, None)
         if (not isinstance(raw, dict) or not isinstance(text, str) or not text.strip()
-                or raw.get('body') != text or raw.get('messageId') != mid
+                or raw.get('isGroup') is not group or raw.get('messageId') != mid
                 or raw.get('chatId') != key[0] or raw.get('senderId') != key[1]
                 or raw.get('nativeType') not in ('conversation', 'extendedTextMessage')
-                or any(raw.get(k) is not False for k in ('isForwarded', 'isGroup', 'hasMedia', 'fromOwner'))
+                or any(raw.get(k) is not False for k in ('isForwarded', 'hasMedia', 'fromOwner'))
                 or type(raw.get('hasQuotedMessage')) is not bool
                 or any(raw.get(k) for k in ('fromMe', 'internal', 'synthetic', 'forwardingScore'))
                 or any(getattr(event, k, False) for k in ('internal', 'synthetic', 'scheduled_heartbeat'))):
@@ -58,18 +107,32 @@ def capture_wa(event):
         if (not isinstance(receipt, dict) or receipt.get('fromMe') is not False or receipt.get('id') != mid
                 or not isinstance(bots, list) or not bots or not all(isinstance(b, str) and b for b in bots)):
             return
+        body = raw.get('body')
+        if group:
+            if (receipt.get('remoteJid') != key[0] or not isinstance(receipt.get('participant'), str)
+                    or not isinstance(body, str)):
+                return
+            for bot in bots:
+                body = re.sub(r'^@' + re.escape(bot.split('@')[0]) + r'\b[,:-]*\s*', '', body)
+            body = body.strip()
+        if body != text:
+            return
         quoted = any(raw.get(k) for k in ('hasQuotedMessage', 'quotedMessageId', 'quotedText',
                                           'quotedParticipant', 'quotedMediaUrls')) or any(
             getattr(event, k, None) for k in ('reply_to_text', 'reply_to_message_id', 'reply_to_author_id'))
         if quoted and not re.search(r'\b(?:kirim\w*|teruskan|forward|send|wa|whatsapp)\b', text, re.I):
             return
+        instruction = _group_instruction(raw, text, quoted, bots) if group else None
+        if group and not instruction:
+            return
         if len(_events) >= 256:
             _events.pop(next(iter(_events)))
-        _events[key] = (time.monotonic(), _digest(text), quoted, tuple(bots), False)
+        _events[key] = _Evidence(time.monotonic(), _digest(text), quoted, tuple(bots),
+                                 instruction, receipt.get('participant'))
 
 
 def admit_wa(*, source, text, message_id=None, read_config=None, **kwargs):
-    if source.get('platform') != 'whatsapp' or source.get('chat_type') != 'dm' or not isinstance(text, str):
+    if source.get('platform') != 'whatsapp' or source.get('chat_type') not in ('dm', 'group') or not isinstance(text, str):
         return
     key = (source.get('chat_id'), source.get('user_id'), message_id)
     if not all(isinstance(v, str) and v.strip() for v in key):
@@ -77,13 +140,14 @@ def admit_wa(*, source, text, message_id=None, read_config=None, **kwargs):
     command = _COMMAND.fullmatch(text)
     with _lock:
         evidence = _events.pop(key, None)
-        if (not evidence or evidence[-1] or evidence[1] != _digest(text)
-                or source.get('message_id', message_id) != message_id or time.monotonic() - evidence[0] > 120):
+        if (not evidence or bool(evidence.instruction) != (source['chat_type'] == 'group')
+                or evidence.admitted or evidence.digest != _digest(text)
+                or source.get('message_id', message_id) != message_id or time.monotonic() - evidence.captured > 120):
             return
         if not command:
-            _events[key] = (*evidence[:-1], True)
+            _events[key] = evidence._replace(admitted=True)
             return
-    if evidence[2]:
+    if evidence.quoted:
         return
     if read_config is None:
         from agent.secret_scope import get_secret
@@ -100,24 +164,50 @@ def admit_wa(*, source, text, message_id=None, read_config=None, **kwargs):
 def execute_wa(args, session, config):
     if args.get('action') not in ('prepare', 'send', 'status', 'cancel'):
         return _DENIED
-    return _run(args, session, config)
+    if session('HERMES_SESSION_CHAT_TYPE', '') != 'group':
+        return _run(args, session, config)
+    if args['action'] != 'send':
+        return _DENIED
+    result = _run(args, session, config)
+    if not result['ok']:
+        return {'ok': False, 'error': 'Minta klarifikasi tujuan dan isi WA lewat DM owner.'}
+    status = result['result']['status']
+    return {'ok': True, 'result': {'status': status, 'sent': status == 'sent'}}
 
 
-def _run(args, session, config, approval=None):
+def _run(args, session, config, approval=None, routed=False):
     claimed = False
     try:
         from hermes_constants import get_hermes_home, get_default_hermes_root
         mapping = config('JOHN_WHATSAPP_SESSION', '') or None
         owners = config('JOHN_OWNER_IDS', '')
         chat, sender = require_wa_sender(session, owners, mapping)
-        if get_hermes_home().resolve() != get_default_hermes_root().resolve() / 'profiles/owner':
-            return _DENIED
         key = (chat, sender, session('HERMES_SESSION_MESSAGE_ID', ''))
         with _lock:
             evidence = approval or _events.get(key)
-        if not evidence or not (approval or evidence[-1]) or time.monotonic() - evidence[0] > 300:
+        if not evidence or not (approval or evidence.admitted) or time.monotonic() - evidence.captured > 300:
             return _DENIED
-        _, digest, quoted, bots, _ = evidence
+        bots = evidence.bots
+        group = session('HERMES_SESSION_CHAT_TYPE', '') == 'group'
+        if group != bool(evidence.instruction):
+            return _DENIED
+        root = get_default_hermes_root().resolve()
+        home = get_hermes_home().resolve()
+        if group:
+            aliases = transport_aliases(sender, mapping)
+            if (not re.fullmatch(r'[0-9]+@(?:lid|s\.whatsapp\.net|c\.us)', evidence.participant)
+                    or evidence.participant not in aliases
+                    or evidence.instruction != _digest(args['recipient'], args['message'])
+                    or args['recipient'] == chat or aliases.intersection(bots)):
+                return _DENIED
+            if home == root and not routed:
+                # Recheck identity and admission under the owner's own config.
+                from gateway.run import _profile_runtime_scope
+                from agent.secret_scope import get_secret
+                with _profile_runtime_scope(root / 'profiles/owner'):
+                    return _run(args, session, get_secret, routed=True)
+        if home != root / 'profiles/owner':
+            return _DENIED
         if not any(re.fullmatch(r'[0-9]+@s\.whatsapp\.net', alias)
                    for bot in bots for alias in transport_aliases(bot, mapping)):
             return _DENIED
@@ -132,8 +222,19 @@ def _run(args, session, config, approval=None):
                 db.execute("""UPDATE wa_outbound_requests SET status='unknown'
                               WHERE status='sending' AND claimed<=?""", (now-300,))
                 result = _transaction(db, args, _digest(owners), _digest(*key), now, mapping, bots,
-                                      None if quoted else digest)
+                                      evidence)
             if not isinstance(result, tuple):
+                if group and 'instructions' in result.get('result', {}):
+                    draft = result['result']
+                    notice = f"WA ke {draft['recipient']}\n{draft['message']}\n\n{draft['instructions']}"
+                    dm = next((v for v in aliases if v.endswith('@s.whatsapp.net')), sender)
+                    delivery = _post(dm, notice)
+                    if delivery != 'sent':
+                        with db:
+                            db.execute("""UPDATE wa_outbound_requests SET status=?, jid=NULL, body=NULL
+                                          WHERE request_id=? AND status='pending_confirmation'""",
+                                       (delivery, draft['request_id']))
+                        return _result(draft['request_id'], delivery)
                 return result
             code, jid, body = result
             claimed = True
@@ -189,7 +290,7 @@ def _resolve(db, kind, target, mapping):
     return number + '@s.whatsapp.net'
 
 
-def _transaction(db, args, owner, origin, now, mapping, bots, digest):
+def _transaction(db, args, owner, origin, now, mapping, bots, evidence):
     action = args['action']
     if action in ('prepare', 'send'):
         if set(args) != {'action', 'recipient_type', 'recipient', 'message'}:
@@ -203,8 +304,9 @@ def _transaction(db, args, owner, origin, now, mapping, bots, digest):
                            (owner, origin, fingerprint, now-300)).fetchone()
         if prior:
             return _result(prior['request_id'], prior['status']) if prior['fingerprint'] == fingerprint else _DENIED
-        direct = (action == 'send' and ':' not in target and '\n' not in target
-                  and digest == _digest(f'kirim WA {target}: {body}') and not wa_requires_confirmation(args))
+        explicit = evidence.instruction or (not evidence.quoted and ':' not in target and '\n' not in target
+                                             and evidence.digest == _digest(f'kirim WA {target}: {body}'))
+        direct = action == 'send' and explicit and not wa_requires_confirmation(args)
         if not direct:
             active = db.execute("SELECT count(*) FROM wa_outbound_requests WHERE status='pending_confirmation'")
             if active.fetchone()[0] >= 5:

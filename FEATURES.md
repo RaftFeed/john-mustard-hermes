@@ -3,11 +3,16 @@
 ## Kirim WhatsApp lintas chat
 
 `john_send_wa` menerima satu nomor, nama kontak persis (abaikan kapital dan
-spasi berlebih), atau JID grup `@g.us` dari DM WhatsApp owner. Profil grup
-tidak berbagi otorisasi dengan profil owner. Lanjutkan permintaan grup lewat DM.
-`prepare` membuat draft. Untuk `send`, format eksplisit `kirim WA <tujuan>: <isi>`
-dapat langsung dikirim jika `john_permission_gate.pesan` bernilai `false`.
-Kutipan dan permintaan kontekstual selalu perlu konfirmasi. Balas langsung
+spasi berlebih), atau JID grup `@g.us` dari owner terverifikasi.
+Di grup hanya `send` yang tersedia. Gunakan `kirim WA <tujuan>: <isi>` atau
+balas tegas (misalnya "kirim aja brochacho") pada `Draft WA <nama>: <isi>`
+yang dikirim John ke grup itu dalam lima menit terakhir. ID dan teks draft
+harus cocok dengan bukti pengiriman. Jika bukti hilang atau kontak ambigu,
+minta klarifikasi privat. Grup hanya menerima status, tanpa akses kontak.
+Backend owner mengirim langsung bila `john_permission_gate.pesan` bernilai
+`false` dan instruksi terbukti. Selain itu konfirmasi hanya lewat DM owner,
+termasuk jika konfigurasi tidak valid. Di DM, `prepare` membuat draft dan
+kutipan atau permintaan kontekstual tetap perlu konfirmasi. Balas langsung
 `kirim WA <KODE>` atau `batal WA <KODE>` dalam lima menit. `status` dan
 `cancel` memakai `request_id`. Batasnya 4096 karakter, lima draft aktif,
 tiga percobaan per menit dan 20 per jam. Pesan identik ke tujuan yang sama

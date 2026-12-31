@@ -223,9 +223,15 @@ def require_wa_sender(read_session, configured, mapping_dir):
     sender = read_session('HERMES_SESSION_USER_ID', '')
     kind = read_session('HERMES_SESSION_CHAT_TYPE', '')
     if kind == 'group':
-        if (re.fullmatch(r'[0-9]+(?:-[0-9]+)?@g\.us', chat) and sender
-                and transport_aliases(sender, mapping_dir) & owner_aliases(configured)):
-            raise PermissionError('Lanjutkan lewat DM owner.')
+        if (re.fullmatch(r'[0-9]+(?:-[0-9]+)?@g\.us', chat)
+                and re.fullmatch(r'[0-9]+@(?:lid|s\.whatsapp\.net|c\.us)', sender)):
+            aliases = transport_aliases(sender, mapping_dir)
+            # Provisioning stores bare LID digits alongside the typed ID.
+            ids = {v.strip() for v in configured.split(',')}
+            owners = owner_aliases(','.join(v for v in ids if v + '@lid' not in ids))
+            phones = {v for v in aliases if v.endswith('@s.whatsapp.net')}
+            if (phones & owners) or (not phones and sender in owners):
+                return chat, sender
         raise PermissionError
     # A mapping alone must never grant the routed owner's DM privileges.
     resolve_caller(read_session, configured, mapping_dir=mapping_dir).require_owner()
