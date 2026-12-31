@@ -48,8 +48,20 @@ SCHEMA = {
                        'engine': {'type': 'string', 'enum': ['codex', 'agy', 'opencode'],
                            'description': 'Codex (default), agy for Antigravity, or opencode for OpenCode.'},
                        'judge': {'type': 'boolean', 'description': 'Opt-in Fresh Zero-Memory Judge loop (default false). Set true only when owner explicitly asks for loop-judge.'},
-                       'recent': {'type': 'boolean', 'description': 'Include up to 20 recent jobs, including terminal jobs, for continuity.'}},
+                       'recent': {'type': 'boolean', 'description': 'Compact list of up to 20 recent jobs, including terminal jobs. '
+                                  'For goal, steering, audit or plan_file ask status with that id.'}},
         'required': ['action']}}
+
+
+LIST_FIELDS = ('task_id', 'title', 'state', 'stage', 'engine', 'job_mode', 'repo_name', 'attempts', 'can_resume',
+               'blocker', 'plan_delivery', 'updated')
+
+
+def compact(job):
+    """One row of the recent list. Open jobs and finished plans keep the step or command that comes next."""
+    done = job['state'] in {'completed', 'cancelled'} and job['stage'] != 'plan_ready'
+    fields = LIST_FIELDS if done else (*LIST_FIELDS, 'next_action')
+    return {key: job[key] for key in fields if job.get(key) not in (None, '')}
 
 
 def execute(args, *, read_session=None, read_config=None, home=None, dispatch=None):
@@ -106,6 +118,8 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
         try:
             if action == 'status':
                 result = workflow.status(caller, args.get('recent', False))
+                if args.get('recent'):
+                    result = [compact(job) for job in result]
                 if args.get('id') or args.get('title'):
                     row, candidates = workflow.resolve(caller, args.get('id', ''), args.get('title', ''))
                     if row is None:

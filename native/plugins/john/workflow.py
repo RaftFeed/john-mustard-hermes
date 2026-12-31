@@ -424,6 +424,7 @@ class Workflow:
                 'stage_label': STAGE_LABELS.get(row['stage'], 'Pemeriksaan worker'),
                 'evidence': flags, 'blocker': blocker, 'next_action': next_action,
                 'attempts': row['attempt'], 'max_attempts': max_attempts,
+                'updated': time.strftime('%Y-%m-%d %H:%M WIB', time.gmtime(row['updated'] + 7 * 3600)),
                 'supervisor_active': proof.get('supervisor_active'),
                 'job_mode': row['job_mode'] if 'job_mode' in keys else 'implement',
                 'repo_mode': repo_mode, 'repo_path': repo_path, 'repo_name': repo_name,

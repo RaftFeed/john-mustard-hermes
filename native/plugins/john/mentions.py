@@ -654,6 +654,7 @@ def _turn_delivered_direct_tag(agent_messages):
 
 
 _ECHO_FALLBACK = 'Maaf, jawabanku tadi kepotong. Bisa ulangi pertanyaannya?'
+_LOOP_STOP = '⚠️ **Response Stopped — Repetition Detected**'  # agent/turn_truncation.py, repetition_copy
 _BLOCKED = 'Blocked internal delivery context'
 _MIN_BLOCK = 120
 
@@ -906,6 +907,8 @@ def install_silence_guard():
         platform = getattr(getattr(source, 'platform', None), 'value', getattr(source, 'platform', ''))
         if str(platform).casefold() != 'whatsapp':
             return response, intentional_silence, agent_messages
+        if isinstance(agent_result, dict) and str(agent_result.get('final_response') or '').startswith(_LOOP_STOP):
+            return _ECHO_FALLBACK, False, agent_messages
         chat_id = str(getattr(source, 'chat_id', '') or '')
         is_cron = False
         try:

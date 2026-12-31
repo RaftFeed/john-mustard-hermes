@@ -760,6 +760,11 @@ class MentionResolutionTests(unittest.TestCase):
             self.assertEqual(call(echo, reply_expected=False), ('', True, msgs))
             with patch.object(fake_gateway.session_context, 'get_session_env', return_value='1'):
                 self.assertEqual(call(echo), ('', True, msgs))
+            # The upstream loop stop is English advice for a terminal; WhatsApp gets the plain apology.
+            stopped = {'final_response': '⚠️ **Response Stopped — Repetition Detected**\n\nThe model fell into a '
+                                         'repetition loop\n\n→ Switch to a different model with `/model`', 'messages': msgs}
+            self.assertEqual(call(stopped), ('Maaf, jawabanku tadi kepotong. Bisa ulangi pertanyaannya?', False, msgs))
+            self.assertEqual(call(stopped, src=tg_group), (stopped['final_response'], False, msgs))
             record_direct_tag_send(self.group_id)
             self.assertEqual(call(echo), ('', True, msgs))
 

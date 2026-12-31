@@ -50,6 +50,54 @@ def drop_imitated_label(response_text='', **_):
     return clean if clean and clean != response_text else None
 
 
+def _notices_to_user(messages):
+    """Hermes joins a mirrored notice onto the reply before it, so the model reads the label as its own
+    writing and copies it without end. Show notices with the next user message instead."""
+    out, moved = [], []
+    for message in messages:
+        role, content = message.get('role'), message.get('content')
+        if role == 'assistant' and isinstance(content, str) and _LABEL in content:
+            own, _, rest = content.partition(_LABEL)
+            moved.append(_LABEL + rest)
+            if not own.strip() and not message.get('tool_calls'):
+                continue
+            message = {**message, 'content': own.rstrip()}
+        elif role == 'user' and moved:
+            notice = '\n\n'.join(moved)
+            moved = []
+            if isinstance(content, list):
+                content = [{'type': 'text', 'text': notice}, *content]
+            else:
+                content = f'{notice}\n\n{content or ""}'
+                if out and out[-1].get('role') == 'user' and isinstance(out[-1].get('content'), str):
+                    content = f'{out.pop()["content"]}\n\n{content}'
+            message = {**message, 'content': content}
+        out.append(message)
+    # A notice with no user message after it has nowhere to go.
+    return messages if moved or out == messages else out
+
+
+def keep_labels_out_of_replies(request, next_call, **_):
+    """llm_execution middleware: neither show the model its label habit nor lose a reply to it."""
+    messages = request.get('messages')
+    if isinstance(messages, list):
+        request = {**request, 'messages': _notices_to_user(messages)}
+    response = next_call(request)
+    choice = (getattr(response, 'choices', None) or [None])[0]
+    content = getattr(getattr(choice, 'message', None), 'content', None)
+    clean = before_delivery_marker(content) if isinstance(content, str) else content
+    if not clean or clean == content:
+        return response  # A loop without a label stays stopped by Hermes.
+    choice.message.content = clean
+    if not choice.message.tool_calls:
+        # The reply ended where the label began, even if Hermes cut the stream or it hit the output limit.
+        choice.finish_reason = 'stop'
+        if getattr(response, '_runaway_repetition', False):
+            response._runaway_repetition = False
+        logger.warning('Cut an imitated delivery label (%d of %d chars kept)', len(clean), len(content))
+    return response
+
+
 def _remember(chat_id, text):
     """Called after transport success, back in the authorized owner profile."""
     from gateway.mirror import mirror_to_session

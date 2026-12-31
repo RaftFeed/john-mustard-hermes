@@ -349,8 +349,9 @@ class QuickListTests(unittest.TestCase):
         from types import SimpleNamespace
         import hermes_yaml
         import john
-        hooks = []
+        hooks, middleware = [], []
         ctx = SimpleNamespace(register_tool=lambda **kw: None,
+                              register_middleware=lambda kind, callback: middleware.append((kind, callback)),
                               register_tts_provider=lambda provider: None,
                               register_transcription_provider=lambda provider: None,
                               register_hook=lambda name, callback: hooks.append((name, callback)))
@@ -364,3 +365,4 @@ class QuickListTests(unittest.TestCase):
         self.assertEqual(clean(response_text='Siap.\n' + shared_delivery._LABEL + '\nAudit lulus.', turn_id='1'), 'Siap.')
         self.assertIsNone(clean(response_text='Siap.'))
         self.assertIn('transform_llm_output', manifest['provides_hooks'])
+        self.assertEqual(middleware, [('llm_execution', shared_delivery.keep_labels_out_of_replies)])

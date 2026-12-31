@@ -178,7 +178,8 @@ Status opens an existing store read-only and creates nothing when missing. It
 returns at most 20 scoped jobs (active by default, recent=true includes terminal),
 bounded title/goal/last three steering entries, Indonesian state/stage, allowlisted
 evidence flags, attempts/can_resume, blocker and next action. Active results keep
-the earliest unfinished head; recent history returns the latest 20. Commit/push
+the earliest unfinished head; recent history returns the latest 20 as compact rows
+(no goal, steering, evidence or audit text; ask by ID for those). Commit/push
 flags require independently captured baseline/has_change, not unchanged main.
 Status omits raw events, worker capabilities, units, private paths and credentials.
 One-hour conversation archival does not remove this independent durable job state.

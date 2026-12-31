@@ -106,6 +106,31 @@ class WorkflowTests(unittest.TestCase):
         bad = self.tool({'action': 'status', 'home': '/other-profile'}, home)
         self.assertFalse(bad['ok'])
 
+    def test_recent_status_is_compact_and_id_keeps_the_details(self):
+        home = Path(self.tmp.name) / 'compact'
+        w = Workflow(home / 'runtime/john-workflow.db')
+        self.addCleanup(w.close)
+        for i in range(20):
+            row = w.enqueue(self.owner, str(i), f'Job {i} ' + 'judul ' * 20, 'Tujuan panjang. ' * 200, engine='codex')
+            w.control(self.owner, row['task_id'], 'steer', 'Arahan panjang. ' * 30)
+            w.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?', (json.dumps(
+                {'john_audit': {'approved': True, 'summary': 'Ringkasan audit. ' * 60}}), row['task_id']))
+        w.db.commit()
+        listed = self.tool({'action': 'status', 'recent': True}, home)
+        self.assertEqual(len(listed['result']), 20)
+        self.assertLess(len(json.dumps(listed, ensure_ascii=False)), 12_000)
+        entry = listed['result'][-1]
+        self.assertEqual(entry['task_id'], row['task_id'])
+        for key in ('title', 'state', 'stage', 'engine', 'job_mode', 'repo_name', 'attempts', 'can_resume',
+                    'next_action', 'updated'):
+            self.assertIn(key, entry)
+        for key in ('goal', 'steering', 'john_audit', 'evidence', 'judge_findings'):
+            self.assertNotIn(key, entry)
+        detail = self.tool({'action': 'status', 'id': row['task_id'], 'recent': True}, home)['result']
+        self.assertTrue(detail['goal'] and detail['steering'] and detail['john_audit']['summary'])
+        w.control(self.owner, row['task_id'], 'cancel')
+        self.assertNotIn('next_action', self.tool({'action': 'status', 'recent': True}, home)['result'][-1])
+
     def test_supervisor_setup_persists_blocker_and_success_clears_it(self):
         # Failure path: supervisor_active=False must survive in evidence and show blocker in status.
         home = Path(self.tmp.name) / 'sv-setup'

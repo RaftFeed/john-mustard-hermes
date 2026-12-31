@@ -225,3 +225,100 @@ class OwnerDeliveryTests(DeliveryFixture):
         self.assertEqual(self.pending(), '')
         self.event.reply_to_text = ''
         self.assertEqual(self.pending(), '')
+
+
+class ImitatedLabelTests(unittest.TestCase):
+    """2026-12-31: notices welded onto replies taught the model to write labels until it was cut."""
+
+    def test_notices_move_to_the_user_side_without_losing_text(self):
+        from john.shared_delivery import _LABEL, _notices_to_user
+
+        notice = _LABEL + '\nAudit lulus.'
+        call = [{'id': 'c1', 'type': 'function', 'function': {'name': 'x', 'arguments': '{}'}}]
+        history = [
+            {'role': 'user', 'content': 'cek'},
+            {'role': 'assistant', 'content': 'Siap.\n' + notice + '\n' + notice},
+            {'role': 'user', 'content': 'gas'},
+            {'role': 'assistant', 'content': notice},
+            {'role': 'user', 'content': 'lagi'},
+            {'role': 'assistant', 'content': notice, 'tool_calls': call},
+            {'role': 'tool', 'tool_call_id': 'c1', 'content': 'ok'},
+            {'role': 'assistant', 'content': 'Beres.'},
+            {'role': 'user', 'content': [{'type': 'text', 'text': 'foto'}]}]
+        before = json.dumps(history)
+        moved = _notices_to_user(history)
+        self.assertEqual(json.dumps(history), before)
+        self.assertEqual(moved, [
+            {'role': 'user', 'content': 'cek'},
+            {'role': 'assistant', 'content': 'Siap.'},
+            {'role': 'user', 'content': f'{notice}\n{notice}\n\ngas\n\n{notice}\n\nlagi'},
+            {'role': 'assistant', 'content': '', 'tool_calls': call},
+            history[6], history[7],
+            {'role': 'user', 'content': [{'type': 'text', 'text': notice}, {'type': 'text', 'text': 'foto'}]}])
+        self.assertIs(_notices_to_user(moved), moved)
+        # Nothing to attach a trailing notice to: leave the request alone.
+        tail = history[:2]
+        self.assertIs(_notices_to_user(tail), tail)
+
+    def run_turn(self, reply, loop, history):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from hermes_cli.plugins import _delivery_manager
+        from run_agent import AIAgent
+        from john.shared_delivery import keep_labels_out_of_replies
+
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if not data.get('model'):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                requests.append(data['messages'])
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.end_headers()
+                try:
+                    for piece in [reply, *[loop] * 2000]:
+                        self.wfile.write(('data: ' + json.dumps({
+                            'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0, 'model': 'fixture',
+                            'choices': [{'index': 0, 'delta': {'content': piece}, 'finish_reason': None}],
+                        }) + '\n\n').encode())
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with patch.dict(_delivery_manager()._middleware, {'llm_execution': [keep_labels_out_of_replies]}):
+            agent = AIAgent(
+                model='fixture', provider='custom', base_url=f'http://127.0.0.1:{server.server_port}/v1',
+                api_mode='chat_completions', api_key='fixture-not-a-secret', enabled_toolsets=[],
+                max_iterations=2, quiet_mode=True, skip_context_files=True, skip_memory=True,
+                skip_background_review=True, platform='verification', run_budget_seconds=20)
+            agent._persist_disabled = True
+            return agent.run_conversation('Gas', conversation_history=history), requests
+
+    def test_real_loop_keeps_the_reply_and_still_stops_true_repetition(self):
+        from john.shared_delivery import _LABEL
+
+        notice = _LABEL + '\nLord Rafid, gw mulai audit independen hasilnya.\n'
+        history = [{'role': 'user', 'content': 'cek'}, {'role': 'assistant', 'content': 'Siap.\n' + notice}]
+        result, requests = self.run_turn('Udah jalan, tinggal audit.\n', notice, history)
+        self.assertEqual(result['final_response'], 'Udah jalan, tinggal audit.')
+        self.assertTrue(result['completed'])
+        self.assertNotIn(_LABEL, json.dumps([m for m in requests[0] if m['role'] == 'assistant']))
+        self.assertIn('Pesan otomatis John', json.dumps([m for m in requests[0] if m['role'] == 'user']))
+        self.assertEqual(len(requests), 1)
+
+        result, requests = self.run_turn('Oke. ', 'Gw cek lagi antreannya sekarang dan langsung gw kabarin hasilnya. ' * 3, [])
+        self.assertIn('Repetition Detected', result['final_response'])
+        self.assertFalse(result['completed'])
+        self.assertEqual(len(requests), 1)

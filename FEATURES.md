@@ -58,6 +58,8 @@ acuan milik root memerlukan [instalasi terpisah](native/admin/README.md).
 
 - **Audit ulang tanpa coding ulang (2026-12-31):** kalau alat tes atau auditor sedang gangguan, John mengulang tes dan audit saja setelah 2 lalu 10 menit. Jatah percobaan worker tidak terpakai. `lanjut` pada job yang tertahan di audit juga hanya mengulang pemeriksaan. Font, gambar dan audio di repo VPS lain diaudit lewat jenis, ukuran dan hash. Kabar selesai atau lolos audit hanya keluar kalau bukti audit dan penerimaannya ada.
 
+- **Balasan muter-muter dan status ringkas (2026-12-31):** notifikasi otomatis John kini ditampilkan ke model di sisi pesan pengguna, bukan menempel di balasan John, supaya model tidak meniru labelnya tanpa henti. Kalau label tiruan tetap muncul, balasan sebelum label tetap terkirim. Pengulangan sungguhan tetap dihentikan Hermes dan di WhatsApp muncul permintaan maaf singkat. `status` dengan `recent=true` hanya memuat daftar ringkas. Tujuan, arahan, audit dan `plan_file` diambil lewat ID.
+
 ## Workflow Coding, Paritas Skill Worker & Notifikasi Hybrid - 2026-12-21
 
 - **Pelacakan unit multi-engine & hardening `bwrap` (`workflow_supervisor.py`, `workflow_sandbox.py`):**
