@@ -1310,23 +1310,47 @@ def continue_plans(workflow, home, owners):
             workflow.db.execute('UPDATE john_workflow SET auto_continue=0 WHERE task_id=?', (row['task_id'],))
 
 
-# Stops caused by the worker or its tools. Approvals, rejected work and conflicts stay with the owner.
+# Stops caused by the worker or its tools, never an approval or an owner decision.
 RESUMABLE = ('worker_stopped_wait_resume', 'gateway_restarted', 'stagnant_stop_reconcile', 'worker_exit_verifying',
              'handoff_failed', 'publish_failed', 'audit_unavailable', 'audit_stale', 'judge_failed',
              'plan_worker_failed', 'plan_output_missing', 'plan_output_invalid', 'plan_stale')
 
 
+def stuck(row, proof, settings):
+    """True when nothing is left to try and closing the job loses or hides nothing."""
+    # A VPS repo is edited in place, so the next job there would start on the failed changes.
+    if (proof.get('uncertain_effects') is not False or proof.get('worker_stopped') is not True
+            or (row['repo_mode'] == 'vps_repo' and row['job_mode'] != 'plan-only')):
+        return False
+    if row['stage'] in ('rebase_conflict', 'audit_rejected', 'judge_exhausted'):
+        return True
+    limit = settings['max_attempts']
+    if row['judge']:
+        limit = max(limit, settings.get('judge_max_rounds', 4))
+    # Finished work waiting for John's audit, and new owner instructions, stay open.
+    return (row['attempt'] >= limit and row['stage'] in RESUMABLE
+            and row['stage'] not in ('audit_unavailable', 'audit_stale', 'plan_stale'))
+
+
 def unblock_queue(workflow, settings):
-    """Resume each safely stopped autonomous job once. The next stop is reported to the owner."""
+    """Resume each safely stopped autonomous job once, then close it when it is stuck."""
     rows = workflow.db.execute("SELECT * FROM john_workflow WHERE state IN ('blocked','interrupted') "
-                               'AND autonomous=1 AND auto_resumed=0 ORDER BY sequence').fetchall()
+                               'AND autonomous=1 ORDER BY sequence').fetchall()
     for row in rows:
-        if (row['stage'] not in RESUMABLE or not workflow.summary(row, settings['max_attempts'])['can_resume']
-                or json.loads(row['evidence']).get('publish_error_code') == 'network_transient'):
+        proof = json.loads(row['evidence'])
+        if proof.get('publish_error_code') == 'network_transient':
             continue
-        with workflow.transaction():
-            workflow.db.execute('UPDATE john_workflow SET auto_resumed=1 WHERE task_id=?', (row['task_id'],))
-            workflow.transition(row, 'queued', 'auto_resumed')
+        if stuck(row, proof, settings):
+            proof['closed_from'] = row['stage']
+            with workflow.transaction():
+                workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                                    (json.dumps(proof), row['task_id']))
+                workflow.transition(row, 'cancelled', 'auto_closed')
+        elif (not row['auto_resumed'] and row['stage'] in RESUMABLE
+              and workflow.summary(row, settings['max_attempts'])['can_resume']):
+            with workflow.transaction():
+                workflow.db.execute('UPDATE john_workflow SET auto_resumed=1 WHERE task_id=?', (row['task_id'],))
+                workflow.transition(row, 'queued', 'auto_resumed')
 
 
 def owner_notices(workflow, home, origin, max_attempts, *, owners=frozenset()):
@@ -1338,7 +1362,7 @@ def owner_notices(workflow, home, origin, max_attempts, *, owners=frozenset()):
     for task_id, item in notices.items():
         parts = item['transition'].split(':', 3)
         if len(parts) != 4 or parts[2] not in {'blocked', 'interrupted', 'awaiting_approval', 'completed',
-                                               'running', 'approved', 'publishing', 'deploying'}:
+                                               'running', 'approved', 'publishing', 'deploying', 'cancelled'}:
             continue
         if parts[3] == RETEST_STAGE:
             continue  # Recovers by itself; the outcome gets its own notice.

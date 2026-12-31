@@ -74,6 +74,7 @@ STAGE_LABELS = {**PLAN_FAILURES, 'plan_ready': 'Rencana siap ditinjau', 'plannin
                 'engineering': 'Implementasi', 'preparing': 'Persiapan',
                 'independent_verification': 'Verifikasi independen', 'verified': 'Hasil terverifikasi',
                 'resume_authorized': 'Lanjut diizinkan', 'auto_resumed': 'Dilanjutkan otomatis', 'cancelled': 'Dibatalkan',
+                'auto_closed': 'Ditutup otomatis karena mentok',
                 'gateway_restarted': 'Restart; efek perlu diperiksa',
                 'worker_stopped_wait_resume': 'Worker berhenti',
                 'stagnant_stop_reconcile': 'Kemajuan terhenti', 'handoff_failed': 'Worker gagal dimulai'}
@@ -282,6 +283,8 @@ class Workflow:
             blocker = ''
         if row['stage'] in {'audit_stale', 'audit_rejected', 'audit_unavailable'}:
             blocker = STAGE_LABELS[row['stage']]
+        if row['stage'] == 'auto_closed' and not blocker:
+            blocker = STAGE_LABELS.get(proof.get('closed_from'), '')
         if state in {'blocked', 'interrupted'} and not blocker:
             blocker = 'Efek perlu direkonsiliasi operator' if uncertain else 'Menunggu resume eksplisit owner'
         if state in {'blocked', 'interrupted'} and capped:

@@ -203,8 +203,12 @@ Private task files, isolated Git worktrees and steering survive release switches
 Secretary business tools use their existing independent database and reminder cron path.
 
 `unblock_queue` resumes an autonomous job once (`auto_resumed`) when its stage is
-in `RESUMABLE`, attempts remain and `uncertain_effects` is false. Approval stops,
-rejected audits, conflicts and exhausted network retries stay with the owner.
+in `RESUMABLE`, attempts remain and `uncertain_effects` is false. Approval stops
+and exhausted network retries stay with the owner. A stuck job closes as
+`cancelled/auto_closed` with one notice and the queue moves on: attempts used up,
+a rebase conflict, a rejected audit or an exhausted judge. Its worktree and
+evidence stay. Never closed automatically: uncertain effects, a worker not proven
+stopped, new steering, a missing audit, and edits inside a VPS repo.
 
 On a gateway restart, reconcile interrupted work before any resume. A stopped or timed-out worker must never automatically replay
 mutations. Distinguish a worker interruption from a deployment in progress.

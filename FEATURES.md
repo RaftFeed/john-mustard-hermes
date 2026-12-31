@@ -35,7 +35,8 @@ supervisor langsung mengantrekan implementasinya sekali. Rencana menunggu
 persetujuan hanya bila `review_first=true`, bertanda `BUTUH KEPUTUSAN:` (hapus
 permanen, uang, pilihan owner) atau tidak bisa dibaca. Tugas sepele boleh langsung dikerjakan.
 Job otomatis yang berhenti dengan aman dilanjutkan sendiri satu kali. Kalau
-berhenti lagi, John melapor. Efek yang belum pasti tidak pernah diulang.
+mentok, job ditutup, John mengabari alasannya dan antrean lanjut. Hasil
+sementaranya tetap disimpan. Efek yang belum pasti tidak pernah diulang atau ditutup.
 Pilih `job_mode="plan-only"` secara eksplisit pada `delegate` atau `start`.
 Semua engine hanya bisa membaca repo. Jangan isi `test_cmd` atau aktifkan judge.
 Setelah `completed / plan_ready`, owner mengambil `plan_file` lewat `status`

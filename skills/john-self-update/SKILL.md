@@ -22,8 +22,8 @@ John may change any file in `john-mustard-hermes` **except**
    failure leaves `main` untouched.
 4. The supervisor pushes to `main` without force. If the owner pushed first, it
    rebases the candidate, then tests and audits it again, at most twice. It
-   stops on a conflict and keeps both sides. Then cancel that job and delegate
-   the request again so it starts from the new `main`.
+   closes the job on a conflict and keeps both sides. Delegate the request again
+   when it is still needed, so it starts from the new `main`.
 5. GitHub Actions tests again and the VPS deployer activates the release. It
    rolls back on failed health checks and tells the owner the result.
 

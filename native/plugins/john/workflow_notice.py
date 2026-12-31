@@ -548,6 +548,14 @@ def owner_notice(payload, home):
         title = _job_title(payload.get('title'))
         topic = f'soal *{title}*, ' if title else ''
         return f'Lord Rafid, {topic}{reason}'
+    if kind == 'cancelled':
+        if stage != 'auto_closed':
+            return ''  # The owner cancelled it and already got a reply.
+        title = _job_title(payload.get('title'))
+        work = f'*{title}*' if title else 'satu kerjaan coding'
+        reason = sanitize_prose(payload.get('blocker') or '', limit=120).lower()
+        return (f'Lord Rafid, {work} mentok' + (f' ({reason})' if reason else '') +
+                ', jadi gw tutup biar antrean lanjut. Hasil sementaranya masih gw simpan. Suruh lagi kalo masih perlu.')
     if kind == 'completed':
         # The official deployer already announces activation.
         if payload.get('deploy_verified'):

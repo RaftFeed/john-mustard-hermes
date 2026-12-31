@@ -208,11 +208,8 @@ class WorkflowTests(unittest.TestCase):
         safe = self.stopped('safe', 'publish_failed')
         held = [self.stopped('uncertain', 'publish_failed', uncertain_effects=True),
                 self.stopped('manual', 'publish_failed', autonomous=0),
-                self.stopped('capped', 'publish_failed', attempt=2),
                 self.stopped('network', 'network_retry_pending'),
                 self.stopped('approval', 'approval_invalid'),
-                self.stopped('conflict', 'rebase_conflict'),
-                self.stopped('rejected', 'audit_rejected'),
                 self.stopped('outage', 'publish_failed', publish_error_code='network_transient')]
         state = lambda ident: tuple(self.w.owned(self.owner, ident)[key] for key in ('state', 'stage'))
         before = [state(ident) for ident in held]
@@ -224,6 +221,44 @@ class WorkflowTests(unittest.TestCase):
         self.w.db.commit()
         unblock_queue(self.w, {'max_attempts': 5})
         self.assertEqual(state(safe), ('blocked', 'publish_failed'))
+
+    def test_stuck_job_closes_and_frees_the_queue(self):
+        from john.workflow_supervisor import owner_notices, unblock_queue
+        stuck = [self.stopped('failed', 'worker_exit_verifying', attempt=2, blocker='verification_tests_failed'),
+                 self.stopped('conflict', 'rebase_conflict'),
+                 self.stopped('rejected', 'audit_rejected')]
+        waiting = self.add('waiting')
+        self.w.take_notices(self.owner.chat_id)
+        unblock_queue(self.w, {'max_attempts': 2})
+        for ident in stuck:
+            row = self.w.owned(self.owner, ident)
+            self.assertEqual((row['state'], row['stage']), ('cancelled', 'auto_closed'))
+        text = owner_notices(self.w, Path(self.tmp.name), self.owner.chat_id, 2)
+        self.assertEqual(text.count('gw tutup'), 3)
+        self.assertIn('tes belum lulus', text)
+        self.assertIn('bentrok', text)
+        self.assertNotIn('?', text)
+        self.assertEqual(owner_notices(self.w, Path(self.tmp.name), self.owner.chat_id, 2), '')
+        self.assertEqual(self.w.claim()['task_id'], waiting['task_id'])
+
+    def test_unsafe_or_undecided_jobs_stay_open(self):
+        from john.workflow_supervisor import unblock_queue
+        held = [self.stopped('uncertain', 'publish_failed', attempt=2, uncertain_effects=True),
+                self.stopped('alive', 'rebase_conflict', worker_stopped=False),
+                self.stopped('manual', 'rebase_conflict', autonomous=0),
+                self.stopped('approval', 'approval_invalid', attempt=2),
+                self.stopped('steered', 'audit_stale', attempt=2),
+                self.stopped('audit outage', 'audit_unavailable', attempt=2),
+                self.stopped('retest', 'retest_pending', attempt=2),
+                self.stopped('network', 'publish_failed', attempt=2, publish_error_code='network_transient')]
+        external = self.stopped('external', 'audit_rejected', attempt=2)
+        self.w.db.execute("UPDATE john_workflow SET repo_mode='vps_repo' WHERE task_id=?", (external,))
+        judged = self.stopped('judged', 'worker_exit_verifying', attempt=2)
+        self.w.db.execute('UPDATE john_workflow SET judge=1,auto_resumed=1 WHERE task_id=?', (judged,))
+        self.w.db.commit()
+        unblock_queue(self.w, {'max_attempts': 2, 'judge_max_rounds': 4})
+        for ident in (*held, external, judged):
+            self.assertEqual(self.w.owned(self.owner, ident)['state'], 'blocked')
 
     def test_second_stop_is_reported_without_asking(self):
         from john.workflow_supervisor import owner_notices, unblock_queue
