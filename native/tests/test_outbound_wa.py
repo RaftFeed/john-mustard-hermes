@@ -115,3 +115,11 @@ class OutboundTests(WASetup):
         proxy, redirect = wa.urllib.request.build_opener.call_args.args
         self.assertEqual(proxy.proxies, {})
         self.assertIsNone(redirect.redirect_request(None, None, 302, '', {}, 'https://example.invalid'))
+
+    def test_dm_does_not_consult_group_classifier(self):
+        self.disabled.return_value = {'pesan'}
+        with patch.object(wa.wa_intent, 'matches') as model:
+            self.dm('John kirim ke wa 081234567890 : halo')
+            self.assertEqual(self.tool()['result']['status'], 'pending_confirmation')
+            model.assert_not_called()
+        self.opener.assert_not_called()

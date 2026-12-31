@@ -13,6 +13,7 @@ from typing import NamedTuple
 import urllib.error
 import urllib.request
 
+from . import wa_intent
 from .identity import require_wa_sender, transport_aliases
 from .mentions import is_bare_silence_marker
 from .permission_gate import wa_requires_confirmation
@@ -20,7 +21,7 @@ from .shared_delivery import before_delivery_marker
 from .store import Store
 
 # Default receives the bridge event, the routed owner loads another plugin
-# module. Share short-lived evidence only, never DB paths or draft contents.
+# module. Keep bounded, short-lived evidence in process only.
 _shared = sys.modules.setdefault('_john_wa_ingress', ModuleType('_john_wa_ingress'))
 _events, _lock = vars(_shared).setdefault('events', ({}, threading.Lock()))
 _COMMAND = re.compile(r'(kirim|batal) WA ([0-9a-f]{10})', re.I | re.ASCII)
@@ -32,7 +33,12 @@ class _Evidence(NamedTuple):
     digest: str
     quoted: bool
     bots: tuple
-    instruction: str | None
+    chat_type: str
+    owner_text: str | None
+    draft: str | None
+    draft_time: float | None
+    card_phone: str | None
+    card: str | None
     participant: str | None
     admitted: bool = False
 
@@ -42,14 +48,12 @@ def _digest(*parts):
 
 
 _drafts = vars(_shared).setdefault('drafts', {})
-_SEND = re.compile(r'(?:john[, ]+)?(?:tolong )?kirim WA ([^:\r\n]+): (.+)', re.I | re.S)
-_DRAFT = re.compile(r'Draft WA ([^:\r\n]+): (.+)', re.I | re.S)
 
 
 def remember_draft(chat, text, result):
     mid = getattr(result, 'message_id', None)
     raw = getattr(result, 'raw_response', None)
-    if (not isinstance(text, str) or not _DRAFT.fullmatch(text)
+    if (not isinstance(text, str) or not text.strip()
             or not isinstance(mid, str) or not mid or mid == 'suppressed'
             or getattr(result, 'success', False) is not True
             or not isinstance(raw, dict) or raw.get('suppressed') or raw.get('success') is not True):
@@ -58,24 +62,6 @@ def remember_draft(chat, text, result):
         if len(_drafts) >= 256:
             _drafts.pop(next(iter(_drafts)))
         _drafts[chat, mid] = (time.monotonic(), _digest(text))
-
-
-def _group_instruction(raw, text, quoted, bots):
-    if not quoted:
-        match = _SEND.fullmatch(text)
-    else:
-        if (not raw['hasQuotedMessage'] or raw.get('quotedParticipant') not in bots
-                or raw.get('quotedRemoteJid') not in (None, '', raw['chatId'])
-                or raw.get('quotedMediaUrls') or raw.get('quotedMediaType') or not isinstance(raw.get('quotedMessageId'), str)
-                or not isinstance(raw.get('quotedText'), str)
-                or not re.fullmatch(r'kirim(?: aja)?(?: brochacho)?[!.]?', text, re.I)):
-            return
-        draft = _drafts.get((raw['chatId'], raw['quotedMessageId']))
-        if not draft or time.monotonic() - draft[0] > 300 or draft[1] != _digest(raw['quotedText']):
-            return
-        match = _DRAFT.fullmatch(raw['quotedText'])
-    if match:
-        return _digest(*match.groups())
 
 
 def capture_wa(event):
@@ -93,6 +79,9 @@ def capture_wa(event):
     raw = getattr(event, 'raw_message', None)
     text = getattr(event, 'text', None)
     with _lock:
+        now = time.monotonic()
+        for stale in [k for k, value in _events.items() if now - value.captured > 300]:
+            del _events[stale]
         _events.pop(key, None)
         if (not isinstance(raw, dict) or not isinstance(text, str) or not text.strip()
                 or raw.get('isGroup') is not group or raw.get('messageId') != mid
@@ -110,7 +99,8 @@ def capture_wa(event):
             return
         body = raw.get('body')
         if group:
-            if (receipt.get('remoteJid') != key[0] or not isinstance(receipt.get('participant'), str)
+            if (len(text) > 8192 or '[contact:' in text.casefold() or '[contacts:' in text.casefold()
+                    or receipt.get('remoteJid') != key[0] or not isinstance(receipt.get('participant'), str)
                     or not isinstance(body, str)):
                 return
             for bot in bots:
@@ -121,15 +111,34 @@ def capture_wa(event):
         quoted = any(raw.get(k) for k in ('hasQuotedMessage', 'quotedMessageId', 'quotedText',
                                           'quotedParticipant', 'quotedMediaUrls')) or any(
             getattr(event, k, None) for k in ('reply_to_text', 'reply_to_message_id', 'reply_to_author_id'))
-        if quoted and not re.search(r'\b(?:kirim\w*|teruskan|forward|send|wa|whatsapp)\b', text, re.I):
-            return
-        instruction = _group_instruction(raw, text, quoted, bots) if group else None
-        if group and not instruction:
-            return
+        draft = draft_time = card = phone = None
+        if not group:
+            if quoted and not re.search(r'\b(?:kirim\w*|teruskan|forward|send|wa|whatsapp)\b', text, re.I):
+                return
+        elif quoted or raw.get('quotedContactPhone') is not None or raw.get('quotedMediaType'):
+            qid, quote = raw.get('quotedMessageId'), raw.get('quotedText')
+            author = raw.get('quotedParticipant')
+            if (not raw['hasQuotedMessage'] or not isinstance(qid, str) or not qid.strip()
+                    or not isinstance(author, str) or not re.fullmatch(r'[0-9]+@(?:lid|s\.whatsapp\.net|c\.us)', author)
+                    or raw.get('quotedRemoteJid') not in (None, '', key[0])
+                    or raw.get('quotedMediaUrls') or raw.get('quotedMediaType')
+                    or not isinstance(quote, str) or not quote.strip() or len(quote) > 8192):
+                return
+            phone = raw.get('quotedContactPhone')
+            if phone is not None or quote.lstrip().casefold().startswith(('[contact:', '[contacts:')):
+                if (not isinstance(phone, str) or not phone or not quote.startswith('[Contact: ')
+                        or not quote.endswith(' ' + phone + ']')):
+                    return
+                card = quote
+            elif author in bots:
+                sent = _drafts.get((key[0], qid))
+                if sent and now - sent[0] <= 300 and sent[1] == _digest(quote):
+                    draft_time, draft = sent[0], quote
         if len(_events) >= 256:
             _events.pop(next(iter(_events)))
         _events[key] = _Evidence(time.monotonic(), _digest(text), quoted, tuple(bots),
-                                 instruction, receipt.get('participant'))
+                                 source.chat_type, text if group else None, draft, draft_time,
+                                 phone, card, receipt.get('participant'))
 
 
 def admit_wa(*, source, text, message_id=None, read_config=None, **kwargs):
@@ -141,14 +150,14 @@ def admit_wa(*, source, text, message_id=None, read_config=None, **kwargs):
     command = _COMMAND.fullmatch(text)
     with _lock:
         evidence = _events.pop(key, None)
-        if (not evidence or bool(evidence.instruction) != (source['chat_type'] == 'group')
+        if (not evidence or evidence.chat_type != source['chat_type']
                 or evidence.admitted or evidence.digest != _digest(text)
                 or source.get('message_id', message_id) != message_id or time.monotonic() - evidence.captured > 120):
             return
         if not command:
             _events[key] = evidence._replace(admitted=True)
             return
-    if evidence.quoted:
+    if evidence.quoted or evidence.chat_type != 'dm':
         return
     if read_config is None:
         from agent.secret_scope import get_secret
@@ -190,7 +199,7 @@ def _run(args, session, config, approval=None, routed=False):
             return _DENIED
         bots = evidence.bots
         group = session('HERMES_SESSION_CHAT_TYPE', '') == 'group'
-        if group != bool(evidence.instruction):
+        if evidence.chat_type != session('HERMES_SESSION_CHAT_TYPE', ''):
             return _DENIED
         root = get_default_hermes_root().resolve()
         home = get_hermes_home().resolve()
@@ -198,7 +207,6 @@ def _run(args, session, config, approval=None, routed=False):
             aliases = transport_aliases(sender, mapping)
             if (not re.fullmatch(r'[0-9]+@(?:lid|s\.whatsapp\.net|c\.us)', evidence.participant)
                     or evidence.participant not in aliases
-                    or evidence.instruction != _digest(args['recipient'], args['message'])
                     or args['recipient'] == chat or aliases.intersection(bots)):
                 return _DENIED
             if home == root and not routed:
@@ -212,6 +220,25 @@ def _run(args, session, config, approval=None, routed=False):
         if not any(re.fullmatch(r'[0-9]+@s\.whatsapp\.net', alias)
                    for bot in bots for alias in transport_aliases(bot, mapping)):
             return _DENIED
+        if group:
+            args = dict(args)
+            target, body = args['recipient'], args['message']
+            if (set(args) != {'action', 'recipient_type', 'recipient', 'message'}
+                    or args['recipient_type'] not in ('phone', 'group', 'contact')
+                    or not isinstance(target, str) or not target.strip() or len(target) > 200
+                    or not isinstance(body, str) or not body.strip() or len(body) > 4096):
+                return _DENIED
+            if evidence.card:
+                jid = _resolve(None, 'phone', evidence.card_phone, mapping)
+                _validate(jid, body, mapping, bots)
+                if args['recipient_type'] != 'phone' or _resolve(None, 'phone', target, mapping) != jid:
+                    return _DENIED
+            if not wa_intent.matches(evidence.owner_text, args, draft=evidence.draft, card=evidence.card):
+                return _DENIED
+            with _lock:
+                if (_events.get(key) is not evidence or time.monotonic() - evidence.captured > 300
+                        or (evidence.draft and time.monotonic() - evidence.draft_time > 300)):
+                    return _DENIED
         with closing(Store(config('JOHN_DB_PATH', ''))) as store:
             store.ensure_wa_requests()
             db = store.db
@@ -305,7 +332,7 @@ def _transaction(db, args, owner, origin, now, mapping, bots, evidence):
                            (owner, origin, fingerprint, now-300)).fetchone()
         if prior:
             return _result(prior['request_id'], prior['status']) if prior['fingerprint'] == fingerprint else _DENIED
-        explicit = evidence.instruction or (not evidence.quoted and ':' not in target and '\n' not in target
+        explicit = evidence.chat_type == 'group' or (not evidence.quoted and ':' not in target and '\n' not in target
                                              and evidence.digest == _digest(f'kirim WA {target}: {body}'))
         direct = action == 'send' and explicit and not wa_requires_confirmation(args)
         if not direct:

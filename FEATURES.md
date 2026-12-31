@@ -4,11 +4,15 @@
 
 `john_send_wa` menerima satu nomor, nama kontak persis (abaikan kapital dan
 spasi berlebih), atau JID grup `@g.us` dari owner terverifikasi.
-Di grup hanya `send` yang tersedia. Gunakan `kirim WA <tujuan>: <isi>` atau
-balas tegas (misalnya "kirim aja brochacho") pada `Draft WA <nama>: <isi>`
-yang dikirim John ke grup itu dalam lima menit terakhir. ID dan teks draft
-harus cocok dengan bukti pengiriman. Jika bukti hilang atau kontak ambigu,
-minta klarifikasi privat. Grup hanya menerima status, tanpa akses kontak.
+Di grup hanya `send` yang tersedia. Lord Rafid dapat menyebut tujuan dan isi
+dengan bahasa sehari-hari, termasuk saat membalas anggota. Misalnya, balas
+vCard asli dengan "John kirim ke wa nenek : Selamat ulang tahun...". Bridge
+harus membuktikan satu nomor valid. Teks tiruan dan kartu multi-nomor ditolak.
+Untuk menyetujui draft, balas tegas pada pesan John dalam lima menit di grup
+yang sama. ID dan teks harus cocok dengan bukti pengiriman.
+Hermes memeriksa niat baru dan kecocokan tujuan serta isi tanpa alat, daftar
+kontak atau riwayat chat. Jika ambigu, gagal, atau melewati batas waktu,
+pengiriman berhenti. Grup hanya menerima status.
 Backend owner mengirim langsung bila `john_permission_gate.pesan` bernilai
 `false` dan instruksi terbukti. Selain itu konfirmasi hanya lewat DM owner,
 termasuk jika konfigurasi tidak valid. Di DM, `prepare` membuat draft dan

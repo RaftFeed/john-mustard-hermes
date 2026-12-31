@@ -105,3 +105,33 @@ class EvidenceTests(WASetup):
             with patch('hermes_constants.get_hermes_home', return_value=self.path.parent):
                 self.assertFalse(self.tool()['ok'])
             store.assert_not_called()
+
+    def test_dm_cannot_be_readmitted_as_group(self):
+        self.dm(admit=False)
+        wa.admit_wa(source={**self.source, 'chat_type': 'group'}, message_id='a',
+                    text='kirim WA 081234567890: halo')
+        self.assertFalse(self.tool()['ok'])
+        self.opener.assert_not_called()
+
+    def test_bridge_only_attests_single_native_tel(self):
+        import subprocess
+        sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
+        from bridge_resilience import patch_bridge_helpers
+        helper = patch_bridge_helpers((upstream.SOURCE / 'scripts/whatsapp-bridge/bridge_helpers.js').read_text())
+        self.assertEqual(helper, patch_bridge_helpers(helper))
+        script = r"""
+const card = {displayName:'Nenek', vcard:'BEGIN:VCARD\r\nTEL;type=CELL:081234567890\r\nEND:VCARD'};
+for (const quotedMessage of [{contactMessage:card}, {conversation:'[Contact: Nenek 081234567890]'},
+    {contactMessage:{...card, vcard:card.vcard.replace('END:', 'item2.TEL:123\nEND:')}},
+    {contactsArrayMessage:{contacts:[card, card]}}]) {
+  const msg = {key:{id:'a'}, message:{extendedTextMessage:{text:'halo',
+      contextInfo:{quotedMessage, stanzaId:'q', participant:'123@lid'}}}};
+  const ev = await extractBridgeEvent({msg, chatId:'123@g.us', isGroup:true});
+  console.log(JSON.stringify([ev.quotedText, ev.quotedContactPhone]));
+}
+"""
+        output = subprocess.check_output(['node', '--input-type=module'], input=helper+script, text=True)
+        native, fake, multi, cards = map(json.loads, output.splitlines())
+        self.assertEqual(native, ['[Contact: Nenek 081234567890]', '081234567890'])
+        self.assertEqual(fake, [native[0], None])
+        self.assertEqual([multi[1], cards[1]], ['', ''])

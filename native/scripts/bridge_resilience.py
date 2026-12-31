@@ -581,6 +581,20 @@ def patch_bridge_helpers(text):
     updated = text.replace(anchor, '    hasQuotedMessage,\n'
                            '    isForwarded: Boolean(contextInfo?.isForwarded || contextInfo?.forwardingScore),\n'
                            '    botIds,', 1)
+    # The display string only includes the first TEL and can also be typed.
+    if 'quotedContactPhone:' not in updated:
+        updated = updated.replace('    quotedText,\n', r"""    quotedText,
+    quotedContactPhone: (() => {
+      const quote = unwrapMessageEnvelopes(contextInfo?.quotedMessage);
+      if (quote?.contactsArrayMessage) return '';
+      if (!quote?.contactMessage) return null;
+      const card = quote.contactMessage;
+      const lines = (card.vcard || '').split(/\r\n?|\n/);
+      const phones = lines.filter(line => /^\s*(?:[\w-]+\.)?TEL\b/i.test(line));
+      if (phones.length !== 1 || quotedText !== formatContactText(card)) return '';
+      return phones[0].match(/^(?:[\w-]+\.)?TEL(?:;[^:]*)?:(.+)$/i)?.[1] || '';
+    })(),
+""", 1)
     return _patch_mime_map(updated)
 
 
