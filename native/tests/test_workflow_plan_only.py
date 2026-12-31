@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / 'plugins'))
 from john.identity import Caller
 from john.workflow import Workflow
 from john import workflow_supervisor as supervisor
-from john.workflow_tool import execute
+from john.workflow_tool import execute, write_plan_file
 
 
 class PlanOnlyTests(unittest.TestCase):
@@ -143,6 +143,41 @@ class PlanOnlyTests(unittest.TestCase):
         self.assertEqual(status['stage'], stage)
         self.assertEqual(status['state'], 'completed' if stage == 'plan_ready' else 'blocked')
         self.assertFalse(any(status['evidence'][key] for key in ('tests', 'commit', 'push', 'deploy')))
+
+    def test_status_attachment_name(self):
+        self.prepare()
+        self.settle('plan_ready')
+        fallback = self.ident.replace('_', '-')
+        for title, slug in [('Outbound WhatsApp Messaging Tool', 'outbound-whatsapp-messaging-tool'),
+                            ('[plan-only] Plan Plan-only: Toggle', 'toggle'),
+                            ('Plan QA', 'qa'), ('', fallback), ('!!!', fallback),
+                            (r'../../Folder\..\Test', 'folder-test'), ('X' * 90, 'x' * 56)]:
+            with self.subTest(title=title):
+                self.w.db.execute('UPDATE tasks SET title=? WHERE id=?', (title, self.ident))
+                self.w.db.commit()
+                result = self.tool(action='status', id=self.ident)
+                self.assertEqual(Path(result['plan_file']), self.home / 'cache/scratch' / f'plan-{slug}.md')
+
+    def test_attachment_skips_existing_symlink(self):
+        scratch = self.home / 'cache/scratch'
+        scratch.mkdir(parents=True)
+        outside = self.home / 'outside.md'
+        outside.write_text('# Original')
+        (scratch / 'plan-shared.md').symlink_to(outside)
+        path = Path(write_plan_file(self.home, 't_first', '# Original', title='Shared'))
+        self.assertEqual(path, scratch / 'plan-shared-2.md')
+        self.assertTrue((scratch / 'plan-shared.md').is_symlink())
+
+    def test_same_title_preserves_both_plans(self):
+        def attachment(ident, text):
+            return Path(write_plan_file(self.home, ident, text, title='Shared'))
+
+        first = attachment('t_first', '# First')
+        second = attachment('t_second', '# Second')
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.read_text(), '# First')
+        self.assertEqual(second.read_text(), '# Second')
+        self.assertEqual(attachment('t_second', '# Second'), second)
 
     def test_ready_attachment_and_replay(self):
         self.prepare()

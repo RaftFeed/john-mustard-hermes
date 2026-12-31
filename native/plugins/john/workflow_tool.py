@@ -2,6 +2,7 @@
 
 import json
 import hashlib
+import re
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -120,7 +121,7 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                         if len(data) > PLAN_LIMIT or hashlib.sha256(data).hexdigest() != result['plan_sha256']:
                             raise ValueError('Digest tidak cocok.')
                         return json.dumps({'ok': True, 'result': result,
-                            'plan_file': write_plan_file(home, ident, data.decode('utf-8'))}, ensure_ascii=False)
+                            'plan_file': write_plan_file(home, ident, data.decode('utf-8'), title=result['title'])}, ensure_ascii=False)
             elif action == 'plan':
                 message = request_id(read_session, json.dumps(args, sort_keys=True))
                 if not message:
@@ -188,7 +189,15 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                            'error': 'Workflow belum berhasil; periksa status sebelum mengulang.'}, ensure_ascii=False)
 
 
-def write_plan_file(home, ident, text):
+def plan_slug(title, ident):
+    def normalize(value):
+        return re.sub('[^a-z0-9]+', '-', value.lower()).strip('-')
+
+    slug = re.sub(r'^(?:plan(?:-only)?(?:-|$))+', '', normalize(title or ''))
+    return (slug or normalize(ident) or 'task')[:56].rstrip('-')
+
+
+def write_plan_file(home, ident, text, *, title=None):
     """Readable copy of the plan for the owner; the database copy is the one that runs."""
     folder = Path(home).resolve() / 'cache/scratch'
     target = folder / f'john-plan-{ident}.md'
@@ -196,7 +205,22 @@ def write_plan_file(home, ident, text):
     if folder.resolve() != folder.absolute() or target.parent != folder:
         raise ValueError('Lokasi scratch tidak valid.')
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    save_markdown(target, text.encode('utf-8'))
+    data = text.encode('utf-8')
+    if title is not None:
+        from .locks import exclusive_lock
+        stem = 'plan-' + plan_slug(title, ident)
+        target = folder / f'{stem}.md'
+        with exclusive_lock(folder / '.plan.lock', wait=2):
+            number = 2
+            while target.is_symlink() or target.exists():
+                if (not target.is_symlink() and target.is_file() and target.stat().st_size == len(data)
+                        and target.read_bytes() == data):
+                    return str(target)
+                target = folder / f'{stem}-{number}.md'
+                number += 1
+            save_markdown(target, data)
+        return str(target)
+    save_markdown(target, data)
     return str(target)
 
 
