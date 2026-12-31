@@ -134,7 +134,8 @@ class OwnerPromptIntegrityTests(unittest.TestCase):
         soul = (NATIVE / 'host/OWNER_SOUL.md').read_text(encoding='utf-8')
         rule = soul.split('- **Password dan PIN milik Lord Rafid:**', 1)[1].split('\n- **', 1)[0]
         for text in ('kerjakan langsung', 'tanpa menulis ulang nilainya', 'Jangan simpan nilainya di Git',
-                     'PIN bank', 'OTP', 'akun orang lain', 'bukan langsung'):
+                     'PIN bank', 'OTP', 'akun orang lain', 'bukan langsung',
+                     '`browser_vault`', '`claude auth login`', 'proses yang sama'):
             self.assertIn(text, rule)
 
     def test_coding_router_delegates_substantial_work(self):
