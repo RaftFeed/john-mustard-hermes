@@ -28,8 +28,9 @@ or host access. Report missing guidance.
    private messages, credentials and unrelated data. Track the task ID.
 4. For non-trivial or uncertain work, set `job_mode="plan-only"` on
    `delegate` or `start`. Omit judge and test_cmd in `plan-only` mode.
-   At `completed / plan_ready`, fetch `plan_file` via `status` with the task ID. Send the
-   worker's Markdown plan as a `.md` attachment to the authenticated owner.
+   At `completed / plan_ready` the supervisor sends the `.md` attachment once for verified owner
+   WhatsApp DMs. Check `plan_delivery` via `status` by task ID. Never resend automatically.
+   Use `plan_file` for manual retrieval on request or delivery in the original Desktop session.
    Wait for explicit owner approval of that version before delegating execution
    with the approved plan and `job_mode="implement"`. If the plan changes, repeat this step. If the plan
    cannot be retrieved or delivered, report the blocker and stop.

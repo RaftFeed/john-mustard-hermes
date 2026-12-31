@@ -1259,7 +1259,26 @@ def settle_judge(workflow, home, root, row, settings):
         workflow.transition(current, 'blocked', 'judge_exhausted')
 
 
-def owner_notices(workflow, home, origin, max_attempts):
+def _deliver_plan(home, origin, owners, status):
+    from .outbound_wa import send_document
+    from .workflow_tool import materialize_plan
+    from .workflow_notice import render_deterministic
+    try:
+        path = Path(materialize_plan(home, status))
+    except (OSError, ValueError, RuntimeError):
+        return 'failed'
+    digits = origin.split('@')[0]
+    jid = digits + '@s.whatsapp.net'
+    if origin.endswith('@lid') or ('@' not in origin and digits + '@lid' in owners):
+        if '@' not in origin and jid in owners:
+            return 'failed'  # Ambiguous bare identity.
+        jid = digits + '@lid'
+    # Never interpolate the task title or worker text into a bridge caption.
+    caption = render_deterministic({'kind': 'completed', 'stage': 'plan_ready'})
+    return send_document(jid, path, caption)
+
+
+def owner_notices(workflow, home, origin, max_attempts, *, owners=frozenset()):
     # Reconnect delivers latest transition per job, not a burst of stale
     # milestones. Older transitions retain claimed/unknown evidence.
     from .workflow_notice import owner_notice, payload_from_summary
@@ -1276,6 +1295,20 @@ def owner_notices(workflow, home, origin, max_attempts):
         if current is None or [current['state'], current['stage']] != parts[2:]:
             continue
         status = workflow.summary(current, max_attempts)
+        if (parts[2:] == ['completed', 'plan_ready'] and status['job_mode'] == 'plan-only'
+                and current['origin_platform'] == 'whatsapp' and current['origin'] == origin
+                and origin in owners):
+            if parts[1] != str(current['attempt']):
+                continue
+            outcome = _deliver_plan(home, origin, owners, status)
+            with workflow.transaction():
+                workflow.db.execute("UPDATE john_workflow_notices SET state=? WHERE transition=? AND state='claimed'",
+                                    (outcome, item['transition']))
+            if outcome != 'sent':
+                reason = 'gagal' if outcome == 'failed' else 'belum terkonfirmasi'
+                rendered.append(f'Lord Rafid, pengiriman lampiran rencana .md {reason}. '
+                                'Minta ulang lewat status tugas. Gw tunggu persetujuan sebelum implementasi.')
+            continue
         if body := owner_notice(payload_from_summary(current, status, stage=current['stage']), home):
             rendered.append(body)
     return '\n'.join(rendered)
@@ -1285,7 +1318,8 @@ def tick(home, origin):
     from agent.secret_scope import get_secret
     from .workflow_evidence import coding_lessons
     home = Path(home).resolve()
-    if origin not in owner_aliases(get_secret('JOHN_OWNER_IDS', '') or ''):
+    owners = owner_aliases(get_secret('JOHN_OWNER_IDS', '') or '')
+    if origin not in owners:
         raise PermissionError('Supervisor origin is not verified owner DM.')
     settings = policy(home)
     root = home / 'runtime/engineering'
@@ -1383,7 +1417,7 @@ def tick(home, origin):
                         continue
                     workflow.observe(row['task_id'], row['token'], {'stage': 'handoff_failed', 'uncertain_effects': True},
                                      alive=False, max_attempts=settings['max_attempts'], stagnant_limit=settings['stagnant_observations'])
-            return owner_notices(workflow, home, origin, settings['max_attempts'])
+            return owner_notices(workflow, home, origin, settings['max_attempts'], owners=owners)
         finally:
             workflow.close()
 

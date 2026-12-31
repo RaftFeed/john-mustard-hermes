@@ -37,8 +37,9 @@ Use `delegate_task` for parallel research or scraping, not for repository edits.
   `delegate` or `start`. Omit judge and test_cmd in `plan-only` mode. Ask the
   worker to inspect the repo, return a Markdown plan and stop without edits.
   Brief text never selects the mode. Legacy `action=plan` is separate.
-- At `completed / plan_ready`, fetch `plan_file` via `status` with the task ID.
-  Send the worker's plan as a `.md` attachment to the authenticated owner.
+- At `completed / plan_ready` the supervisor sends the `.md` attachment once for verified owner
+  WhatsApp DMs. Check `plan_delivery` via `status` by task ID. Never resend automatically.
+  Use `plan_file` for manual retrieval on request or delivery in the original Desktop session.
   Wait for explicit owner approval of that version before requesting execution
   with the approved plan and `job_mode="implement"`. Route plan revisions through the same approval step.
 - Only genuinely trivial work (such as a typo fix) may proceed

@@ -21,7 +21,8 @@ Apply this 4-step gate on every coding task before editing a single file.
 4. **Plan before editing.** After inspection, outline the affected files,
    approach, risks and tests. For `plan-only` or non-trivial work without
    owner approval, return only the Markdown plan and stop without edits.
-   John sends it as a `.md` attachment and waits for explicit owner approval
+   The supervisor sends the `.md` attachment once for verified owner WhatsApp DMs.
+   John waits for explicit owner approval
    before execution. Only genuinely trivial work may proceed directly unless
    the brief requests planning first.
 

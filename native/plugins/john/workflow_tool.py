@@ -108,20 +108,8 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                     result = workflow.summary(row)
                     if (result['job_mode'] == 'plan-only' and result['state'] == 'completed'
                             and result['stage'] == 'plan_ready'):
-                        from .workflow import PLAN_LIMIT
-                        ident = row['task_id']
-                        root = home.resolve() / 'runtime/engineering'
-                        path = root / ident / 'plan.md'
-                        if path.parent.parent != root:
-                            raise ValueError('ID tidak valid.')
-                        if path.resolve() != path.absolute() or not path.is_file():
-                            raise ValueError('Artefak tidak tersedia.')
-                        with path.open('rb') as stream:
-                            data = stream.read(PLAN_LIMIT + 1)
-                        if len(data) > PLAN_LIMIT or hashlib.sha256(data).hexdigest() != result['plan_sha256']:
-                            raise ValueError('Digest tidak cocok.')
                         return json.dumps({'ok': True, 'result': result,
-                            'plan_file': write_plan_file(home, ident, data.decode('utf-8'), title=result['title'])}, ensure_ascii=False)
+                            'plan_file': materialize_plan(home, result)}, ensure_ascii=False)
             elif action == 'plan':
                 message = request_id(read_session, json.dumps(args, sort_keys=True))
                 if not message:
@@ -154,6 +142,7 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
                     return json.dumps({'ok': False, 'error': 'Isi test_cmd untuk audit repo VPS.'})
                 result = workflow.enqueue(caller, caller.chat_id + ':' + message,
                     args.get('title', ''), args.get('instructions', ''), autonomous=True, job_mode=mode,
+                    origin_platform=read_session('HERMES_SESSION_PLATFORM', '') or 'desktop',
                     judge=bool(args.get('judge', False)),
                     repo_mode=args.get('repo_mode', 'john_self'),
                     repo_path=args.get('repo_path', ''),
@@ -187,6 +176,21 @@ def execute(args, *, read_session=None, read_config=None, home=None, dispatch=No
     except (ValueError, PermissionError, LookupError, RuntimeError, OSError, sqlite3.Error) as error:
         return json.dumps({'ok': False, 'error_type': type(error).__name__,
                            'error': 'Workflow belum berhasil; periksa status sebelum mengulang.'}, ensure_ascii=False)
+
+
+def materialize_plan(home, result):
+    from .workflow import PLAN_LIMIT
+    ident = result['task_id']
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', ident):
+        raise ValueError('ID tidak valid.')
+    path = Path(home).resolve() / 'runtime/engineering' / ident / 'plan.md'
+    if path.resolve() != path or not path.is_file():
+        raise ValueError('Artefak tidak tersedia.')
+    with path.open('rb') as stream:
+        data = stream.read(PLAN_LIMIT + 1)
+    if not data or len(data) > PLAN_LIMIT or hashlib.sha256(data).hexdigest() != result['plan_sha256']:
+        raise ValueError('Digest tidak cocok.')
+    return write_plan_file(home, ident, data.decode('utf-8'), title=result['title'])
 
 
 def plan_slug(title, ident):

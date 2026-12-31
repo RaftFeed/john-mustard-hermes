@@ -1,6 +1,7 @@
 """One admitted owner instruction, one immutable WhatsApp request, at most one POST."""
 from contextlib import closing
 import hashlib
+import http.client
 import json
 import re
 import secrets
@@ -354,11 +355,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _post(jid, body):
-    request = urllib.request.Request('http://127.0.0.1:3010/send',
-                                     json.dumps({'chatId': jid, 'message': body}).encode(),
-                                     {'Content-Type': 'application/json'})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    return _bridge_post('send', {'chatId': jid, 'message': body})
+
+
+def send_document(jid, path, caption):
+    return _bridge_post('send-media', {'chatId': jid, 'filePath': str(path), 'mediaType': 'document',
+                                       'fileName': path.name, 'caption': caption})
+
+
+def _bridge_post(endpoint, payload):
+    request = urllib.request.Request('http://127.0.0.1:3010/' + endpoint,
+                                     json.dumps(payload).encode(), {'Content-Type': 'application/json'})
     try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
         with opener.open(request, timeout=10) as response:
             data = json.loads(response.read(65536))
         if data.get('suppressed') or data.get('messageId') == 'suppressed' or data.get('success') is False:
@@ -367,5 +376,5 @@ def _post(jid, body):
         return 'sent' if data.get('success') is True and isinstance(receipt, str) and receipt.strip() else 'unknown'
     except urllib.error.HTTPError as exc:
         return 'failed' if exc.code < 500 else 'unknown'
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, http.client.HTTPException, RecursionError):
         return 'unknown'

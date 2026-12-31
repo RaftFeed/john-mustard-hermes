@@ -188,6 +188,7 @@ class Workflow:
             ('autonomous', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_round', 'INTEGER NOT NULL DEFAULT 0'),
             ('judge_findings', "TEXT NOT NULL DEFAULT '[]'"),
+            ('origin_platform', "TEXT NOT NULL DEFAULT ''"),
             ('job_mode', "TEXT NOT NULL DEFAULT 'implement'"),
             ('repo_mode', "TEXT NOT NULL DEFAULT 'john_self'"),
             ('repo_path', "TEXT NOT NULL DEFAULT ''"),
@@ -367,7 +368,14 @@ class Workflow:
             blocker = PLAN_FAILURES[row['stage']]
         if row['stage'] == 'plan_ready' and state == 'completed':
             review['plan_sha256'] = proof.get('plan_sha256')
-            next_action = 'Kirim lampiran .md ke owner dan tunggu persetujuan sebelum implementasi'
+            if 'origin_platform' in row.keys() and row['origin_platform'] == 'whatsapp':
+                receipt = self.db.execute(
+                    'SELECT state FROM john_workflow_notices WHERE transition=?',
+                    (f"{row['task_id']}:{row['attempt']}:completed:plan_ready",)).fetchone()
+                review['plan_delivery'] = receipt[0] if receipt else 'pending'
+                next_action = 'Supervisor menangani lampiran .md. Tunggu persetujuan sebelum implementasi'
+            else:
+                next_action = 'Kirim lampiran .md ke owner dan tunggu persetujuan sebelum implementasi'
         if pending_network:
             blocker = 'Gangguan koneksi ke repo'
             next_action = 'Tunggu supervisor mencoba lagi secara otomatis'
@@ -416,7 +424,7 @@ class Workflow:
             return resolved.parents[2]
         return None
 
-    def enqueue(self, caller, request_key, title, body, *, judge=False, job_mode='implement',
+    def enqueue(self, caller, request_key, title, body, *, judge=False, job_mode='implement', origin_platform='',
                 repo_mode='john_self', repo_path='', test_cmd='', engine='', allowed_roots=None, autonomous=False):
         from .workflow_repo import repo_key_for, validate_test_cmd, validate_vps_repo
         caller.require_owner()
@@ -454,10 +462,10 @@ class Workflow:
                 idempotency_key='john:' + request_key, workspace_kind='scratch')
             self.db.execute(
                 'INSERT INTO john_workflow'
-                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous,job_mode) '
-                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                '(task_id,origin,request_key,state,updated,judge,repo_mode,repo_path,repo_key,test_cmd,engine,autonomous,job_mode,origin_platform) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (ident, caller.chat_id, request_key, 'queued', self.clock(), 1 if judge else 0,
-                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous), job_mode),
+                 repo_mode, resolved_path, repo_key, clean_test_cmd, engine, int(autonomous), job_mode, origin_platform),
             )
         return self.decode(self.owned(caller, ident))
 
