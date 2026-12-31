@@ -130,6 +130,13 @@ class OwnerPromptIntegrityTests(unittest.TestCase):
             self.assertIn(name, soul)
         self.assertNotIn('~/.hermes/skills', soul)
 
+    def test_owner_prompt_allows_own_passwords_with_limits(self):
+        soul = (NATIVE / 'host/OWNER_SOUL.md').read_text(encoding='utf-8')
+        rule = soul.split('- **Password dan PIN milik Lord Rafid:**', 1)[1].split('\n- **', 1)[0]
+        for text in ('kerjakan langsung', 'tanpa menulis ulang nilainya', 'Jangan simpan nilainya di Git',
+                     'PIN bank', 'OTP', 'akun orang lain', 'bukan langsung'):
+            self.assertIn(text, rule)
+
     def test_coding_router_delegates_substantial_work(self):
         router = (REPO / 'skills/john-coding-router/SKILL.md').read_text(encoding='utf-8')
         for text in ('Always delegate', 'Delegate automatically', 'Do it directly', 'origin/main'):
