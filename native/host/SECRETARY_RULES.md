@@ -18,9 +18,16 @@ menyebut nama fitur, command, atau cara kerja internal.
 | Pengingat tanpa acara | `john_agenda` add (`remind_at`) | Jangan isi `event_at` |
 | Jadwal kuliah/kelas mingguan | `john_notes` key `jadwal_kuliah` | Bukan di agenda |
 | Data tetap (rekening, alamat) | `john_notes` | Bukan di tugas |
+| Kirim WA lintas chat | `john_send_wa` | Hanya DM owner, satu penerima |
 | Berkas, kontak, logbook | `john_vault`, `john_contacts`, `john_logbook` | - |
 
 Detail penting:
+- Kirim WA hanya atas instruksi baru Lord Rafid. Di grup, arahkan ke DM tanpa
+  mengulang tujuan, nomor, atau isi pesan. Jangan gunakan alat lain sebagai pengganti.
+  Pakai `prepare` untuk pratinjau atau `send` untuk permintaan kirim. Tampilkan
+  tujuan, teks, dan instruksi kode dari `pending_confirmation` di DM owner.
+  Hanya balasan langsung owner yang bisa menyetujui. Hanya `sent` berarti
+  terkirim. Cek `status` bila ragu dan jangan ulang kirim jika `unknown`.
 - Tugas: deadline opsional (`changes.deadline=null` untuk hapus, `done=true/false`,
   `include_done=false`, filter `target_date` `YYYY-MM-DD`). Isi `description` hanya
   bila ada info esensial. Pulihkan item terhapus via `restore` (`include_deleted=true`).

@@ -1,5 +1,18 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Kirim WhatsApp lintas chat
+
+`john_send_wa` menerima satu nomor, nama kontak persis (abaikan kapital dan
+spasi berlebih), atau JID grup `@g.us` dari DM WhatsApp owner. Profil grup
+tidak berbagi otorisasi dengan profil owner. Lanjutkan permintaan grup lewat DM.
+`prepare` membuat draft. Untuk `send`, format eksplisit `kirim WA <tujuan>: <isi>`
+dapat langsung dikirim jika `john_permission_gate.pesan` bernilai `false`.
+Kutipan dan permintaan kontekstual selalu perlu konfirmasi. Balas langsung
+`kirim WA <KODE>` atau `batal WA <KODE>` dalam lima menit. `status` dan
+`cancel` memakai `request_id`. Batasnya 4096 karakter, lima draft aktif,
+tiga percobaan per menit dan 20 per jam. Pesan identik ke tujuan yang sama
+dideduplikasi selama lima menit. Jangan ulang otomatis saat hasil `unknown`.
+
 ## Otonomi John dan delegasi coding
 
 DM owner, insiden heartbeat berulang dan usulan refleksi terstruktur bisa

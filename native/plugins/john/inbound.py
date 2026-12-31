@@ -356,6 +356,8 @@ def pre_gateway_dispatch(event, **kwargs):
                 source.user_id,
                 getattr(source, 'user_name', None) or raw.get('senderName'),
             )
+    from .outbound_wa import capture_wa
+    capture_wa(event)
     route_sticker_to_vision(event, read_config=get_secret)
     from .message_evidence import capture_message
     capture_message(event)

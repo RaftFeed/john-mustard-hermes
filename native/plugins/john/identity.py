@@ -209,3 +209,24 @@ def resolve_owner_cron_reader(name, args, read_session, read_config):
     if target not in aliases:
         raise PermissionError('Target cron bukan DM owner yang dikonfigurasi.')
     return Caller(target, tuple(sorted(aliases)), False)
+
+
+def require_wa_sender(read_session, configured, mapping_dir):
+    """Authenticate the participant without granting owner scope to a group."""
+    from agent.delegation_context import is_delegated_child_context
+    if (read_session('HERMES_SESSION_PLATFORM', '') != 'whatsapp'
+            or read_session('HERMES_SESSION_SOURCE', '') in ('desktop', 'heartbeat', 'cron', 'subagent')
+            or read_session('HERMES_CRON_SESSION', '') == '1' or sys.argv[1:2] == ['serve']
+            or is_delegated_child_context()):
+        raise PermissionError
+    chat = read_session('HERMES_SESSION_CHAT_ID', '')
+    sender = read_session('HERMES_SESSION_USER_ID', '')
+    kind = read_session('HERMES_SESSION_CHAT_TYPE', '')
+    if kind == 'group':
+        if (re.fullmatch(r'[0-9]+(?:-[0-9]+)?@g\.us', chat) and sender
+                and transport_aliases(sender, mapping_dir) & owner_aliases(configured)):
+            raise PermissionError('Lanjutkan lewat DM owner.')
+        raise PermissionError
+    # A mapping alone must never grant the routed owner's DM privileges.
+    resolve_caller(read_session, configured, mapping_dir=mapping_dir).require_owner()
+    return chat, sender

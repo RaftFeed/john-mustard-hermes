@@ -29,6 +29,9 @@ def execute(name, args, *, read_session=None, read_config=None, dispatch_native=
         properties = definition['parameters']['properties']
         if args.keys() - properties.keys() or args.get('action') not in properties['action']['enum']:
             raise ValueError('Argumen tool John tidak valid.')
+        if name == 'john_send_wa':
+            from .outbound_wa import execute_wa
+            return json.dumps(execute_wa(args, read_session, read_config), ensure_ascii=False)
         if not read_session('HERMES_SESSION_PLATFORM', '') and not desktop_session(read_session):
             caller = resolve_owner_cron_reader(name, args, read_session, read_config)
         else:

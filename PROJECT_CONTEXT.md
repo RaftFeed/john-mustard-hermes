@@ -94,10 +94,9 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   existing test assertions; do not weaken them to accommodate a change.
 
 ## Current Runtime and Code Map
-
+- `john_send_wa` (candidate, `outbound_wa.py`) binds one default-bridge POST to an admitted owner DM. Groups redirect to DM. Only exact unquoted sends can skip confirmation with `pesan: false`. SQLite `wa_outbound_requests` clears content on claim/cancel/expiry and reconciles stale rows on access. Never retry unknown delivery automatically.
 - WhatsApp outbound (`mentions.py`) cuts internal `shared_delivery._LABEL` echoes and repeated long blocks before chunking. Only ordinary replies get a fallback. Bridge and standalone reject fully blocked text or captions without a delivery receipt.
-- `native/plugins/john/`: identity/store, business tools, media, persona,
-  inbound hooks, delivery, heartbeat/reflection/learning/evolution.
+- `native/plugins/john/`: identity/store, business tools, media, persona, inbound hooks, delivery, heartbeat/reflection/learning/evolution.
 - `john_hour`: daily context resets at 00:00 WIB with 30-minute midnight
   grace, maximum 40 active turns. Archives/business records remain.
 - `group_context.py`: passive admitted-group observation, 40-message/4,800-char
@@ -243,8 +242,8 @@ References: `native/SECRETARY_FLOW.md`, `native/PER_MESSAGE_CONTEXT.md`, `native
 - Known limits: steering or cancelling a job during its retest, or an identical owner commit, ends as an uncertain failure or an aborted tick. Nothing is pushed.
 
 ## Recent Checkpoints
+- 2026-12-31 | Offline `john_send_wa` candidate check. All 99 focused tests passed. Full native suite ran 1,078 with 7 skipped and no failures. npm passed 43 with 1 skipped. The bridge was mocked. Live delivery is unverified.
 - 2026-12-29: The owner rejected the mustard ASCII dashboard remake (`2d492f7`) and had it reverted the same day. Keep the monochrome look in `docs/DESIGN.md`; show a picture and get a yes before any new redesign. Two fixes stay: the network-first service worker, and overlapping memory reads wait for the index lock instead of answering 503.
 - 2026-12-28: Test speed and reliability: `secret_guard.py` patterns were quadratic on long lines (20,000 dashes took 27 s, now under 0.1 s) and must start names at a word-run edge. The stalled-stream test keeps real retries without the real backoff wait. An occupied lock raises `BlockingIOError` on Windows too, so the heartbeat tests pass there. A full VPS run takes about 100 s and is CPU bound on 2 cores, so do not parallelize it there.
 - 2026-12-28: Desktop live fixes: merged connections and reopened chats without a source label lost the owner; the second also made idle chats hold deploys. VPS 1,021 passed (7 skipped), npm 41 passed (1 skipped). Trials must restart the server and resume without a label, as the app does.
-- 2026-12-28: Added `reels` and `omaigoto` reference folders.
 - 2026-12-28: Audit evidence for guides used, UI screenshots and per-repo lessons. Lessons live in the audit receipt in `john-workflow.db`, not in `knowledge/`.

@@ -52,6 +52,15 @@ class Store:
             self.db.close()
             raise
 
+    def ensure_wa_requests(self):
+        self.db.execute("""CREATE TABLE IF NOT EXISTS wa_outbound_requests (
+            request_id TEXT PRIMARY KEY, owner TEXT NOT NULL, origin TEXT UNIQUE NOT NULL,
+            fingerprint TEXT NOT NULL, created INTEGER NOT NULL, claimed INTEGER,
+            status TEXT NOT NULL CHECK(status IN ('pending_confirmation','cancelled','expired',
+                'approved','sending','sent','failed','unknown')),
+            jid TEXT, body TEXT
+        )""")
+
     def close(self):
         self.db.close()
 

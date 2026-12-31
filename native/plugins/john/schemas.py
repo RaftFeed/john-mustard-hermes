@@ -55,6 +55,12 @@ SCHEMAS = [
             'changes': {'type': 'object', 'properties': TASK_FIELDS, 'additionalProperties': False}}),
     schema('john_notes', 'Read and persist John notes in the current authenticated chat scope.',
            ['list', 'save', 'delete'], {'id': ID, 'key': STRING, 'content': STRING}),
+    schema('john_send_wa', 'Owner WhatsApp DM only. prepare previews a draft. send with recipient_type, '
+           'recipient and message may deliver an explicit instruction or return pending_confirmation. '
+           'Only the owner can confirm by direct DM. status/cancel take request_id only. Never retry unknown.',
+           ['prepare', 'send', 'status', 'cancel'],
+           {'recipient_type': {'type': 'string', 'enum': ['phone', 'contact', 'group']},
+            'recipient': STRING, 'message': {'type': 'string', 'maxLength': 4096}, 'request_id': STRING}),
     schema('john_contacts', 'Owner-only private contact directory. This tool does not send messages.',
            ['list', 'save'], {'name': STRING, 'phone': STRING, 'role': STRING, 'notes': STRING, 'relationship': STRING}),
     schema('john_agenda', 'Personal secretary agenda: list existing and new events/reminders in SQLite; each DM/group '

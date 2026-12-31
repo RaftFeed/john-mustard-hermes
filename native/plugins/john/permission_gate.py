@@ -351,6 +351,8 @@ def classify(tool, args, owner_ids=(), session_id=''):
     if tool == WRAPPER:
         return [finding for name, inner in wrapped_calls(args)
                 for finding in classify(name, inner, owner_ids, session_id)]
+    if tool == 'john_send_wa' and args.get('action') == 'send':
+        return [Finding('pesan', 'WhatsApp lintas chat')]
     # The laptop rules come first: the detail then shows the Windows command.
     findings = _laptop_findings(args)
     known = {item.kind for item in findings}
@@ -469,6 +471,12 @@ def _disabled_categories():
         return set()
     logger.warning('Invalid john_permission_gate, keeping all checks enabled')
     return set()
+
+
+def wa_requires_confirmation(args):
+    # The WA handler owns the one-use DM challenge. A generic approval cannot
+    # bind the resolved JID and exact message, and would prompt twice.
+    return any(item.kind not in _disabled_categories() for item in classify('john_send_wa', args))
 
 
 def guard(tool_name='', args=None, session_id='', *, home=None, read_session=None, owner_config=None,
