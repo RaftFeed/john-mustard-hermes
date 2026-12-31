@@ -223,6 +223,24 @@ class ToggleTests(unittest.TestCase):
         self.assertNotIn('mcp_shop_pay {}', result['message'])
         self.assertEqual(call('tool_call', args, ready=False)['message'], gate.ERROR_MESSAGE)
 
+    def test_explicit_laptop_target_keeps_full_policy(self):
+        self.load.return_value = {'john_permission_gate': {'akses': False}}
+        desktop = {'HERMES_SESSION_SOURCE': 'desktop', 'HERMES_SESSION_PROFILE': 'owner',
+                   'HERMES_BROWSER_CONTROL_PRINCIPAL': 'principal:dashboard:abc'}
+        with patch.dict(os.environ, {'JOHN_DESKTOP_PRINCIPAL': 'principal:dashboard:abc'}):
+            for session in (DM, desktop):
+                self.assertIsNone(call('terminal', {'command': 'laptop status --host rajidut'}, session=session))
+                for command, kind in (('Remove-Item C:/a', 'hapus'), ('net user x /add', 'akses')):
+                    args = {'command': f"laptop run --host rajidut '{command}'"}
+                    wrapped = {'name': 'terminal', 'arguments': json.dumps(args)}
+                    self.assertEqual(call('tool_call', wrapped, session=session)['rule_key'], 'john_gate:' + kind)
+            for session in ({}, {**DM, 'HERMES_SESSION_CHAT_TYPE': 'group'}, {**DM, 'HERMES_CRON_SESSION': '1'},
+                            {**desktop, 'HERMES_BROWSER_CONTROL_PRINCIPAL': ''}):
+                self.assertEqual(call('tool_call', wrapped, session=session)['action'], 'block')
+        for tool in ('ssh', 'scp'):
+            args = {'command': f'{tool} -i ~/.ssh/tafu-chan_ed25519 rajidut'}
+            self.assertEqual(call('terminal', args)['message'], gate.LAPTOP_DIRECT_MESSAGE)
+
     def test_full_policy_outside_interactive_owner_and_on_laptop(self):
         self.load.return_value = {'john_permission_gate': {'akses': False, 'pesan': False}}
         for session in ({}, {**DM, 'HERMES_CRON_SESSION': '1'}):

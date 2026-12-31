@@ -53,6 +53,105 @@ class WrapperTests(LaptopCase):
             return SimpleNamespace(returncode=code, stdout=(json.dumps(reply) + '\n\n').encode())
         return runner
 
+    def configure_hosts(self):
+        config = {'key': str(self.root / 'identity'), 'address': '127.0.0.1',
+                  'hosts': {'tafu-chan': {'host': 'first'}, 'rajidut': {'host': 'MixedCase@second'}}}
+        (self.root / 'laptop.json').write_text(json.dumps(config), encoding='utf-8')
+        return config
+
+    def test_host_selection_and_transport(self):
+        destinations = []
+
+        def runner(argv, **options):
+            destinations.append(argv[-2])
+            self.assertEqual(options['stdin'], subprocess.DEVNULL)
+            self.assertEqual(argv[:3], ['ssh', '-F', '/dev/null'])
+            for option in ('BatchMode=yes', 'IdentitiesOnly=yes', 'StrictHostKeyChecking=yes'):
+                self.assertIn(option, argv)
+            sent(argv)
+            return SimpleNamespace(returncode=0, stdout=b'{"ok":true,"out":"x"}')
+
+        self.assertEqual(self.laptop('status', runner=runner)[0], 0)
+        self.configure_hosts()
+        for args in (('status',), ('status', '--host', 'tafu-chan'), ('status', '--host', 'rajidut'),
+                     ('run', '--host', 'rajidut', 'hostname'), ('recall', '--host', 'rajidut', 'topic')):
+            code, out, err = self.laptop(*args, runner=runner)
+            self.assertEqual(code, 0, err)
+        self.assertIn('rajidut', out)
+        self.assertIn('tidak tepercaya', out)
+        self.assertEqual(destinations, ['fixture', 'first', 'first'] + ['MixedCase@second'] * 3)
+        self.assertEqual([e['host'] for e in self.log()], ['tafu-chan'] * 3 + ['rajidut'] * 3)
+
+    def test_invalid_selection_never_connects(self):
+        for flags in (('--host', 'unknown'), ('--host', '127.0.0.1'), ('--host', 'user@host'),
+                      ('--host', 'ssh://second'), ('--ho', 'rajidut'), ('--host', 'RAJIDUT'),
+                      ('--host', 'rajidut', '--host=tafu-chan')):
+            with self.assertRaises(SystemExit) as exc:
+                self.laptop('status', *flags, runner=self.fail)
+            self.assertEqual(exc.exception.code, 2)
+
+    def test_missing_target_and_invalid_config_are_audited(self):
+        args = ('status', '--host', 'rajidut')
+        self.assertEqual(self.laptop(*args, runner=self.fail)[0], 1)
+        config = self.configure_hosts()
+        hosts = config['hosts']
+        for raw in ('{', '[]', '{}', json.dumps(dict(config, host='first')), json.dumps(dict(config, key=None)),
+                    json.dumps(dict(config, address='')), json.dumps(dict(config, hosts=dict(hosts, other={}))),
+                    *(json.dumps(dict(config, hosts={**hosts, 'rajidut': {'host': value}}))
+                      for value in ('', None, '-oSECRET', 'user@-SECRET', 'user@host SECRET'))):
+            (self.root / 'laptop.json').write_text(raw, encoding='utf-8')
+            self.assertEqual(self.laptop(*args, runner=self.fail)[0], 1)
+        for entry in self.log():
+            self.assertEqual((entry['host'], entry['exit']), ('rajidut', 1))
+            self.assertNotIn('SECRET', str(entry))
+
+    def test_no_fallback_on_timeout_or_connection_failure(self):
+        self.configure_hosts()
+        attempts = []
+
+        def runner(argv, **_):
+            attempts.append(argv[-2])
+            if len(attempts) == 1:
+                raise subprocess.TimeoutExpired(argv, 5)
+            return SimpleNamespace(returncode=255)
+
+        for _ in range(2):
+            self.assertEqual(self.laptop('status', '--host', 'rajidut', runner=runner)[0], 1)
+        self.assertEqual(attempts, ['MixedCase@second'] * 2)
+        self.assertEqual([e['host'] for e in self.log()], ['rajidut'] * 2)
+
+    def test_transfers_keep_selected_target(self):
+        self.configure_hosts()
+        local = self.root / 'data'
+        local.write_bytes(b'ab')
+
+        def runner(argv, **_):
+            self.assertEqual(argv[-2], 'MixedCase@second')
+            request = sent(argv)
+            if request['op'] == 'fetch':
+                self.assertTrue(request['url'].startswith('http://127.0.0.1:'))
+                self.assertEqual(request['sha256'], hashlib.sha256(b'ab').hexdigest())
+                return SimpleNamespace(returncode=0, stdout=b'{"ok":true}')
+            (self.root / 'laptop.json').unlink(missing_ok=True)
+            body = (b'YQ==', b'Yg==')[request['offset']]
+            return SimpleNamespace(returncode=0, stdout=b'{"ok":true,"size":2,"count":1}\n' + body)
+
+        self.assertEqual(self.laptop('put', '--host', 'rajidut', str(local), 'remote', runner=runner)[0], 0)
+        self.assertNotIn('http://', str(self.log()))
+        local.unlink()
+        self.assertEqual(self.laptop('get', '--host', 'rajidut', 'remote', str(local), runner=runner)[0], 0)
+        self.assertEqual(local.read_bytes(), b'ab')
+
+    def test_local_key_and_hardlink_are_protected(self):
+        key = Path(self.configure_hosts()['key'])
+        key.write_bytes(b'fixture')
+        alias = self.root / 'alias'
+        alias.hardlink_to(key)
+        for path in (key, alias, self.root / '.env'):
+            for op, paths in (('put', (str(path), 'remote')), ('get', ('remote', str(path)))):
+                self.assertEqual(self.laptop(op, '--host', 'rajidut', *paths, runner=self.fail)[0], 1)
+        self.assertEqual(key.read_bytes(), b'fixture')
+
     def test_exit_code_output_and_log(self):
         secret = 'ghp_' + 'a1B2' * 9
         code, out, err = self.laptop('run', '--timeout', '9', 'echo ' + secret, runner=self.reply(

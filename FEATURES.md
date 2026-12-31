@@ -146,7 +146,7 @@ hasil tes, push, aktivasi dan penerimaan pesan di ponsel.
 
 ## Akses laptop owner - 2026-12-28
 
-- **Perintah `laptop` di VPS (`native/scripts/laptop.py`):** `status`, `run`, `get`, `put`, dan `recall` (Brain laptop) lewat SSH Tailscale. Hanya untuk DM owner; cron, grup, dan SSH langsung ditolak `permission_gate.py`. Hapus berkas dan ubah akses minta izin dulu. Rahasia di keluaran disamarkan dan berkas kredensial ditolak.
+- **Perintah `laptop` di VPS (`native/scripts/laptop.py`):** `status`, `run`, `get`, `put`, dan `recall` (Brain laptop) lewat SSH Tailscale. Tambahkan `--host rajidut` setelah subcommand untuk RAJIDUT. Default `tafu-chan` tetap TAFUCHAN. Log VPS mencatat alias dan tidak ada perpindahan otomatis. Hanya DM owner dan Desktop owner terautentikasi. Cron, grup dan akses SSH/SCP langsung dilarang. Hapus berkas dan ubah akses minta izin dulu. Rahasia di keluaran disamarkan dan berkas kredensial ditolak.
 - **Pintu di laptop (`native/laptop/door.ps1`):** kunci SSH John hanya bisa membuka pintu ini. Setiap permintaan dicatat di `C:\ProgramData\john-laptop\log.jsonl`, dan versi lama berkas disimpan sebelum ditimpa. Kiriman berkas diunduh laptop dari alamat acak sekali pakai, lalu dicek hash-nya.
 - **Tombol mati:** pintasan Desktop **Putuskan John** menghentikan SSH, menutup sesi, dan memblokir semua port dari VPS. **Sambungkan John** membukanya lagi. Pasang dengan `native/laptop/install.ps1`.
 
