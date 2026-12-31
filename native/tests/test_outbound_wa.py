@@ -123,3 +123,45 @@ class OutboundTests(WASetup):
             self.assertEqual(self.tool()['result']['status'], 'pending_confirmation')
             model.assert_not_called()
         self.opener.assert_not_called()
+
+    def test_owner_reply_and_capitalized_command(self):
+        self.disabled.return_value = {'pesan'}
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO contacts(updated_at,name,phone) VALUES (1,'Razita','081234567890')")
+        self.dm('Kirim WA Razita: halo')
+        self.assertTrue(self.tool(recipient_type='contact', recipient='Razita')['result']['sent'])
+        self.dm('Kirim ke Razita', 'b', hasQuotedMessage=True, quotedMessageId='orig',
+                quotedParticipant='90001@lid', quotedText='pagi')
+        self.assertTrue(self.tool(recipient_type='contact', recipient='Razita', message='pagi')['result']['sent'])
+        self.assertEqual(self.opener.call_count, 2)
+
+    def test_only_matching_pending_is_promoted_by_fresh_instruction(self):
+        self.disabled.return_value = {'pesan'}
+        self.dm()
+        draft = self.tool(action='prepare')['result']
+        self.assertEqual(self.tool()['result']['status'], 'pending_confirmation')
+        self.opener.assert_not_called()
+        self.dm('Kirim ke 081234567890', 'b')
+        result = self.tool()['result']
+        self.assertEqual(result['request_id'], draft['request_id'])
+        self.assertTrue(result['sent'])
+        self.assertEqual(self.tool()['result'], result)
+        self.opener.assert_called_once()
+
+    def test_repeat_full_command_claims_draft_once(self):
+        self.disabled.return_value = {'pesan'}
+        self.dm()
+        draft = self.tool(action='prepare')['result']
+        self.dm(mid='b')
+        self.assertTrue(self.tool()['result']['sent'])
+        self.assertIn('sent', self.dm('kirim WA ' + draft['request_id'], 'c')['reply'])
+        self.opener.assert_called_once()
+
+    def test_short_repeat_cannot_choose_between_drafts(self):
+        self.disabled.return_value = {'pesan'}
+        for message in ('halo', 'pagi'):
+            self.dm(mid=message)
+            self.assertEqual(self.tool(action='prepare', message=message)['result']['status'], 'pending_confirmation')
+        self.dm('Kirim ke 081234567890', 'next')
+        self.assertFalse(self.tool()['ok'])
+        self.opener.assert_not_called()

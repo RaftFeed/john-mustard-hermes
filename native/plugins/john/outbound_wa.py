@@ -40,6 +40,7 @@ class _Evidence(NamedTuple):
     card_phone: str | None
     card: str | None
     participant: str | None
+    quote_author: str | None = None
     admitted: bool = False
 
 
@@ -83,7 +84,7 @@ def capture_wa(event):
         for stale in [k for k, value in _events.items() if now - value.captured > 300]:
             del _events[stale]
         _events.pop(key, None)
-        if (not isinstance(raw, dict) or not isinstance(text, str) or not text.strip()
+        if (not isinstance(raw, dict) or not isinstance(text, str) or not text.strip() or len(text) > 8192
                 or raw.get('isGroup') is not group or raw.get('messageId') != mid
                 or raw.get('chatId') != key[0] or raw.get('senderId') != key[1]
                 or raw.get('nativeType') not in ('conversation', 'extendedTextMessage')
@@ -99,7 +100,7 @@ def capture_wa(event):
             return
         body = raw.get('body')
         if group:
-            if (len(text) > 8192 or '[contact:' in text.casefold() or '[contacts:' in text.casefold()
+            if ('[contact:' in text.casefold() or '[contacts:' in text.casefold()
                     or receipt.get('remoteJid') != key[0] or not isinstance(receipt.get('participant'), str)
                     or not isinstance(body, str)):
                 return
@@ -112,9 +113,18 @@ def capture_wa(event):
                                           'quotedParticipant', 'quotedMediaUrls')) or any(
             getattr(event, k, None) for k in ('reply_to_text', 'reply_to_message_id', 'reply_to_author_id'))
         draft = draft_time = card = phone = None
+        quote_author = None
         if not group:
             if quoted and not re.search(r'\b(?:kirim\w*|teruskan|forward|send|wa|whatsapp)\b', text, re.I):
                 return
+            if quoted:
+                qid, quote = raw.get('quotedMessageId'), raw.get('quotedText')
+                if (raw['hasQuotedMessage'] and isinstance(qid, str) and qid.strip()
+                        and isinstance(quote, str) and 0 < len(quote) <= 4096
+                        and raw.get('quotedRemoteJid') in (None, '', key[0])
+                        and not raw.get('quotedMediaUrls') and not raw.get('quotedMediaType')
+                        and raw.get('quotedContactPhone') is None):
+                    quote_author, draft = raw.get('quotedParticipant'), quote
         elif quoted or raw.get('quotedContactPhone') is not None or raw.get('quotedMediaType'):
             qid, quote = raw.get('quotedMessageId'), raw.get('quotedText')
             author = raw.get('quotedParticipant')
@@ -137,8 +147,8 @@ def capture_wa(event):
         if len(_events) >= 256:
             _events.pop(next(iter(_events)))
         _events[key] = _Evidence(time.monotonic(), _digest(text), quoted, tuple(bots),
-                                 source.chat_type, text if group else None, draft, draft_time,
-                                 phone, card, receipt.get('participant'))
+                                 source.chat_type, text, draft, draft_time,
+                                 phone, card, receipt.get('participant'), quote_author)
 
 
 def admit_wa(*, source, text, message_id=None, read_config=None, **kwargs):
@@ -220,7 +230,8 @@ def _run(args, session, config, approval=None, routed=False):
         if not any(re.fullmatch(r'[0-9]+@s\.whatsapp\.net', alias)
                    for bot in bots for alias in transport_aliases(bot, mapping)):
             return _DENIED
-        if group:
+        intent = 'challenge'
+        if args['action'] in ('prepare', 'send'):
             args = dict(args)
             target, body = args['recipient'], args['message']
             if (set(args) != {'action', 'recipient_type', 'recipient', 'message'}
@@ -228,6 +239,7 @@ def _run(args, session, config, approval=None, routed=False):
                     or not isinstance(target, str) or not target.strip() or len(target) > 200
                     or not isinstance(body, str) or not body.strip() or len(body) > 4096):
                 return _DENIED
+        if group:
             if evidence.card:
                 jid = _resolve(None, 'phone', evidence.card_phone, mapping)
                 _validate(jid, body, mapping, bots)
@@ -235,9 +247,17 @@ def _run(args, session, config, approval=None, routed=False):
                     return _DENIED
             if not wa_intent.matches(evidence.owner_text, args, draft=evidence.draft, card=evidence.card):
                 return _DENIED
+            if not wa_requires_confirmation(args):
+                intent = 'direct'
+        elif args['action'] == 'send' and not wa_requires_confirmation(args):
+            intent = 'unclear'
+            if not evidence.quoted or (isinstance(evidence.quote_author, str)
+                                       and evidence.quote_author in transport_aliases(sender, mapping)):
+                intent = wa_intent.dm_intent(evidence.owner_text, args, evidence.draft)
+        if not approval:
             with _lock:
                 if (_events.get(key) is not evidence or time.monotonic() - evidence.captured > 300
-                        or (evidence.draft and time.monotonic() - evidence.draft_time > 300)):
+                        or (group and evidence.draft and time.monotonic() - evidence.draft_time > 300)):
                     return _DENIED
         with closing(Store(config('JOHN_DB_PATH', ''))) as store:
             store.ensure_wa_requests()
@@ -250,7 +270,7 @@ def _run(args, session, config, approval=None, routed=False):
                 db.execute("""UPDATE wa_outbound_requests SET status='unknown'
                               WHERE status='sending' AND claimed<=?""", (now-300,))
                 result = _transaction(db, args, _digest(owners), _digest(*key), now, mapping, bots,
-                                      evidence)
+                                      intent, group)
             if not isinstance(result, tuple):
                 if group and 'instructions' in result.get('result', {}):
                     draft = result['result']
@@ -318,11 +338,9 @@ def _resolve(db, kind, target, mapping):
     return number + '@s.whatsapp.net'
 
 
-def _transaction(db, args, owner, origin, now, mapping, bots, evidence):
+def _transaction(db, args, owner, origin, now, mapping, bots, intent, group):
     action = args['action']
     if action in ('prepare', 'send'):
-        if set(args) != {'action', 'recipient_type', 'recipient', 'message'}:
-            return _DENIED
         target, body = args['recipient'], args['message']
         jid = _resolve(db, args['recipient_type'], target, mapping)
         _validate(jid, body, mapping, bots)
@@ -330,24 +348,36 @@ def _transaction(db, args, owner, origin, now, mapping, bots, evidence):
         prior = db.execute("""SELECT * FROM wa_outbound_requests WHERE owner=? AND
             (origin=? OR (fingerprint=? AND max(created,coalesce(claimed,0))>?)) ORDER BY created DESC LIMIT 1""",
                            (owner, origin, fingerprint, now-300)).fetchone()
+        direct = action == 'send' and intent in ('direct', 'repeat')
         if prior:
-            return _result(prior['request_id'], prior['status']) if prior['fingerprint'] == fingerprint else _DENIED
-        explicit = evidence.chat_type == 'group' or (not evidence.quoted and ':' not in target and '\n' not in target
-                                             and evidence.digest == _digest(f'kirim WA {target}: {body}'))
-        direct = action == 'send' and explicit and not wa_requires_confirmation(args)
-        if not direct:
-            active = db.execute("SELECT count(*) FROM wa_outbound_requests WHERE status='pending_confirmation'")
-            if active.fetchone()[0] >= 5:
+            if prior['fingerprint'] != fingerprint:
                 return _DENIED
-        code = secrets.token_hex(5).upper()
-        db.execute("""INSERT INTO wa_outbound_requests
-            (request_id,owner,origin,fingerprint,created,status,jid,body) VALUES (?,?,?,?,?,?,?,?)""",
-                   (code, owner, origin, fingerprint, now, 'approved' if direct else 'pending_confirmation', jid, body))
-        if not direct:
-            result = _result(code, 'pending_confirmation')
-            result['result'].update(recipient=jid, message=body,
-                                    instructions=f'kirim WA {code} / batal WA {code} (5 menit)')
-            return result
+            code = prior['request_id']
+            if not direct or group or prior['origin'] == origin or prior['status'] != 'pending_confirmation':
+                return _result(code, prior['status'])
+            if intent == 'repeat':
+                count, = db.execute("""SELECT count(*) FROM wa_outbound_requests
+                    WHERE owner=? AND jid=? AND status='pending_confirmation'""", (owner, jid)).fetchone()
+                if count != 1:
+                    return _DENIED
+            db.execute("UPDATE wa_outbound_requests SET status='approved' WHERE request_id=?", (code,))
+        else:
+            if intent == 'repeat':
+                return _DENIED
+            if not direct:
+                active = db.execute("SELECT count(*) FROM wa_outbound_requests WHERE status='pending_confirmation'")
+                if active.fetchone()[0] >= 5:
+                    return _DENIED
+            code = secrets.token_hex(5).upper()
+            db.execute("""INSERT INTO wa_outbound_requests
+                (request_id,owner,origin,fingerprint,created,status,jid,body) VALUES (?,?,?,?,?,?,?,?)""",
+                       (code, owner, origin, fingerprint, now, 'approved' if direct else 'pending_confirmation', jid, body))
+            if not direct:
+                result = _result(code, 'pending_confirmation')
+                instructions = ('Minta klarifikasi tujuan dan isi WA sebelum mengirim.' if intent == 'unclear'
+                                else f'kirim WA {code} / batal WA {code} (5 menit)')
+                result['result'].update(recipient=jid, message=body, instructions=instructions)
+                return result
     else:
         if set(args) != {'action', 'request_id'} or not isinstance(args['request_id'], str):
             return _DENIED

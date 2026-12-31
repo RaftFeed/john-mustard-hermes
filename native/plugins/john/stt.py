@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 from agent.transcription_provider import TranscriptionProvider
 
@@ -47,11 +48,15 @@ def _local_settings():
         local = stt_cfg.get('local') or {}
     except Exception:  # config rusak tidak boleh mematikan transkripsi
         stt_cfg, local = {}, {}
+    if not isinstance(local, dict):
+        local = {}
     model = str(local.get('model') or DEFAULT_MODEL)
-    language = str(local.get('language') or DEFAULT_LANGUAGE)
-    prompt = local.get('initial_prompt') or stt_cfg.get('prompt')
-    prompt = prompt.strip() if isinstance(prompt, str) and prompt.strip() else None
-    return model, language, prompt
+    language = local.get('language')
+    language = language.strip() if isinstance(language, str) else None
+    for source, prompt in (('local', local.get('initial_prompt')), ('global', stt_cfg.get('prompt'))):
+        if isinstance(prompt, str) and prompt.strip():
+            return model, language, (prompt.strip(), source)
+    return model, language, None
 
 
 def _clean_audio(source, work_dir, ffmpeg):
@@ -65,7 +70,7 @@ def _clean_audio(source, work_dir, ffmpeg):
     try:
         subprocess.run(command, capture_output=True, timeout=120, check=True)
     except Exception as exc:
-        logger.warning('Pembersihan audio gagal (%s); memakai audio asli.', exc)
+        logger.warning('Pembersihan audio gagal (%s); memakai audio asli.', type(exc).__name__)
         return None
     return target if os.path.isfile(target) and os.path.getsize(target) > 0 else None
 
@@ -95,12 +100,17 @@ class JohnWhisper(TranscriptionProvider):
         return True
 
     def transcribe(self, file_path, *, model=None, language=None, **extra):
+        started = time.monotonic()
+        selected_model, selected_language, prompt_source = DEFAULT_MODEL, DEFAULT_LANGUAGE, 'none'
         work_dir = None
         try:
             configured_model, configured_language, configured_prompt = _local_settings()
             selected_model = str(model or configured_model or DEFAULT_MODEL)
-            selected_language = str(language or configured_language or DEFAULT_LANGUAGE)
-            prompt = extra.get('prompt') or configured_prompt
+            caller_language = language.strip() if isinstance(language, str) else None
+            selected_language = configured_language or caller_language or DEFAULT_LANGUAGE
+            prompt, prompt_source = configured_prompt or (None, 'none')
+            if not prompt and isinstance(extra.get('prompt'), str) and extra['prompt'].strip():
+                prompt, prompt_source = extra['prompt'].strip(), 'caller'
 
             source = file_path
             ffmpeg = _ffmpeg_path()
@@ -127,9 +137,12 @@ class JohnWhisper(TranscriptionProvider):
                         'error': 'Transkripsi kosong; audio tidak terdengar jelas.'}
             return {'success': True, 'transcript': transcript, 'provider': self.name}
         except Exception as exc:
-            logger.warning('Transkripsi %s gagal: %s', PROVIDER_NAME, exc)
+            logger.warning('Transkripsi %s gagal: %s', PROVIDER_NAME, type(exc).__name__)
             return {'success': False, 'transcript': '', 'provider': self.name,
                     'error': f'Transkripsi lokal gagal: {exc}'}
         finally:
+            logger.info('STT provider=%s model=%.80s language=%.16s task=transcribe prompt_source=%s duration_ms=%d',
+                        self.name, ascii(selected_model)[1:-1], ascii(selected_language)[1:-1], prompt_source,
+                        (time.monotonic() - started) * 1000)
             if work_dir:
                 shutil.rmtree(work_dir, ignore_errors=True)

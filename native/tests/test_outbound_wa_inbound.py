@@ -25,6 +25,7 @@ class WASetup(unittest.TestCase):
         self.enterContext(patch('hermes_constants.get_hermes_home', return_value=root / 'profiles/owner'))
         self.enterContext(patch.dict(wa._events, clear=True))
         self.disabled = self.enterContext(patch('john.permission_gate._disabled_categories', return_value=set()))
+        self.enterContext(patch('agent.auxiliary_client.call_llm', side_effect=TimeoutError))
         self.opener = self.enterContext(patch('urllib.request.build_opener')).return_value.open
         self.response = self.opener.return_value.__enter__.return_value
         self.response.read.return_value = b'{"success":true,"messageId":"sent-id"}'
@@ -135,3 +136,17 @@ for (const quotedMessage of [{contactMessage:card}, {conversation:'[Contact: Nen
         self.assertEqual(native, ['[Contact: Nenek 081234567890]', '081234567890'])
         self.assertEqual(fake, [native[0], None])
         self.assertEqual([multi[1], cards[1]], ['', ''])
+
+    def test_dm_quote_needs_owner_same_chat_exact_text(self):
+        self.disabled.return_value = {'pesan'}
+        quote = dict(hasQuotedMessage=True, quotedParticipant='90001@lid', quotedMessageId='q', quotedText='halo')
+        for i, changes in enumerate((dict(quotedParticipant='90002@lid'), dict(quotedRemoteJid='123@g.us'),
+                                     dict(quotedText='lain'), dict(quotedMediaType='video'), dict(quotedMessageId=''))):
+            self.dm('Kirim ke 081234567890', str(i), **{**quote, **changes})
+            self.assertFalse(self.tool()['result']['sent'])
+        self.opener.assert_not_called()
+
+    def test_wa_commands_are_not_todo_continuations(self):
+        from john.inbound import is_continuation_fragment
+        for text in ('Kirim WA Razita: halo', 'Kirim ke Razita', 'batal WA ABCDEF0123'):
+            self.assertFalse(is_continuation_fragment(text, previous_ended_with_question=True))

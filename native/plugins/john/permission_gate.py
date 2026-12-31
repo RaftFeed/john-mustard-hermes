@@ -503,7 +503,11 @@ def guard(tool_name='', args=None, session_id='', *, home=None, read_session=Non
         if laptop and not owner_present(read_session, owner_config):
             return {'action': 'block', 'message': LAPTOP_OUTSIDE_MESSAGE}
         from .identity import owner_aliases
-        findings = classify(tool_name, args, owner_aliases(owner_config), session_id)
+        # Even in a mixed wrapper, only the WA backend may challenge a WA send.
+        calls = wrapped_calls(args) if tool_name == WRAPPER else [(tool_name, args)]
+        aliases = owner_aliases(owner_config)
+        findings = [item for name, inner in calls if name != 'john_send_wa'
+                    for item in classify(name, inner, aliases, session_id)]
         if not findings:
             return None
         if any(item.kind == 'beku' for item in findings):

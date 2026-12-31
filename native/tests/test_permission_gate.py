@@ -167,6 +167,19 @@ class OtherToolTests(unittest.TestCase):
 
 
 class ToggleTests(unittest.TestCase):
+    def test_all_optional_off_still_asks_for_deletion_only(self):
+        self.load.return_value = {'john_permission_gate': dict(uang=False, pesan=False, akses=False)}
+        calls = [{'name': name} for name in ('mcp_shop_pay', 'mcp_mail_send', 'mcp_team_invite')]
+        self.assertIsNone(call('tool_call', {'calls': calls}, ready=False))
+        calls.append({'name': 'mcp_mail_delete'})
+        self.assertEqual(call('tool_call', {'calls': calls})['rule_key'], 'john_gate:hapus')
+
+    def test_wa_owns_challenge_even_in_mixed_wrapper(self):
+        self.load.return_value = {}
+        calls = [{'name': 'john_send_wa', 'args': {'action': 'send'}}, {'name': 'mcp_mail_delete'}]
+        self.assertTrue(gate.wa_requires_confirmation({'action': 'send'}))
+        self.assertEqual(call('tool_call', {'calls': calls})['rule_key'], 'john_gate:hapus')
+
     def setUp(self):
         config = Mock()
         self.load = config.load_config_readonly

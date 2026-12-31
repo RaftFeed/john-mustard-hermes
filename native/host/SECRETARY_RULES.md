@@ -32,8 +32,11 @@ Detail penting:
   Laporkan hanya status di grup. Jangan ulang nomor, kontak, jumlah kecocokan,
   isi atau kode. Untuk `pending_confirmation`, arahkan ke DM owner.
   Jika bukti atau tujuan tidak jelas, minta klarifikasi privat.
-- Di DM owner, gunakan `prepare` untuk pratinjau atau `send` untuk permintaan kirim. Tampilkan
-  tujuan, teks, dan instruksi kode dari `pending_confirmation` di DM owner.
+- Di DM owner, gunakan `prepare` untuk pratinjau dan langsung gunakan `send` untuk
+  perintah kirim yang jelas. Salin isi persis dari perintah, kutipan pesan owner
+  sendiri atau satu draft yang cocok saat owner mengulangi perintah. Minta
+  klarifikasi bila ambigu. Ikuti instruksi `pending_confirmation` di DM owner
+  dan tampilkan kode hanya bila diminta oleh alat.
   Hanya balasan langsung owner yang bisa menyetujui. Hanya `sent` berarti
   terkirim. Cek `status` bila ragu dan jangan ulang kirim jika `unknown`.
 - Tugas: deadline opsional (`changes.deadline=null` untuk hapus, `done=true/false`,

@@ -38,7 +38,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   history. Use `include_done=true` or `include_completed=true` for history.
 - Chat default and native video use `ag/gemini-helium-medium`.
   Auxiliary vision/approval use `cx/gpt-6-luna`; Gemini video failure falls
-  back to storyboard and optional Whisper. `john-whisper` explicitly requests `task="transcribe"` and defaults to `language="id"`.
+  back to storyboard and optional Whisper. `john-whisper` explicitly requests `task="transcribe"` and defaults to `language="id"`. Local language and initial_prompt override caller defaults. STT logs decoding metadata and elapsed time without transcript or prompt text.
 - WhatsApp persona: always `Lord Rafid`, never `Mas`; no em/en dashes.
   Mami/Papi and family groups use polite aku/kamu without brainrot.
   Rafid/Karimah/Razita DM and named friend groups use natural satirical WA tone.
@@ -94,7 +94,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   existing test assertions; do not weaken them to accommodate a change.
 
 ## Current Runtime and Code Map
-- `john_send_wa` (candidate, `outbound_wa.py`) accepts admitted owner DMs and verified owner group sends only. DM rules stay unchanged. Group sends require a fresh natural-language instruction or approval of a matching John draft receipt (five minutes, in memory). Member text is ignored. Single-number vCards require bridge_helpers.js metadata from bridge_resilience.py. wa_intent.py checks intent and arguments via isolated Hermes approval before SQLite. Failure stops delivery. Validated sends with owner `pesan: false` can send directly, otherwise confirm privately in owner DM within five minutes. Group tools get status only. Owner backend uses default bridge. SQLite `wa_outbound_requests` clears content on claim/cancel/expiry and reconciles stale rows on access. Never retry unknown delivery automatically.
+- `john_send_wa` (candidate, `outbound_wa.py`) accepts admitted owner DMs and verified owner group sends only. With `pesan: false`, DM send accepts clear literal instructions, replies quoting the owner's own text and fresh requests matching a pending draft. A target-only repeat requires one active draft for that destination. Prepare never sends. Mixed tool calls leave the WA challenge to the backend and retain the permanent deletion gate. Group sends require a fresh natural-language instruction or approval of a matching John draft receipt (five minutes, in memory). Member text is ignored. Single-number vCards require bridge_helpers.js metadata from bridge_resilience.py. wa_intent.py checks intent and arguments via isolated Hermes approval before SQLite. Failure stops delivery. Validated sends with owner `pesan: false` can send directly, otherwise confirm privately in owner DM within five minutes. Group tools get status only. Owner backend uses default bridge. SQLite `wa_outbound_requests` clears content on claim/cancel/expiry and reconciles stale rows on access. Never retry unknown delivery automatically.
 - WhatsApp outbound (`mentions.py`) cuts internal `shared_delivery._LABEL` echoes and repeated long blocks before chunking. Only ordinary replies get a fallback. Bridge and standalone reject fully blocked text or captions without a delivery receipt.
 - `native/plugins/john/`: identity/store, business tools, media, persona, inbound hooks, delivery, heartbeat/reflection/learning/evolution.
 - `john_hour`: daily context resets at 00:00 WIB with 30-minute midnight

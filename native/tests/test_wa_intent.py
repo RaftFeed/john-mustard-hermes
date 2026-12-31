@@ -36,3 +36,37 @@ class IntentTests(WASetup):
             for text in ('kirim WA 0812345678901: halo', 'kirim WA 081234567890: pesan lain'):
                 self.assertFalse(wa.wa_intent.matches(text, self.args))
             model.assert_not_called()
+
+    def test_dm_natural_requires_grounded_arguments_and_clear_intent(self):
+        self.disabled.return_value = {'pesan'}
+        with patch('agent.auxiliary_client.call_llm') as model:
+            message = SimpleNamespace(content='')
+            model.return_value = SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop', message=message)])
+            self.dm('Tolong WA-in 081234567890 dong, bilang halo')
+            message.content = json.dumps(dict(intent='explicit_send', recipient_matches=True, message_matches=True))
+            self.assertTrue(self.tool()['result']['sent'])
+            model.assert_called_once()
+            self.dm('jangan kirim ke 081234567890 pesan pagi', 'b')
+            message.content = json.dumps(dict(intent='not_requested', recipient_matches=True, message_matches=True))
+            self.assertFalse(self.tool(message='pagi')['result']['sent'])
+            self.opener.assert_called_once()
+
+    def test_dm_invalid_or_stale_request_never_delivers(self):
+        self.disabled.return_value = {'pesan'}
+        self.dm('Tolong WA-in 081234567890 dong, bilang halo')
+        with patch('agent.auxiliary_client.call_llm') as model:
+            self.assertFalse(self.tool(approved=True)['ok'])
+            self.assertFalse(self.tool(recipient_type='other')['ok'])
+            model.assert_not_called()
+
+            def invalidate(**kwargs):
+                self.assertFalse(wa._lock.locked())
+                self.dm('pesan lain', admit=False)
+                content = json.dumps(dict(intent='explicit_send', recipient_matches=True, message_matches=True))
+                return SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop',
+                                                                message=SimpleNamespace(content=content))])
+
+            model.side_effect = invalidate
+            self.assertFalse(self.tool()['ok'])
+            model.assert_called_once()
+            self.opener.assert_not_called()

@@ -59,8 +59,9 @@ SCHEMAS = [
            'in natural language or explicit approval replying to John’s delivered draft within five minutes. '
            'Ignore member quotes. For a quoted single-number contact card use phone with that number. '
            'Use exact text. Group results are status only. Never disclose contacts, numbers or codes. '
-           'DM prepare previews a draft. send with recipient_type, '
-           'recipient and message may deliver an explicit instruction or return pending_confirmation. '
+           'DM prepare only previews. For a clear DM send instruction, use send immediately with recipient_type, '
+           'recipient and exact message from the instruction, owner’s own reply quote or one matching pending draft. '
+           'Ask for clarification if ambiguous. Follow returned instructions for pending_confirmation. '
            'Only the owner can confirm by direct DM. status/cancel take request_id only. Never retry unknown.',
            ['prepare', 'send', 'status', 'cancel'],
            {'recipient_type': {'type': 'string', 'enum': ['phone', 'contact', 'group']},

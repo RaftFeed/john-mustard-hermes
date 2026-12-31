@@ -5,7 +5,7 @@ ownership; it is not a claim that production already uses the candidate.
 
 | Existing feature | Native destination | Data/behavior boundary |
 | --- | --- | --- |
-| Cross-chat WhatsApp text | `john_send_wa`, `outbound_wa.py` | Admitted owner DM, one destination, default loopback bridge only. Group requests must continue in DM. |
+| Cross-chat WhatsApp text | `john_send_wa`, `outbound_wa.py` | Verified owner DM or group send, one destination, default loopback bridge only. Clear requests send directly with `pesan: false`. Confirm privately when required. |
 | WhatsApp reception, FIFO, sessions, responses | Upstream Gateway and unpatched official bridge | One account consumer; preserve auth/session backup |
 | Custom ReAct/model callback/outer guards | Native agent, tool registry, provider fallback | Retire custom controller after verified native turns |
 | Provider key rotation/cascade | Native credentials and fallbacks, existing provider endpoint where needed | Configure media/STT independently; no embedded secrets |

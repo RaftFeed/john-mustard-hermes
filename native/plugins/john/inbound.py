@@ -230,7 +230,7 @@ def route_sticker_to_vision(event, *, read_config=None):
     event.media_urls, event.media_types = urls, types
 
 
-COMMAND_PREFIX_RE = re.compile(r'^\s*[#/]')
+COMMAND_PREFIX_RE = re.compile(r'^\s*(?:[#/]|(?:kirim (?:wa|ke)|batal wa)\b)', re.I)
 INSTRUCTION_ONLY_RE = re.compile(
     r'^\s*(?:tambah(?:in|kan)?|catat|simpan|bikin)'
     r'(?:\s+(?:ke\s+)?(?:todo|to-do|tugas|catatan|notes?))?\s*[.!]?\s*$',

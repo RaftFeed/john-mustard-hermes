@@ -15,8 +15,11 @@ kontak atau riwayat chat. Jika ambigu, gagal, atau melewati batas waktu,
 pengiriman berhenti. Grup hanya menerima status.
 Backend owner mengirim langsung bila `john_permission_gate.pesan` bernilai
 `false` dan instruksi terbukti. Selain itu konfirmasi hanya lewat DM owner,
-termasuk jika konfigurasi tidak valid. Di DM, `prepare` membuat draft dan
-kutipan atau permintaan kontekstual tetap perlu konfirmasi. Balas langsung
+termasuk jika konfigurasi tidak valid. Di DM, `prepare` hanya membuat draft.
+Saat `pesan: false`, perintah jelas bisa langsung dikirim, termasuk membalas
+teks sendiri dengan "Kirim ke Razita". Perintah baru bisa memakai satu draft
+aktif dengan tujuan dan isi yang cocok. Jika ambigu, minta klarifikasi.
+Bila konfirmasi diperlukan, balas langsung
 `kirim WA <KODE>` atau `batal WA <KODE>` dalam lima menit. `status` dan
 `cancel` memakai `request_id`. Batasnya 4096 karakter, lima draft aktif,
 tiga percobaan per menit dan 20 per jam. Pesan identik ke tujuan yang sama
@@ -86,7 +89,10 @@ Profil `default` dan `owner` menggunakan `ag/gemini-helium-medium` untuk
 `media_models.py` untuk menyelaraskan kedua profil tanpa mengganti URL 9Router.
 `auxiliary.vision` dan `auxiliary.approval` tetap menggunakan `cx/gpt-6-luna`.
 Jika pemrosesan MP4 langsung gagal, John tetap memakai storyboard dan transkrip
-Whisper bila tersedia. Pengaturan ini menggantikan pilihan model November dan
+Whisper bila tersedia. `john-whisper` memakai `task=transcribe`. Bahasa dan
+`initial_prompt` dari `stt.local` diutamakan. Bahasa bawaan `id`. Log mencatat
+provider, model, bahasa, task, sumber prompt dan durasi tanpa isi transkrip.
+Pengaturan ini menggantikan pilihan model November dan
 Desember sebelumnya.
 
 ## Rencana dulu, satu persetujuan - 2026-12-21
