@@ -45,6 +45,74 @@ def _init_minimal_business_db(db_path):
 
 
 class PersonalWaPluginTests(unittest.TestCase):
+    def test_raw_archive(self):
+        from john.personal_wa import PersonalWaStore
+        chat = '1203630111@g.us'
+        url = 'https://example.org/' + 'x' * 180 + '?a=1_%'
+        store = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            store.whitelist_add(chat_id=chat, chat_name='Alpha')
+            store.whitelist_add(chat_id='1203630222@g.us', chat_name='Beta')
+            with store.db:
+                for i, body in enumerate(['older', 'Alpha   Beta Cat', 'cat', 'Cat beta', 'Alpha', url, 'later']):
+                    store.db.execute("""INSERT INTO messages
+                        (chat_id,message_id,ts,body,quoted_body) VALUES (?,?,?,?,?)""",
+                        (chat, str(i), [61199, 61200, 61201, 61201, 61202, 61203, 147600][i],
+                         body, 'Cat beta' if i == 4 else ''))
+                for cid in ['1203630222@g.us', '1203630333@g.us']:
+                    store.db.execute("INSERT INTO messages(chat_id,message_id,ts,body) VALUES (?, ?,61201,'hidden')",
+                                     (cid, cid))
+                store.db.execute("UPDATE whitelist SET enabled=0 WHERE chat_name='Beta'")
+        finally:
+            store.close()
+
+        def page(q='', **args):
+            result = self._run_tool(dict(action='search_raw' if q else 'recent', query=q, **args))
+            self.assertTrue(result['ok'], result)
+            return result['result']
+
+        def ids(*args, **kwargs):
+            return [r['message_id'] for r in page(*args, **kwargs)['items']]
+
+        self.assertEqual(page('alpha beta cat')['items'][0]['body'], 'Alpha   Beta Cat')  # RAW-01
+        self.assertEqual(ids(url), ['5'])  # RAW-02
+        self.assertEqual(ids(url + 'x'), [])
+        self.assertEqual(ids('_'), ['5'])  # RAW-03
+        self.assertEqual(ids('%'), ['5'])  # RAW-04
+        self.assertEqual(ids('alpha beta cat')[:2], ['1', '4'])  # RAW-05 quoted + body
+        self.assertEqual(ids('alpha beta cat')[-2:], ['3', '2'])  # RAW-06 partial
+        self.assertEqual(ids(date_from='1970-01-02', date_to='1970-01-02'),
+                         ['5', '4', '3', '2', '1'])  # RAW-07 WIB
+        first = page(limit=4)
+        self.assertTrue(first['has_more'])
+        last = first['items'][-1]
+        self.assertEqual(ids(before_ts=last['ts'], before_id=last['id']), ['2', '1', '0'])  # RAW-08
+        best = page('alpha beta cat', limit=1)
+        self.assertEqual(best['search_mode'], 'literal')
+        anchor = best['items'][0]
+        rest = page('alpha beta cat', before_ts=anchor['ts'], before_id=anchor['id'])
+        self.assertEqual([r['message_id'] for r in rest['items']], ['4', '3', '2'])
+        self.assertEqual([r['match_mode'] for r in rest['items']], ['all_tokens', 'partial', 'partial'])
+        self.assertFalse(rest['has_more'])
+        self.assertEqual(ids(urls_only=True), ['5'])  # RAW-09
+        hit = page('cat beta', include_context=True)['items'][0]
+        self.assertEqual([r['message_id'] for r in hit['context']['before']], ['2', '3'])  # RAW-10
+        self.assertEqual(len(hit['context']['after']), 2)
+        self.assertEqual(page('hidden')['total'], 0)  # RAW-11
+        self.assertEqual(first['coverage']['count'], 7)
+        self.assertEqual(page(chat_id='1203630222@g.us')['coverage']['count'], 0)
+        store = PersonalWaStore(self.pwa_dir / 'personal_wa.db')
+        try:
+            store.whitelist_add(chat_id='1203630222@g.us', chat_name='Beta')
+        finally:
+            store.close()
+        isolated = page('cat beta', include_context=True)
+        self.assertNotIn('hidden', json.dumps(isolated))
+        self.assertEqual(page('hidden')['total'], 1)
+        for bad in [dict(date_from='2026-02-30'), dict(before_id=1), dict(urls_only='false'),
+                    dict(query='x' * 8193)]:
+            self.assertFalse(self._run_tool({'action': 'search_raw', 'query': 'c', **bad})['ok'])  # RAW-12
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='john-pwa-py-')
         self.root = Path(self.tmp.name)

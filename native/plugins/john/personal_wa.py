@@ -513,26 +513,13 @@ def execute_personal_wa(name, args, *, caller, read_config=None, http_get=None,
                 vision_model=vision_model,
             )
 
-        if action == 'search_raw':
-            from .personal_wa_triage import search_raw_messages
-            items = search_raw_messages(
-                store,
-                args.get('query', ''),
-                chat_id=args.get('chat_id', ''),
-                chat_name=args.get('chat_name', ''),
-                limit=int(args.get('limit') or 20),
-            )
-            return {'items': items, 'total': len(items)}
-
-        if action == 'recent':
-            from .personal_wa_triage import recent_raw_messages
-            items = recent_raw_messages(
-                store,
-                chat_id=args.get('chat_id', ''),
-                chat_name=args.get('chat_name', ''),
-                limit=int(args.get('limit') or 20),
-            )
-            return {'items': items, 'total': len(items)}
+        if action in {'search_raw', 'recent'}:
+            from .personal_wa_triage import recent_raw_messages, search_raw_messages
+            options = {k: args[k] for k in ('chat_id', 'chat_name', 'limit', 'date_from', 'date_to',
+                       'before_ts', 'before_id', 'include_context', 'urls_only') if k in args}
+            if action == 'search_raw':
+                return search_raw_messages(store, args.get('query'), with_metadata=True, **options)
+            return recent_raw_messages(store, with_metadata=True, **options)
 
         from .personal_wa_triage import (
             DEFAULT_LLM_MODEL,

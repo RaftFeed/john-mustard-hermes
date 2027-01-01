@@ -16,6 +16,7 @@ TASK_FIELDS = {'task': STRING, 'deadline': TIME, 'description': STRING, 'tag': {
                'category': STRING, 'assignee': STRING, 'done': {'type': 'boolean'}}
 SCHEMAS = [
     schema('john_memory', 'Owner-DM-only Layer 3 memory recall and health tools. '
+           'chats and personal_chats contain daily summaries only. Check original messages for exact quotes or URLs. '
            'Search first for compact BM25-ranked snippets, then peek only promising returned paths. '
            'Markdown is authoritative; reindex rebuilds a disposable cache and lint audits links/status/bullets. '
            'Inactive notes are hidden unless include_superseded is requested. Never invent paths. '
@@ -172,7 +173,10 @@ SCHEMAS = [
            'pending_list / confirm / reject: review and approve or reject uncertain extracted tasks/events. '
            'audit / undo: inspect silent auto-writes or undo an auto-created/updated item by action id (or latest). '
            'recent: fetch latest messages (with id and has_cached_media) from a whitelisted WA #1 group/chat when owner asks what happened in a group. '
-           'search_raw: search whitelisted WA #1 message history by keyword (returns id and has_cached_media). '
+           'search_raw: find original historical WA #1 messages by keyword or URL (8192 chars, 64 terms). '
+           'Ranks literal, all tokens, then partial matches. Both actions support inclusive WIB dates YYYY-MM-DD, '
+           'urls_only and up to two context messages per side. When has_more, pass last ts (seconds) and id '
+           'as before_ts and before_id with unchanged filters. Coverage describes stored whitelisted rows. '
            'read_media: inspect/OCR a cached photo from a whitelisted WA #1 chat on demand by message id (from recent/search_raw) or latest photo in chat_id/chat_name, with optional query. '
            'sync_now: run deterministic Policy Gate triage immediately on unprocessed whitelisted messages.',
            ['status', 'list_chats', 'whitelist_add', 'whitelist_remove',
@@ -180,6 +184,8 @@ SCHEMAS = [
            {'id': ID, 'chat_id': STRING, 'chat_name': STRING, 'role_label': STRING,
             'query': STRING, 'whitelisted_only': {'type': 'boolean'},
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
+            'date_from': STRING, 'date_to': STRING, 'before_ts': {'type': 'number'}, 'before_id': ID,
+            'include_context': {'type': 'boolean'}, 'urls_only': {'type': 'boolean'},
             'fast_path_only': {'type': 'boolean'}}),
     schema('john_email', 'Owner-DM-only read-only multi-account email lookup and triage control plane. '
            'Reads Personal Gmail and Campus IPB without mutating mailboxes or marking read. '

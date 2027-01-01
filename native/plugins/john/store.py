@@ -311,6 +311,19 @@ class Store:
             )
         return True
 
+    def read_chat_logs_for_range(self, chat_id, date_from, date_to):
+        """Read one chat, inclusive WIB calendar dates, oldest first."""
+        from datetime import date
+        cid = text(chat_id, 'chat_id', maximum=200)
+        start, end = (date.fromisoformat(text(d, 'tanggal')).isoformat() for d in (date_from, date_to))
+        if end < start:
+            raise ValueError('Rentang tanggal terbalik.')
+        self._ensure_chat_daily_log()
+        return [dict(row) for row in self.db.execute(
+            'SELECT chat_id, chat_name, chat_type, date_wib, ts, sender, body, message_id '
+            'FROM chat_daily_log WHERE chat_id=? AND date_wib BETWEEN ? AND ? ORDER BY ts, id',
+            (cid, start, end))]
+
     def read_chat_logs_for_date(self, date_wib):
         self._ensure_chat_daily_log()
         rows = self.db.execute(

@@ -311,6 +311,10 @@ def ensure_index_fresh(knowledge_root, *, force=False):
     return _index_operation(knowledge_root, refresh=True, force=force)
 
 
+def _source_marker(path):
+    return {'source_kind': 'summary'} if path.startswith(('chats/', 'personal_chats/')) else {}
+
+
 def _search(knowledge_root, query, *, folders=None, chat_key=None, limit=8,
             include_superseded=False, refresh=True):
     if folders is not None:
@@ -357,7 +361,7 @@ def _search(knowledge_root, query, *, folders=None, chat_key=None, limit=8,
             except (OSError, ValueError, PermissionError):
                 continue
             matches.append({key: row[key] for key in ('path', 'folder', 'title', 'status', 'updated_at', 'score')}
-                           | {'snippet': (row['snippet'] or row['preview'])[:180]})
+                           | _source_marker(row['path']) | {'snippet': (row['snippet'] or row['preview'])[:180]})
         return matches
 
     return _index_operation(knowledge_root, refresh=refresh, query_fn=query_index)
@@ -387,7 +391,7 @@ def peek_memory(knowledge_root, rel_path, *, query='', max_chars=1200):
     from .knowledge import _topic_excerpt
     hints = re.findall(r'[A-Za-z0-9_]+', str(query or ''))
     content = _topic_excerpt(body, hints, max_chars)
-    return {'path': rel, 'title': meta['title'], 'status': meta['status'],
+    return {**_source_marker(rel), 'path': rel, 'title': meta['title'], 'status': meta['status'],
             'updated_at': meta.get('updated_at', ''), 'superseded_by': meta.get('superseded_by', ''),
             'truncated': len(content) < len(body), 'total_chars': len(body), 'content': content}
 

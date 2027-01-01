@@ -293,6 +293,12 @@ def speaker_prompt(event, *, read_config):
     ]
     if owner:
         notes.append('Untuk Rafid (owner), selalu panggil Lord Rafid dan dilarang keras memanggil Mas.')
+        if not group:
+            notes.append('Untuk chat atau link lama, bedakan pesan asli dari ringkasan john_memory. '
+                         'Periksa sumber mentah yang sesuai (session_search untuk sesi John, '
+                         'john_personal_wa search_raw/recent untuk WA #1 whitelist, urls_only untuk link). '
+                         'Cek coverage, tanggal WIB, konteks dan has_more sebelum menyimpulkan tidak ada. '
+                         'Sebutkan bila pencarian belum lengkap atau di luar retensi. Jangan menebak URL.')
         if not group and database:
             try:
                 from .proactive import render_owner_dm_proactive_context

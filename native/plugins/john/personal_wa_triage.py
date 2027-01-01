@@ -1264,37 +1264,120 @@ def undo_action(store, caller, action_id=None, *, knowledge_root=None, home=None
     }
 
 
-def _query_raw_messages(pwa_store, *, chat_id='', chat_name='', needle='', limit=20):
+def _normalized(value):
+    return ' '.join(value.casefold().split())
+
+
+def _query_raw_messages(pwa_store, *, chat_id='', chat_name='', needle='', limit=20,
+                        date_from=None, date_to=None, before_ts=None, before_id=None,
+                        include_context=False, urls_only=False, with_metadata=False):
+    import heapq
+
+    if type(include_context) is not bool or type(urls_only) is not bool:
+        raise ValueError('include_context dan urls_only harus boolean.')
+    if before_ts is not None and (type(before_ts) not in (float, int) or not 0 <= before_ts < 253402275600):
+        raise ValueError('before_ts harus waktu Unix dalam detik.')
+    if before_id is not None and (before_ts is None or record_id(before_id) >= 2**63):
+        raise ValueError('Gunakan before_id bersama before_ts dari hasil terakhir.')
     safe_limit = max(1, min(50, int(limit or 20)))
-
-    target_chat = ''
-    if chat_id or chat_name:
-        target_chat, _ = pwa_store.resolve_chat_target(
-            chat_id=chat_id, chat_name=chat_name, whitelisted_only=True
-        )
-
-    filters = ["w.enabled = 1"]
+    filters = ['w.enabled = 1']
     params = []
-    if needle:
-        filters.append("(m.body LIKE ? OR m.quoted_body LIKE ?)")
-        like = f'%{needle}%'
-        params.extend((like, like))
-    if target_chat:
+    if chat_id or chat_name:
+        target, _ = pwa_store.resolve_chat_target(
+            chat_id=chat_id, chat_name=chat_name, whitelisted_only=True)
         filters.append('m.chat_id = ?')
-        params.append(target_chat)
+        params.append(target)
 
-    rows = pwa_store.db.execute(
-        f'''SELECT m.id, m.chat_id, COALESCE(NULLIF(w.chat_name, ''), m.chat_id) AS chat_name,
-                   m.message_id, m.sender_name, m.from_me, m.ts, m.body, m.quoted_body,
-                   m.media_kind, m.media_hint
-            FROM messages m
-            JOIN whitelist w ON w.chat_id = m.chat_id
-            WHERE {' AND '.join(filters)}
-            ORDER BY m.ts DESC, m.id DESC
-            LIMIT ?''',
-        (*params, safe_limit),
-    ).fetchall()
+    db = pwa_store.db
+    source = ' FROM messages m JOIN whitelist w ON w.chat_id = m.chat_id WHERE '
+    coverage = dict(db.execute(
+        'SELECT count(*) AS count, min(m.ts) AS oldest_ts, max(m.ts) AS newest_ts'
+        + source + ' AND '.join(filters), params).fetchone())
+    for value, op in ((date_from, '>='), (date_to, '<')):
+        if value is not None:
+            if not isinstance(value, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+                raise ValueError('Tanggal WIB harus YYYY-MM-DD.')
+            start = datetime.fromisoformat(value).replace(tzinfo=WIB).timestamp()
+            filters.append(f'm.ts {op} ?')
+            params.append(start + (86400 if op == '<' else 0))
+    if date_from and date_to and date_from > date_to:
+        raise ValueError('Rentang tanggal terbalik.')
 
+    select = """SELECT m.id, m.chat_id, COALESCE(NULLIF(w.chat_name, ''), m.chat_id) AS chat_name,
+                       m.message_id, m.sender_name, m.from_me, m.ts, m.body, m.quoted_body,
+                       m.media_kind, m.media_hint""" + source + ' AND '.join(filters)
+    tokens = tuple(dict.fromkeys(needle.split()))
+    if len(tokens) > 64:
+        raise ValueError('Gunakan maksimal 64 kata pencarian.')
+
+    short = {t for t in tokens if len(t) <= 2 and t.isalnum()}
+    other_tokens = [t for t in tokens if t not in short]
+
+    def score(row):
+        # Substring matching treats %, _ and URL punctuation literally.
+        fields = (row['body'], row['quoted_body'])
+        if urls_only and not any(re.search(r'(?i)\b(?:https?://|www\.)\S+', f) for f in fields):
+            return 0
+        if not needle:
+            return 1
+        body, quote = map(_normalized, fields)
+        if needle in body or needle in quote:
+            return len(tokens) + 1
+        if len(tokens) == 1:
+            return 0
+        # A bare number such as 3 must not match 23:59 in a partial result.
+        words = set(re.findall(r'\w+', body + ' ' + quote)) if short else set()
+        return len(short & words) + sum(t in body or t in quote for t in other_tokens)
+
+    # A relevance-ordered page can continue with newer, lower-ranked rows.
+    context_sql, context_params = select, tuple(params)
+    cursor = None
+    if before_id is not None and needle:
+        anchor = db.execute(select + ' AND m.id=? AND m.ts=?', (*params, before_id, before_ts)).fetchone()
+        if not anchor or not (rank := score(anchor)):
+            raise ValueError('Kursor tidak cocok dengan pencarian.')
+        cursor = (rank, before_ts, before_id)
+    elif before_ts is not None:
+        select += ' AND (m.ts, m.id) < (?, ?)'
+        params.extend((before_ts, before_id or 0))
+
+    def ranked():
+        sql = select if needle else select + ' ORDER BY m.ts DESC, m.id DESC'
+        for row in db.execute(sql, params):
+            key = (score(row), row['ts'], row['id'])
+            if key[0] and (cursor is None or key < cursor):
+                yield key, row
+
+    if needle:
+        page = heapq.nlargest(safe_limit + 1, ranked())
+    else:
+        from itertools import islice
+        page = list(islice(ranked(), safe_limit + 1))
+    rows = [row for _, row in page[:safe_limit]]
+    items = _raw_items(pwa_store, rows)
+    for item, (key, _) in zip(items, page):
+        rank = key[0]
+        if needle:
+            item['match_mode'] = ('literal' if rank > len(tokens) else
+                                  'all_tokens' if rank == len(tokens) else 'partial')
+        if include_context:
+            item['context'] = {}
+            for side, op, order in [('before', '<', 'DESC'), ('after', '>', 'ASC')]:
+                adjacent = db.execute(
+                    context_sql + f' AND m.chat_id=? AND (m.ts,m.id) {op} (?,?)'
+                    f' ORDER BY m.ts {order}, m.id {order} LIMIT 2',
+                    (*context_params, item['chat_id'], item['ts'], item['id'])).fetchall()
+                item['context'][side] = _raw_items(pwa_store, adjacent[::-1] if side == 'before' else adjacent)
+    if not with_metadata:
+        return items
+    mode = 'recent'
+    if needle:
+        mode = items[0]['match_mode'] if items else 'none'
+    return {'items': items, 'total': len(items), 'has_more': len(page) > safe_limit,
+            'search_mode': mode, 'coverage': coverage}
+
+
+def _raw_items(pwa_store, rows):
     cached_media_ids = set()
     image_row_ids = [int(r['id']) for r in rows if str(r['media_kind'] or '').lower() == 'image']
     if image_row_ids:
@@ -1336,19 +1419,14 @@ def _query_raw_messages(pwa_store, *, chat_id='', chat_name='', needle='', limit
     ]
 
 
-def search_raw_messages(pwa_store, query, *, chat_id='', chat_name='', limit=20):
-    needle = _clean_text(query, 120)
-    if not needle:
-        raise ValueError('Query pencarian wajib diisi.')
-    return _query_raw_messages(
-        pwa_store, chat_id=chat_id, chat_name=chat_name, needle=needle, limit=limit
-    )
+def search_raw_messages(pwa_store, query, **options):
+    if not isinstance(query, str) or not query.strip() or len(query) > 8192:
+        raise ValueError('Query pencarian wajib diisi, maksimal 8192 karakter.')
+    return _query_raw_messages(pwa_store, needle=_normalized(query), **options)
 
 
-def recent_raw_messages(pwa_store, *, chat_id='', chat_name='', limit=20):
-    return _query_raw_messages(
-        pwa_store, chat_id=chat_id, chat_name=chat_name, limit=limit
-    )
+def recent_raw_messages(pwa_store, **options):
+    return _query_raw_messages(pwa_store, **options)
 
 
 def scan_personal_wa_pending(store):

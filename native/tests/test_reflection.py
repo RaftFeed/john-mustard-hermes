@@ -40,6 +40,39 @@ def _init_state_db(state_path):
 
 
 class ReflectionTests(unittest.TestCase):
+    def test_chat_range_retention_and_link_privacy(self):
+        from contextlib import closing
+        from john.store import Store
+        from john.reflection import summarize_active_chats
+        from john.memory_index import search_memory, peek_memory
+
+        url = 'https://docs.google.com/d/private?token=SECRET'
+        cid = '123@g.us'
+        with closing(Store(self.db)) as store:
+            for day in (1, 5, 9):
+                for chat in (cid, '456@g.us'):
+                    store.append_chat_log(chat, ts=datetime(2026, 12, day, tzinfo=WIB).timestamp(),
+                                          body='Agenda Nanochip ' + url)
+            for text in ('Nanochip', 'ok'):
+                store.append_chat_log(cid, ts=datetime(2026, 12, 9, tzinfo=WIB).timestamp(), body=text)
+
+            def summarize(payload):
+                self.assertIn('docs.google.com', payload)
+                self.assertNotIn('SECRET', payload)
+                return json.dumps({'bullets': ['Nanochip ' + url]})
+
+            result = summarize_active_chats(store, self.kroot, '2026-12-09', llm_call=summarize)
+            self.assertEqual(result['pruned_chat_logs'], 2)
+            rows = store.read_chat_logs_for_range(cid, '2026-12-01', '2026-12-08')
+            self.assertEqual([r['chat_id'] for r in rows], [cid])
+            self.assertIn(url, rows[0]['body'])
+        hit = search_memory(self.kroot, 'Nanochip', folders=['chats'])[0]
+        self.assertEqual(hit['source_kind'], 'summary')
+        note = peek_memory(self.kroot, hit['path'])
+        self.assertEqual(note['source_kind'], 'summary')
+        self.assertIn('docs.google.com', str(note))
+        self.assertNotIn('SECRET', str(note))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -517,7 +550,7 @@ class ReflectionTests(unittest.TestCase):
         group_id = '12345@g.us'
         small_group = '99999@g.us'
 
-        # Pre-seed 15 old daily summaries for group_id and an old chat_daily_log row (>2 days old)
+        # Pre-seed 15 old daily summaries for group_id and an old chat_daily_log row (>7 days old)
         gkey = safe_chat_key(group_id)
         gdir = self.kroot / 'chats' / gkey
         gdir.mkdir(parents=True, exist_ok=True)
@@ -528,7 +561,7 @@ class ReflectionTests(unittest.TestCase):
         try:
             store.append_chat_log(
                 group_id, chat_name='HS2R', chat_type='group',
-                ts=datetime(2026, 11, 30, 10, 0, tzinfo=WIB).timestamp(),
+                ts=datetime(2026, 11, 20, 10, 0, tzinfo=WIB).timestamp(),
                 sender='Mami', body='pesan lama harus terhapus', message_id='old-log',
             )
             # Owner DM should be skipped by per-chat summarizer (handled by episodes)
@@ -712,12 +745,12 @@ class ReflectionTests(unittest.TestCase):
         for day in range(1, 17):
             (chat_dir / f'2026-11-{day:02d}.md').write_text('# Old chat\n- old\n', encoding='utf-8')
 
-        # Seed old chat_daily_log (>2 days)
+        # Seed old chat_daily_log (>7 days)
         store = Store(self.db)
         try:
             store.append_chat_log(
                 '123@g.us', chat_name='Grup', chat_type='group',
-                ts=datetime(2026, 11, 28, 10, 0, tzinfo=WIB).timestamp(),
+                ts=datetime(2026, 11, 20, 10, 0, tzinfo=WIB).timestamp(),
                 sender='Teman', body='pesan lama', message_id='old-1',
             )
         finally:

@@ -297,7 +297,7 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
             if archive_budget <= 0:
                 break
             excerpt = _topic_excerpt(content, hints, archive_budget)
-            _add(f'ARSIP CHAT: {path.parent.name}/{path.stem}', excerpt, path)
+            _add(f'ARSIP CHAT: {path.parent.name}/{path.stem} (ringkasan)', excerpt, path)
             archive_budget -= len(excerpt)
 
     if include_personal_chats:
@@ -319,7 +319,7 @@ def load_context(sender_name, topic_hints=None, *, knowledge_root=None,
                 if remaining <= 0:
                     break
                 excerpt = _topic_excerpt(content, hints, remaining)
-                _add(f'KONTEKS WA PRIBADI: {chat_key}/{stem}', excerpt, p_path)
+                _add(f'KONTEKS WA PRIBADI: {chat_key}/{stem} (ringkasan)', excerpt, p_path)
                 p_budget += len(excerpt)
 
     if include_emails:

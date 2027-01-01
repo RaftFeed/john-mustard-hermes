@@ -107,6 +107,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   run without an LLM; quoted list mappings work only in their original chat.
 - `native/personal_wa/listener.mjs`: separate `john-personal-wa` service,
   loopback GET-only control API, `personal_wa.db` separate from `bot.db`.
+- Owner DM raw WA recall ranks literal, all and partial terms within active whitelist. Memory chat hits are summaries. Audit session FTS row IDs offline with `native/scripts/audit_session_search.py`.
 - `personal_wa_triage.py`: zero-tool extractor, deterministic Policy Gate,
   injection/source checks, dedup, rate limits, confirmation queue and undo.
   Manual `confirmed` is distinct from auto `applied`.
@@ -153,7 +154,7 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
   status. Reflection/weekly review attach bounded, nonfatal lint telemetry.
 - Nightly reflection defaults to 23:50 WIB, silent. Daily summaries retain
   14 days, weekly reviews eight weeks, raw WA messages/media seven days,
-  and `chat_daily_log` two days. Naive timestamps mean UTC. Keep newest turns.
+  and `chat_daily_log` seven days. Naive timestamps mean UTC. Keep newest turns.
   Owner episodes keep five points at most (eight for 49+ turns). A recurring lesson
   citing two distinct owner turns takes priority before truncation. Corrections still require indexed owner evidence.
   With learning on, owner-only `learned/episode_highlights.md` keeps redacted
