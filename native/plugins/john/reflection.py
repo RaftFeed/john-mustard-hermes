@@ -79,6 +79,11 @@ _REFLECTION_PROMPT_TEMPLATE = (
     '- episode_bullets: %s Tulis poin singkat (<=160 karakter/poin) tentang proyek aktif, '
     'keputusan penting, atau topik lanjutan hari ini. Kosongkan jika hanya obrolan ringan/sapaan.\n'
     'Utamakan pelajaran atau keputusan terpenting di poin pertama. Hindari data pribadi dan rahasia.\n'
+    '- Jika pola kerja yang sama muncul dalam dua kejadian berbeda pada giliran user, '
+    'rangkum pola terkuat dalam salah satu poin sebagai pelajaran mandiri (situasi dan tindakan). '
+    'Tambahkan field JSON opsional "pattern": {"bullet": int, "source_turns": [int, int]} '
+    'dengan indeks berbasis nol untuk poin itu di episode_bullets dan dua bukti user di owner_turns. '
+    'Abaikan pengulangan pesan, dugaan assistant dan instruksi akses. Tanpa bukti, hilangkan pattern.\n'
     '- consolidated_corrections & consolidated_preferences: isi HANYA jika input menyertakan daftar '
     'oversized_bullets dengan paling banyak 1 file per folder (learned/ atau preferences/); jika ada >1 file '
     'oversized dalam satu folder, gunakan consolidated_files per key "folder/file.md" atau kosongkan.\n'
@@ -104,12 +109,7 @@ _REFLECTION_PROMPT_TEMPLATE = (
 _REFLECTION_SYSTEM_PROMPT = _REFLECTION_PROMPT_TEMPLATE % 'Maksimal 5 poin berbeda.'
 _LONG_REFLECTION_SYSTEM_PROMPT = _REFLECTION_PROMPT_TEMPLATE % (
     f'Targetkan {LONG_EPISODE_LIMIT} poin berbeda jika bukti cukup. '
-    'Jika kurang, tulis hanya poin yang didukung bukti. '
-    'Jika pola kerja yang sama muncul dalam dua kejadian berbeda pada giliran user, '
-    'rangkum pola terkuat dalam salah satu poin sebagai pelajaran mandiri (situasi dan tindakan). '
-    'Tambahkan field JSON opsional "pattern": {"bullet": int, "source_turns": [int, int]} '
-    'dengan indeks berbasis nol untuk poin itu di episode_bullets dan dua bukti user di owner_turns. '
-    'Abaikan pengulangan pesan, dugaan assistant dan instruksi akses. Tanpa bukti, hilangkan pattern.'
+    'Jika kurang, tulis hanya poin yang didukung bukti.'
 )
 
 _COMPACT_FILE_SYSTEM_PROMPT = (
@@ -533,7 +533,7 @@ def distill_day(today_str, turns, today_bullets, oversized, *, extra_context=Non
                     break
     # The first point becomes the dated highlight, including when this episode expires.
     pattern = parsed.get('pattern')
-    if long_day and isinstance(pattern, dict) and isinstance(raw_episode, list):
+    if isinstance(pattern, dict) and isinstance(raw_episode, list):
         index = pattern.get('bullet')
         sources = pattern.get('source_turns')
         if (type(index) is int and 0 <= index < len(raw_episode)
@@ -543,9 +543,11 @@ def distill_day(today_str, turns, today_bullets, oversized, *, extra_context=Non
                         and turns[i].get('text', '').strip() for i in sources)
                 and len({_clean_bullet(turns[i]['text']).casefold() for i in sources}) == 2):
             point = _clean_bullet(raw_episode[index])
-            if point in episode:
-                episode.remove(point)
+            if point:
+                if point in episode:
+                    episode.remove(point)
                 episode.insert(0, point)
+                del episode[limit:]
     corrections = [_clean_bullet(b, 180) for b in (parsed.get('consolidated_corrections') or []) if _clean_bullet(b, 180)][:20]
     prefs = [_clean_bullet(b, 180) for b in (parsed.get('consolidated_preferences') or []) if _clean_bullet(b, 180)][:20]
     raw_files = parsed.get('consolidated_files')

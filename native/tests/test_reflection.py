@@ -287,6 +287,42 @@ class ReflectionTests(unittest.TestCase):
                                   include_world=False, include_episodes=False)
         self.assertNotIn('pisahkan ongkir', restricted)
 
+    def test_short_nights_prioritize_current_lessons_without_replaying_pruned_episodes(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        from john.reflection import run_reflection
+
+        episodes = self.kroot / 'episodes'
+        for day in range(1, 15):
+            (episodes / f'2026-11-{day:02d}.md').write_text(f'# Arsip\n- Proyek lama {day}\n')
+        with closing(sqlite3.connect(self.state_db)) as conn, patch.dict(
+                'os.environ', JOHN_LEARNING_ENABLED='1'):
+            conn.execute("INSERT INTO sessions(id,source) VALUES ('s','whatsapp')")
+            for day in range(15, 25):
+                now = self.now_dt.replace(day=day)
+                lesson = f'Periksa stok batch {day} sebelum pengiriman.'
+                points = ['Rapat ditunda.', 'Draf selesai.', 'Audit dimulai.', 'Harga tetap.', 'Arsip siap.']
+                turns = [f'Cek stok batch {day} sebelum kirim ke A.', *points,
+                         f'Sebelum kirim ke B, cek juga stok batch {day}.']
+                conn.executemany("INSERT INTO messages(session_id,role,content,timestamp) VALUES ('s','user',?,?)",
+                                 [(body, now.timestamp() - 60 + i) for i, body in enumerate(turns)])
+                conn.commit()
+                index = 5 if day % 2 else 2
+                bullets = points.copy()
+                bullets.insert(index, lesson)
+                response = json.dumps({'episode_bullets': bullets,
+                                       'pattern': {'bullet': index, 'source_turns': [0, 6]}})
+                with patch('john.reflection._call_reflection_llm', return_value=response) as call:
+                    result = run_reflection(self.db, self.owner_aliases, home=self.root,
+                                            now=int(now.timestamp() * 1000), knowledge_root=self.kroot,
+                                            state_db=self.state_db, weekly_llm_call=lambda _: '- Ulasan')
+                self.assertEqual(result['pruned_episodes'], 1)
+                self.assertNotIn('Proyek lama', call.call_args.args[0])
+                saved = (episodes / f'{now.date()}.md').read_text()
+                self.assertNotIn('Proyek lama', saved)
+                self.assertEqual(saved.splitlines()[1:], [f'- {p}' for p in [lesson, *points[:4]]])
+                self.assertIn('pattern', call.call_args.kwargs['system_prompt'])
+
     def test_pattern_requires_two_distinct_owner_turns_and_valid_point(self):
         from john.reflection import distill_day
 

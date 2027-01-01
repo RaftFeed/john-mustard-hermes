@@ -154,9 +154,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - Nightly reflection defaults to 23:50 WIB, silent. Daily summaries retain
   14 days, weekly reviews eight weeks, raw WA messages/media seven days,
   and `chat_daily_log` two days. Naive timestamps mean UTC. Keep newest turns.
-  Owner episodes keep up to five distinct points, eight for 49+ retained turns
-  when supported. A recurring lesson can lead a long episode when the model
-  cites two distinct owner user turns. Corrections still require indexed owner evidence.
+  Owner episodes keep five points at most (eight for 49+ turns). A recurring lesson
+  citing two distinct owner turns takes priority before truncation. Corrections still require indexed owner evidence.
   With learning on, owner-only `learned/episode_highlights.md` keeps redacted
   lead points from 49+ turn days and expiring episodes (latest 25 dates).
   SQLite mirrors refresh only on matching saved hashes, preserving manual edits.
