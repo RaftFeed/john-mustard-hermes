@@ -132,7 +132,7 @@ def progress(events, *, now=None):
     return {'event_progress_at': latest, 'session_id': session, 'unique_observations': len(seen)}
 
 
-def verify(work, home, settings, *, tests=True, events=None, not_before=None):
+def verify(work, home, settings, *, tests=True, events=None, not_before=None, rejected=False):
     """Read real Git state and run gates. Missing proof never becomes success."""
     work, home = Path(work), Path(home)
     if git(work, 'remote', 'get-url', 'origin') != REPOSITORY:
@@ -154,7 +154,7 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
     modified_tests = [name for name in modified if name and is_test_path(name)]
     from .frozen import is_frozen
     frozen_changed = [name for name in changed if is_frozen(name)]
-    if frozen_changed:
+    if frozen_changed and not rejected:
         raise RuntimeError('Frozen file changed; self-update scope violated: ' +
                            ', '.join(frozen_changed))
     receipt = {'stage': 'independent_verification', 'local_sha': sha, 'remote_main_sha': remote[0],
@@ -186,9 +186,21 @@ def verify(work, home, settings, *, tests=True, events=None, not_before=None):
             except ValueError:
                 safe_tools = False
                 continue
-            if event.get('type') == 'tool_use' and event.get('part', {}).get('tool') not in read_only:
+            if (not isinstance(event, dict) or (event.get('type') == 'tool_use' and
+                    (not isinstance(event.get('part'), dict) or event['part'].get('tool') not in read_only))):
                 safe_tools = False
     receipt['safe_local_retry'] = receipt['safe_local_retry'] and safe_tools
+    if rejected:
+        # Inspect only. Never execute a rejected checkout or attest it for publication.
+        clean = not git(work, 'status', '--porcelain') and git(work, 'rev-parse', 'HEAD') == sha
+        receipt['uncertain_effects'] |= (not safe_tools or not events.strip()
+                                         or remote != [base, 'refs/heads/main'] or bool(remote_branch))
+        receipt.pop('modified_tests')
+        receipt.update(candidate_verified=False, frozen=bool(frozen_changed),
+                       safe_local_retry=bool(clean and not dirty and branch == 'main' and not frozen_changed
+                                             and receipt['has_change'] and not receipt['uncertain_effects']
+                                             and (work / '.git/john-hooks').is_dir()))
+        return receipt
     if tests:
         root = home.parents[2] if home.name == 'owner' else home.parent
         receipt['tests'] = run_checks(work, root, settings['test_timeout_seconds'])

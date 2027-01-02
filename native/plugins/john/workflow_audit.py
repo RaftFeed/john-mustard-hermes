@@ -1,12 +1,15 @@
 """John's independent, read-only review of the exact delegated candidate."""
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+from functools import cache
+from urllib.error import HTTPError, URLError
 
 from .heartbeat import _extract_configured_models
 from .reflection import _call_reflection_llm
@@ -47,6 +50,30 @@ _SECRET = re.compile(
     r"""|(?:token|password|secret|api[_-]?key|credential)["']?\s*[:=]\s*["'][^"'\n]{8,}["']"""
     r"""|(?:token|password|secret|api[_-]?key|credential)\s*=\s*[\w/+-]{10,}"""
     r"""|://[^/\s:@]+:[^/\s@]+@""")
+
+
+class AuditTransient(RuntimeError):
+    """The model request could not complete due to a transport failure."""
+
+
+@cache
+def installed_guard():
+    """Load the installed scanner by path, outside the candidate checkout."""
+    path = Path(__file__).resolve().parents[2] / 'scripts/secret_guard.py'
+    spec = importlib.util.spec_from_file_location('john_secret_guard', path)
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    return guard
+
+
+def _secret_input(payload):
+    for match in _SECRET.finditer(payload):
+        if not re.search(r"""[:=]\s*['"]https://""", match[0]):
+            return True
+        guard = installed_guard()
+        if not guard.public_endpoint(match[0]) or guard.scan_text(match[0]):
+            return True
+    return False
 
 
 class Unauditable(RuntimeError):
@@ -175,11 +202,18 @@ def audit(home, root, row, evidence, plan, images=()):
             if evidence.get('tested_digest') != candidate_digest(root, row):
                 raise RuntimeError('Tested candidate changed.')
         payload = _snapshot(Path(root), row, evidence, plan)
-        if config['api_key'] in payload or _SECRET.search(payload.replace('\\"', '"')):
+        if config['api_key'] in payload or _secret_input(payload.replace('\\"', '"')):
             raise Unauditable('Possible secret in audit input.')
-        raw = _call_reflection_llm(payload, system_prompt=_PROMPT, model=model,
-                                   api_url=config['base_url'] + '/chat/completions',
-                                   api_key=config['api_key'], max_tokens=1200, images=images)
+        try:
+            raw = _call_reflection_llm(payload, system_prompt=_PROMPT, model=model,
+                                       api_url=config['base_url'] + '/chat/completions',
+                                       api_key=config['api_key'], max_tokens=1200, images=images)
+        except HTTPError as exc:
+            if exc.code in (408, 429, 500, 502, 503, 504):
+                raise AuditTransient() from None
+            raise
+        except (TimeoutError, ConnectionError, URLError):
+            raise AuditTransient() from None
         result = json.loads(raw)
         if (not isinstance(result, dict) or type(result.get('approved')) is not bool
                 or not isinstance(result.get('summary'), str) or not result['summary'].strip()
@@ -191,7 +225,7 @@ def audit(home, root, row, evidence, plan, images=()):
                 'digest': hashlib.sha256(payload.encode()).hexdigest(), 'model': model,
                 'lesson': _note(result, 'lesson', config['api_key']),
                 'ui_summary': _note(result, 'ui_summary', config['api_key']) if images else ''}
-    except Unauditable:
+    except (Unauditable, AuditTransient):
         raise
     except Exception:
         # Neither the request, model output nor exceptions may reach owner notices.

@@ -731,3 +731,105 @@ class MainReleaseLineTests(unittest.TestCase):
         self.save(self.work)
         with self.assertRaisesRegex(RuntimeError, 'Secret or risky file'):
             gate.validate(self.work)
+
+    def rejected(self, message, limit=3):
+        workflow, ident, row = self.job()
+        (self.work / '.git/john-hooks').mkdir()
+        (self.task / 'events-1.jsonl').write_text('{}')
+        failure = subprocess.CalledProcessError(1, ['validate'], stderr=message)
+        with patch.object(supervisor, 'validate_candidate', side_effect=failure), \
+                patch('john.workflow_verify.run_checks') as checks:
+            supervisor.automatic_settle(workflow, self.root, self.task.parent, row, {'max_attempts': limit})
+            checks.assert_not_called()
+        return self.state(workflow, ident)[0], self.evidence(workflow)
+
+    def test_validation_retry_reports_only_location(self):
+        finding = 'generic_secret:docs/john.md:17'
+        state, proof = self.rejected('Traceback /private/path\nRuntimeError: Secret or risky file detected in self-update diff: ' + finding)
+        self.assertEqual(state, 'queued')
+        self.assertTrue(proof['safe_local_retry'])
+        self.assertFalse(proof['uncertain_effects'])
+        self.assertEqual(proof['validation_error'], finding)
+        for name in ('revision.md', 'verify-failure.log'):
+            log = (self.task / name).read_text()
+            self.assertIn(finding, log)
+            self.assertNotIn('/private', log)
+
+    def test_frozen_rejection_cannot_retry(self):
+        state, proof = self.rejected('Invalid or frozen repository entry: native/host/PERSONALITY.md')
+        self.assertEqual(state, 'blocked')
+        self.assertEqual(proof['blocker'], 'validation_forbidden')
+
+    def test_validation_budget(self):
+        state, proof = self.rejected('Add a new regression test for this code change.', 1)
+        self.assertEqual(state, 'blocked')
+        self.assertFalse(proof['safe_local_retry'])
+
+    def test_transient_auditor_does_not_repeat_tests(self):
+        workflow, ident, row = self.job()
+        checks = self.passing()
+        from john.workflow_audit import AuditTransient, audit
+        supervisor.validate_candidate.side_effect = lambda home, work: [self.base, self.git(work, 'rev-parse', 'HEAD')]
+        audit.side_effect = [AuditTransient(), {'approved': True, 'summary': 'ok', 'digest': 'abc'}]
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
+        self.settle(workflow, row)
+        supervisor.retry_audits(workflow, self.root, self.task.parent, {})
+        self.assertEqual(audit.call_count, 2)
+        checks.assert_called_once()
+
+    def test_repaired_head_does_not_publish_rejected_parent(self):
+        workflow, ident, row = self.job()
+        (self.work / '.git/john-hooks').mkdir()
+        (self.task / 'events-1.jsonl').write_text('{}')
+        self.write(self.work, 'docs/john.md', 'first\n' + 'ghp_' + 'J' * 24 + '\n')
+        with patch.object(gate, 'REPOSITORY', str(self.remote)), patch.object(gate, 'check_host_policy'), \
+                patch.object(supervisor, 'validate_candidate', side_effect=lambda home, work: gate.validate(work)):
+            self.settle(workflow, row)
+            self.assertEqual(self.evidence(workflow)['validation_error'], 'github_token:docs/john.md:2')
+            rejected = self.git(self.work, 'rev-parse', 'HEAD')
+            self.assertEqual(self.state(workflow, ident)[0], 'queued')
+            row = workflow.claim()
+            (self.task / f"worker-ok-{row['attempt']}").touch()
+            self.write(self.work, 'docs/john.md', 'fixed\n')
+            with patch('john.workflow_verify.run_checks', return_value=[{'exit': 0}, {'exit': 0}]), \
+                    patch('john.workflow_audit.audit', return_value={'approved': True, 'digest': 'abc'}):
+                self.settle(workflow, row)
+            self.assertEqual(self.state(workflow, ident), ('approved', 'john_audited'))
+            self.assertEqual(self.git(self.work, 'rev-parse', 'HEAD^'), self.base)
+            self.assertEqual(self.git(self.work, 'rev-parse', 'refs/john-rejected/' + rejected), rejected)
+
+    def test_deleted_credential_in_intermediate_commit_remains_blocked(self):
+        self.git(self.work, 'remote', 'set-url', 'origin', gate.REPOSITORY)
+        self.write(self.work, 'docs/bad.md', 'ghp_' + 'Z' * 24 + '\n')
+        self.save(self.work)
+        self.write(self.work, 'docs/bad.md', 'fixed\n')
+        self.save(self.work)
+        with self.assertRaisesRegex(RuntimeError, 'intermediate'):
+            gate.validate(self.work)
+
+    def test_transient_gate_uses_verification_budget(self):
+        state, proof = self.rejected('Validation temporarily unavailable.')
+        self.assertEqual(state, 'blocked')
+        self.assertEqual(proof['audit_problem'], 'verifier')
+        self.assertFalse(proof['safe_local_retry'])
+
+    def test_sensitive_diff_defers_auditor_outage(self):
+        workflow, ident, row = self.job()
+        self.write(self.work, 'docs/auth.md', 'sensitive\n')
+        self.passing()
+        from john.workflow_audit import AuditTransient, audit
+        supervisor.validate_candidate.side_effect = lambda home, work: [self.base, self.git(work, 'rev-parse', 'HEAD')]
+        audit.side_effect = AuditTransient()
+        self.settle(workflow, row)
+        self.assertEqual(self.state(workflow, ident), ('blocked', 'audit_retry_pending'))
+        audit.assert_called_once()
+
+    def test_unknown_failure_does_not_echo_stderr_or_invent_effects(self):
+        state, proof = self.rejected('Traceback /home/private/file\n' + 'ghp_' + 'A' * 24)
+        self.assertEqual(state, 'blocked')
+        self.assertFalse(proof['uncertain_effects'])
+        self.assertFalse(proof['safe_local_retry'])
+        self.assertEqual(proof['blocker'], 'validation_unknown')
+        self.assertNotIn('ghp_', json.dumps(proof))
+        self.assertNotIn('/home/', (self.task / 'verify-failure.log').read_text())

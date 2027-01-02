@@ -294,7 +294,7 @@ class Workflow:
                     'verification_tests_failed': 'Tes belum lulus', 'main_not_pushed': 'Main belum di-push',
                     'official_deploy_not_verified': 'Deploy resmi belum terverifikasi',
                     'no_verified_change': 'Belum ada perubahan terverifikasi'}
-        blocker = blockers.get(proof.get('blocker'), '')
+        blocker = proof.get('validation_error') or blockers.get(proof.get('blocker'), '')
         if state in {'awaiting_approval', 'approved', 'publishing', 'deploying', 'completed'} or (
                 proof.get('candidate_verified') and proof.get('blocker') == 'main_not_pushed'):
             blocker = ''
@@ -438,7 +438,7 @@ class Workflow:
                 'skills_used': proof.get('skills_used', []), 'ui_check': proof.get('ui_check'),
                 'auto_resumed': bool(row['auto_resumed']) if 'auto_resumed' in keys else False,
                 'can_resume': state in {'blocked', 'interrupted'} and not uncertain and not capped and not pending_network
-                              and row['stage'] != AUDIT_STAGE,
+                              and row['stage'] not in (AUDIT_STAGE, 'validation_forbidden', 'validation_exhausted'),
                 'steering': [display(s, 240) for s in json.loads(row['steering'])[-3:]]}
 
     def status(self, caller, recent=False, max_attempts=None):
@@ -638,6 +638,8 @@ class Workflow:
                 if row['state'] not in {'interrupted', 'blocked'}:
                     raise ValueError('Pekerjaan tidak menunggu lanjut.')
                 proof = json.loads(row['evidence'])
+                if row['stage'] in ('validation_forbidden', 'validation_exhausted'):
+                    raise ValueError('Validasi diblokir. Perlu keputusan owner untuk scope baru.')
                 if audit_only(row, proof):
                     self.db.execute('UPDATE john_workflow SET audit_retries=0 WHERE task_id=?', (ident,))
                     # Another failure after this request is news again.
@@ -669,14 +671,15 @@ class Workflow:
                     or current['state'] != 'blocked' or current['steering'] != row['steering']
                     or not candidate_ready(evidence) or json.loads(current['evidence']) != evidence):
                 return False
+            if current['autonomous']:
+                receipt = evidence.get('john_audit') or {}
+                if receipt.get('approved') is not True or receipt.get('binding') != approval_binding(current, evidence):
+                    return False
             created = self.db.execute('INSERT OR IGNORE INTO john_workflow_approvals(binding,expires) VALUES(?,?)',
                                       (approval_binding(current, evidence), self.clock() + APPROVAL_SECONDS))
             if not created.rowcount:
                 return False
             if current['autonomous']:
-                receipt = evidence.get('john_audit') or {}
-                if receipt.get('approved') is not True or receipt.get('binding') != approval_binding(current, evidence):
-                    return False
                 self.db.execute('UPDATE john_workflow_approvals SET message_hash=? WHERE binding=?',
                                 (text_sha('audit:' + receipt['digest']), receipt['binding']))
                 self.transition(current, 'approved', 'john_audited')

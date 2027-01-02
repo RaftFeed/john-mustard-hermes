@@ -312,3 +312,23 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual(native_env['HERMES_SOURCE'], str(root / 'hermes-source'))
             for leaked in ('OPENAI_API_KEY', 'JOHN_DB_PATH', 'HERMES_PROFILE'):
                 self.assertNotIn(leaked, native_env)
+
+    def test_rejected_candidate_needs_remote_and_effect_proof(self):
+        from john.workflow_verify import REPOSITORY
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / 'worktree'
+            (work / '.git/john-hooks').mkdir(parents=True)
+            base, sha = 'a' * 40, 'b' * 40
+            (work.parent / 'baseline.sha').write_text(base)
+            for remote, events, safe in [(base, '{}', True), (sha, '{}', False), (base, None, False),
+                                         (base, '{"type":"tool_use","part":{"tool":"bash"}}', False)]:
+                def lookup(work, *args):
+                    return {'remote': REPOSITORY, 'rev-parse': sha, 'branch': 'main',
+                            'ls-remote': remote + ' refs/heads/main', 'diff': 'docs/update.md'}.get(args[0], '')
+
+                with patch('john.workflow_verify.git', side_effect=lookup), patch('john.workflow_verify.run_checks') as checks:
+                    result = verify(work, work.parent, {}, events=events, rejected=True)
+                self.assertEqual(result['safe_local_retry'], safe)
+                self.assertEqual(result['uncertain_effects'], not safe)
+                self.assertFalse(result['candidate_verified'])
+                checks.assert_not_called()

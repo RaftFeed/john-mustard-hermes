@@ -768,6 +768,12 @@ default-only. Candidate is not deployed or live-WA accepted. Automatic success
 attestation and safe automatic stagnation retry remain limited by independent
 effect verification. See `native/WORKFLOW.md` for exact acceptance gates.
 
+Self-update validation reports sanitized finding locations. A safely stopped
+worker can repair eligible findings within its attempt budget. Public HTTPS
+endpoint literals are checked separately from credentials. Low-risk changes
+can retry a transient audit request once immediately. Both test suites, John's
+audit, SHA-bound approval and the publish hook remain mandatory.
+
 ## Owner permission and recovery - 2026-12-28
 
 - John asks for permission in the owner DM or authenticated Desktop session.

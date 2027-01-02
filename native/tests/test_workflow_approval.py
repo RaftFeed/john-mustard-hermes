@@ -193,3 +193,16 @@ class ApprovalTests(unittest.TestCase):
         self.w.publish_result(claimed, pushed, pushed=True)
         self.w.deploy_result(claimed, dict(pushed, deploy_verified=False), success=True)
         self.assertEqual(self.state(), 'blocked')
+
+    def test_invalid_audit_cannot_reserve_or_replay_binding(self):
+        from john.workflow import approval_binding
+        with self.w.transaction():
+            self.w.db.execute('UPDATE john_workflow SET autonomous=1 WHERE task_id=?', (self.ident,))
+        binding = approval_binding(self.row, self.proof)
+        for value in ('invalid', binding):
+            proof = dict(self.proof, john_audit={'approved': True, 'binding': value, 'digest': 'abc'})
+            self.w.reconcile(self.ident, proof)
+            self.assertEqual(self.w.offer(self.row, proof), value == binding)
+        self.assertFalse(self.w.offer(self.row, proof))
+        self.assertTrue(self.w.take_approval())
+        self.assertIsNone(self.w.take_approval())

@@ -82,6 +82,16 @@ def review_paths(paths, root=None):
     return sorted({p for p in paths if is_review_path(p, root)})
 
 
+def low_risk_diff(paths):
+    """Only allow known presentation and documentation paths for immediate retry."""
+    sensitive = re.compile(r'auth|credential|key|secret|token|permission|gate|frozen|deploy|workflow|security|policy|identity|password|login', re.I)
+    return bool(paths) and all(
+        not review_reason(path) and not sensitive.search(path)
+        and (path in {'PROJECT_CONTEXT.md', 'FEATURES.md'} or path.startswith('docs/')
+             or (path.startswith('dashboard/') and path.endswith(('.css', '.html'))))
+        for path in paths)
+
+
 def autonomous_reason(path):
     """Repository content only. Reject Git metadata and ambiguous aliases."""
     from .frozen import is_frozen

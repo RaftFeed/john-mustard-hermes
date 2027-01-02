@@ -99,8 +99,12 @@ def validate(work):
         raise RuntimeError('Add a new regression test for this code change.')
     leaks = _SECRET_GUARD.blocking_findings(_SECRET_GUARD.scan_git_range(work, base, sha))
     if leaks:
-        summary = ', '.join(sorted({f"{item['kind']}:{item['file']}" for item in leaks[:5]}))
+        summary = ', '.join(sorted({f"{item['kind']}:{item['file']}:{item['line']}" for item in leaks[:5]}))
         raise RuntimeError('Secret or risky file detected in self-update diff: ' + summary)
+    # A later deletion cannot sanitize a commit that will also be pushed.
+    for revision in git(work, 'rev-list', base + '..' + sha).splitlines():
+        if revision != sha and _SECRET_GUARD.blocking_findings(_SECRET_GUARD.scan_git_range(work, base, revision)):
+            raise RuntimeError('Secret detected in intermediate candidate history.')
     return base, sha
 
 
@@ -129,7 +133,13 @@ if __name__ == '__main__':
     if sys.argv[1] == 'install':
         install(Path(sys.argv[2]).resolve(), root / 'python')
     elif sys.argv[1] == 'validate':
-        print(' '.join(validate(Path(sys.argv[2]).resolve())))
+        try:
+            print(' '.join(validate(Path(sys.argv[2]).resolve())))
+        except RuntimeError as exc:
+            # Keep untrusted filenames on one line. Never emit a traceback.
+            raise SystemExit(str(exc).replace('\n', '?').replace('\r', '?')) from None
+        except (OSError, subprocess.TimeoutExpired):
+            raise SystemExit('Validation temporarily unavailable.') from None
     elif sys.argv[1] == 'check':
         check(Path.cwd(), root, sys.argv[3], sys.stdin.read().splitlines())
     else:

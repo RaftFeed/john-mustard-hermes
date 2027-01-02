@@ -1136,7 +1136,9 @@ def retry_audits(workflow, home, root, settings):
 
 def john_review(workflow, home, root, row, settings, evidence):
     """Review after tests and any optional judge. Never hold SQLite open during inference."""
-    from .workflow_audit import Unauditable, _SECRET, audit
+    from .workflow import candidate_ready
+    from .workflow_scope import low_risk_diff
+    from .workflow_audit import AuditTransient, Unauditable, _SECRET, audit
     from .workflow_evidence import skills_used, ui_check
     from .workflow_notice import sanitize_prose
     ident = row['task_id']
@@ -1157,9 +1159,19 @@ def john_review(workflow, home, root, row, settings, evidence):
     failure = revision.read_text(encoding='utf-8')[-2000:] if revision.is_file() else ''
     context = {'previous_failure': '' if _SECRET.search(failure) else failure}
     plan = task.body or task.title
+    fast = (not external and _row_value(row, 'autonomous', 0) and not images
+            and candidate_ready(evidence) and len(evidence['tests']) == 2
+            and evidence.get('validated_pair') == [evidence['baseline_sha'], evidence['local_sha']]
+            and (not _row_value(row, 'judge', 0) or evidence.get('judge_approved') is True)
+            and low_risk_diff(evidence['files']) and not _row_value(row, 'audit_retries', 0))
     try:
-        receipt = audit(home, root, row, {**evidence, **context}, plan,
-                        **({'images': images} if images else {}))
+        try:
+            receipt = audit(home, root, row, {**evidence, **context}, plan,
+                            **({'images': images} if images else {}))
+        except AuditTransient:
+            if not fast:
+                raise
+            receipt = audit(home, root, row, {**evidence, **context}, plan)
     except Unauditable:
         receipt, problem = None, 'unauditable'
     except RuntimeError:
@@ -1731,15 +1743,92 @@ def _commit_message(title, task_id):
     return title[:71 - len(task_id)].rstrip() + ' ' + task_id
 
 
+def validation_problem(exc):
+    """Decode installed gate diagnostics without copying stderr or source lines."""
+    from .workflow_audit import _SECRET, installed_guard
+    raw = getattr(exc, 'stderr', None) or (str(exc) if isinstance(exc, RuntimeError) else '')
+    if isinstance(raw, bytes):
+        raw = raw.decode(errors='replace')
+    reason = raw.strip().split('\n')[-1].removeprefix('RuntimeError: ')
+    if isinstance(exc, (OSError, subprocess.TimeoutExpired)) or reason == 'Validation temporarily unavailable.':
+        return 'validation_unavailable', 'Validation temporarily unavailable.'
+    if reason == 'Secret detected in intermediate candidate history.':
+        return 'validation_forbidden', reason
+    if reason == 'Add a new regression test for this code change.':
+        return 'validation_failed', reason
+    for prefix in ('Invalid or frozen repository entry', 'Requires separate owner review',
+                   'Keep existing tests intact'):
+        if reason.startswith(prefix + ':'):
+            return 'validation_forbidden', prefix
+    prefix = 'Secret or risky file detected in self-update diff: '
+    if reason.startswith(prefix):
+        guard = installed_guard()
+        kinds = {name for name, _ in guard.SECRET_PATTERNS} | {'config_secret', 'risky_file', 'env_file'}
+        locations = []
+        for finding in reason[len(prefix):].split(', ')[:5]:
+            match = re.fullmatch(r'([a-z_]{3,32}):([a-zA-Z0-9_./-]{1,180}):([0-9]{1,8})', finding)
+            if not match:
+                continue
+            kind, path, line = match.groups()
+            if kind not in kinds:
+                continue
+            if (any(part in ('', '.', '..') for part in path.split('/')) or _SECRET.search(path) or guard.scan_text(path)
+                    or re.search(r'[a-zA-Z0-9]{20,}', path)):
+                path = '[redacted]'
+            locations.append(f'{kind}:{path}:{line}')
+        return 'validation_failed', ', '.join(locations) or 'Secret or risky file detected'
+    for known in ('Invalid self-update repository or baseline.', 'Push requires a clean, changed HEAD.',
+                  'Empty or invalid change.'):
+        if reason == known:
+            return 'validation_unknown', known
+    return 'validation_unknown', 'Gate failed without a recognized diagnostic.'
+
+
+def rejected_candidate(work, home, settings, events, row, exc):
+    from .workflow_verify import verify
+    blocker, reason = validation_problem(exc)
+    try:
+        evidence = verify(work, home, settings, rejected=True,
+                          events=events.read_text() if events.is_file() else None)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+        evidence = {'worker_stopped': True, 'uncertain_effects': True, 'safe_local_retry': False}
+    if blocker == 'validation_failed' and row['attempt'] >= settings['max_attempts']:
+        blocker = 'validation_exhausted'
+    if evidence.get('safe_local_retry') and blocker == 'validation_failed':
+        # Keep the rejected snapshot locally. A repair must not make a leaked
+        # value reachable through the parent of an otherwise clean commit.
+        sha = evidence['local_sha']
+        try:
+            command(['git', '-C', str(work), 'update-ref', 'refs/john-rejected/' + sha, sha])
+        except (OSError, subprocess.SubprocessError):
+            blocker, reason = 'validation_unavailable', 'Cannot retain rejected snapshot.'
+    if evidence.get('frozen'):
+        blocker, reason = 'validation_forbidden', 'Frozen file changed'
+    evidence.update(stage='candidate_validation', blocker=blocker, validation_error=reason,
+                    safe_local_retry=blocker == 'validation_failed' and evidence['safe_local_retry'])
+    try:
+        (work.parent / 'verify-failure.log').write_text(reason + '\n', encoding='utf-8')
+    except OSError:
+        evidence['log_unavailable'] = True
+    return evidence
+
+
 def automatic_settle(workflow, home, root, row, settings):
     """Normal exit/watchdog only. Boot recovery deliberately never calls this.
 
     Returns True when verification is deferred for drift or a network retry.
     """
+    # A stale supervisor callback must never reopen an offered approval.
+    current = workflow.db.execute('SELECT state,token,steering FROM john_workflow WHERE task_id=?',
+                                  (row['task_id'],)).fetchone()
+    if (not current or current['state'] not in {'starting', 'running', 'blocked', 'interrupted'}
+            or current['token'] != row['token'] or current['steering'] != row['steering']):
+        return
     from .workflow_verify import verify
     try:
         task = root / row['task_id']
         work = task / 'worktree'
+        evidence = validated = None
         events = task / ('events-' + str(row['attempt']) + '.jsonl')
         if (work / '.git').exists():
             if (not (task / ('worker-ok-' + str(row['attempt']))).is_file()
@@ -1750,8 +1839,11 @@ def automatic_settle(workflow, home, root, row, settings):
                 title = _row_value(row, 'title', None)
                 if title is None:
                     title = getattr(workflow.board.get_task(workflow.db, row['task_id']), 'title', None)
+                rejected = command(['git', '-C', str(work), 'for-each-ref', '--points-at', 'HEAD',
+                                    '--format=%(refname)', 'refs/john-rejected/'])
+                amend = ['--amend'] if rejected.startswith('refs/john-rejected/') else []
                 command(['git', '-C', str(work), '-c', 'user.name=John Workflow',
-                         '-c', 'user.email=john-workflow@localhost', 'commit', '-m',
+                         '-c', 'user.email=john-workflow@localhost', 'commit', *amend, '-m',
                          _commit_message(title, row['task_id'])])
             _sync_planned_scope(task, workflow, row)
             if not rebase_onto_main(task):
@@ -1762,11 +1854,17 @@ def automatic_settle(workflow, home, root, row, settings):
                 workflow.reconcile(row['task_id'], {'stage': 'rebase_conflict', 'uncertain_effects': False,
                                                     'worker_stopped': True, 'acceptance_verified': False})
                 return
-            validate_candidate(home, work)
-        evidence = verify(work, home, settings,
-                          events=events.read_text() if events.is_file() else None)
+            try:
+                validated = validate_candidate(home, work)
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                evidence = rejected_candidate(work, home, settings, events, row, exc)
+        if evidence is None:
+            evidence = verify(work, home, settings,
+                              events=events.read_text() if events.is_file() else None)
         if ((work / '.git').exists() and evidence.get('candidate_verified')
                 and _row_value(row, 'autonomous', 0)):
+            if validated == [evidence['baseline_sha'], evidence['local_sha']]:
+                evidence['validated_pair'] = validated
             problem = missing_test_coverage(work, evidence['baseline_sha'], evidence['local_sha'])
             if problem:
                 evidence.update(candidate_verified=False, safe_local_retry=True, stage='independent_verification',
@@ -1784,9 +1882,26 @@ def automatic_settle(workflow, home, root, row, settings):
         evidence = {'stage': 'verification_unavailable', 'uncertain_effects': True, 'worker_stopped': True}
     with workflow.transaction():
         current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
-        if current['state'] in {'starting', 'running'}:
+        if not current or current['token'] != row['token'] or current['state'] not in {
+                'starting', 'running', 'blocked', 'interrupted'}:
+            return
+        if evidence.get('validation_error'):
+            # Commit the reason and stop together. Recovery must never mistake
+            # a forbidden candidate for an interrupted, resumable verification.
+            if current['steering'] != row['steering']:
+                evidence.update(safe_local_retry=False, blocker='validation_stale')
+            if evidence['blocker'] == 'validation_unavailable' and not evidence['uncertain_effects']:
+                defer_audit(workflow, current, evidence, 'verifier')
+                return
+            workflow.db.execute('UPDATE john_workflow SET evidence=? WHERE task_id=?',
+                                (json.dumps(evidence), row['task_id']))
+            workflow.transition(current, 'blocked', evidence['blocker'])
+            if not evidence['safe_local_retry']:
+                return
+        elif current['state'] in {'starting', 'running'}:
             workflow.transition(current, 'blocked', 'worker_exit_verifying')
-    workflow.reconcile(row['task_id'], evidence)
+    if not evidence.get('validation_error'):
+        workflow.reconcile(row['task_id'], evidence)
     # Main moved while the tests ran. The candidate itself is fine, so retest it.
     if ((work / '.git').exists() and evidence.get('blocker') == 'main_not_pushed'
             and not evidence.get('candidate_verified') and evidence.get('has_change')
@@ -1836,7 +1951,7 @@ def automatic_settle(workflow, home, root, row, settings):
             return
         workflow.finish(row['task_id'], evidence)
     elif (evidence.get('safe_local_retry') and not evidence.get('uncertain_effects', True) and row['attempt'] < settings['max_attempts'] and
-          evidence.get('blocker') in {'verification_tests_failed', 'uncommitted_changes', 'no_verified_change'}):
+          evidence.get('blocker') in {'verification_tests_failed', 'validation_failed', 'uncommitted_changes', 'no_verified_change'}):
         # Retry preserves worktree/commits; prompt requires inspect-and-continue.
         # No automatic retry for unknown push/deploy or gateway restart.
         try:
@@ -1851,7 +1966,9 @@ def automatic_settle(workflow, home, root, row, settings):
             if failed_labels:
                 lines.append('Failed checks: ' + '; '.join(failed_labels))
             failure_log = task / 'verify-failure.log'
-            if failure_log.is_file():
+            if evidence.get('validation_error'):
+                lines.append(evidence['validation_error'])
+            elif failure_log.is_file():
                 from .workflow_notice import sanitize_prose
                 excerpt = sanitize_prose(failure_log.read_text(encoding='utf-8', errors='replace')[-2000:], limit=2000)
                 if excerpt:
@@ -1863,7 +1980,9 @@ def automatic_settle(workflow, home, root, row, settings):
             pass
         with workflow.transaction():
             current = workflow.db.execute('SELECT * FROM john_workflow WHERE task_id=?', (row['task_id'],)).fetchone()
-            workflow.transition(current, 'queued', 'alternate_model_reconciled')
+            if (current['state'] == 'blocked' and current['token'] == row['token']
+                    and current['steering'] == row['steering']):
+                workflow.transition(current, 'queued', 'alternate_model_reconciled')
 
 
 def recover(home):

@@ -79,6 +79,23 @@ class JohnAuditTests(unittest.TestCase):
     def audit(self):
         return review.audit(self.home, self.root, self.row, self.proof, 'Implement task')
 
+    def test_public_endpoint_is_auditable_but_signed_url_is_not(self):
+        endpoint = 'https://oauth2.googleapis.com/token'
+        name = 'TOKEN'
+        self.tracked.write_text(f'{name} = {endpoint!r}')
+        self.assertTrue(self.audit()['approved'])
+        self.tracked.write_text(name + ' = ' + repr(endpoint + '?sig=private'))
+        with self.assertRaises(review.Unauditable):
+            self.audit()
+        self.model.assert_called_once()
+
+    def test_fast_path_requires_entire_diff_to_be_low_risk(self):
+        from john.workflow_scope import low_risk_diff
+        self.assertTrue(low_risk_diff(['docs/example.md', 'FEATURES.md']))
+        for path in ('native/plugins/john/permission_gate.py', 'native/host/PERSONALITY.md',
+                     'docs/auth.md', 'docs/deploy.md', 'native/scripts/unknown.py', 'docs/credentials.md'):
+            self.assertFalse(low_risk_diff(['docs/example.md', path]))
+
     def test_self_update_uses_chat_model_and_real_diff_after_judge(self):
         self.row['repo_mode'] = 'john_self'
         self.tracked.write_text('implemented')

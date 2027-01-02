@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 TEXT_SKIP_DIRS = frozenset({'.git', '__pycache__', 'node_modules', '.venv', 'venv'})
 BINARY_EXTS = frozenset({
@@ -91,6 +92,25 @@ def redact_text(text: str) -> str:
     return out
 
 
+def public_endpoint(literal):
+    """Recognize a whole quoted endpoint, never a URL prefix or substring."""
+    match = re.search(r"""(['"])(https://[^'"\s]+)\1$""", literal)
+    if not match:
+        return False
+    value = match[2]
+    # Only short readable DNS labels and endpoint segments. No userinfo,
+    # ports, escapes, signed queries, fragments or opaque path tokens.
+    if len(value) > 256 or any(c in value for c in '?#'):
+        return False
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return False
+    return bool(re.fullmatch(r'(?:[a-z](?:[a-z0-9-]{0,14}[a-z0-9])?\.)+[a-z]{2,10}', url.netloc)
+                and re.fullmatch(r'(?:/[a-z][a-z_-]{0,10}|/v[0-9]{1,2})*/?', url.path)
+                and not re.search(r'/(?:token|key|secret|password|webhook)/[^/]', url.path))
+
+
 def scan_text(text: str, *, is_config: bool = False, file: str = '') -> list[dict[str, object]]:
     """Scan UTF-8 text lines for secret patterns without returning raw matched values."""
     findings: list[dict[str, object]] = []
@@ -100,11 +120,13 @@ def scan_text(text: str, *, is_config: bool = False, file: str = '') -> list[dic
         if not line.strip():
             continue
         for kind, pattern in SECRET_PATTERNS:
-            match = pattern.search(line)
-            if match:
-                if kind == 'generic_secret' and _SAFE_PLACEHOLDER_RE.search(match.group(0)):
-                    continue
+            for match in pattern.finditer(line):
+                if kind == 'generic_secret':
+                    literal = match[0]
+                    if public_endpoint(literal) or ('://' not in literal and _SAFE_PLACEHOLDER_RE.search(literal)):
+                        continue
                 findings.append({'kind': kind, 'file': file, 'line': lineno})
+                break
         if is_config and CONFIG_SECRET_RE.search(line):
             findings.append({'kind': 'config_secret', 'file': file, 'line': lineno})
     return findings

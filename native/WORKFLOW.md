@@ -49,7 +49,23 @@ the appearance was not checked. A `lesson` stays in the audit receipt. The newes
 eight from completed jobs reach later workers in the same repository as hints.
 Judges stay without history.
 
-When the test runner or the audit is unavailable, `retry_audits` repeats only the
+For self-updates the installed gate validates the stopped worker's snapshot first.
+A rejected candidate never runs tests or reaches approval. Evidence and
+`verify-failure.log` carry only a bounded reason or `kind:relative/path:line`.
+A missing regression test or secret finding goes into `revision.md` when the
+worker marker, steering, effect evidence, clean HEAD, hooks and remote baseline
+permit repair within `max_attempts`. The supervisor keeps rejected snapshots
+under local `refs/john-rejected/` and amends that tip on repair so the rejected
+commit stays out of published history. The hook also scans intermediate commits.
+Frozen entries, exhausted attempts and unresolved effects block repair.
+
+After both suites and any required judge pass, an autonomous self-update limited
+to ordinary documentation and dashboard HTML/CSS can retry one transient model
+request immediately without repeating tests. Sensitive or unknown paths,
+screenshots, invalid verdicts and rejections do not qualify. Every approval
+still needs John's independent audit and the exact candidate binding.
+
+When validation, the test runner or the audit is unavailable, `retry_audits` repeats only the
 tests and the audit after 2 and 10 minutes (`audit_retry_pending`, counted in
 `audit_retries`). It never starts the worker or uses an attempt. An approved judge
 verdict is kept while the files are unchanged. After that, or at once for files that
