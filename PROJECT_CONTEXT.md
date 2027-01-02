@@ -217,9 +217,8 @@ Read with `AGENTS.md`, `docs/AI_RULES.md` and `FEATURES.md`. Verify live state s
 - Owner distillation includes current personal WA highlights/open commitments/
   scoped done-todo count. Weekly review stages up to five safe candidate pairs
   from 20 active facts for owner confirmation, never auto-superseding facts.
-- Sheets uses actual message-send WIB time and original chatlog. Finance
-  retains category/nominal; private photo evidence uses per-user folders.
-  No invented times/evidence links or public sharing.
+- Sheets uses actual send time WIB and original chatlog. Finance retains category/nominal and private per-user photo folders. No invented times/evidence links or public sharing.
+- Optional owner Calendar sync (not activated here) uses separate OAuth, scoped SQLite links and native cron. See `native/SECRETARY_FLOW.md` for bootstrap, conflicts and recovery.
 - Independent Firecrawl workspace stays separate: `native/firecrawl-ui/`, workspace loopback3102/engine3002, owner Cloudflare Access, persistent activity.
 
 ## Verification and Release Workflow

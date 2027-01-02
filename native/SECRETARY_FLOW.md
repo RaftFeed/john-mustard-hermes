@@ -139,3 +139,76 @@ verifies every eligible future stage is actually enabled. Aggregate ok is monoto
 
 Cron job uses `no_agent=True` and `deliver=local`; generated script self-delivers two
 bubbles. No test sends during configure; root handles 07:00 activation and live delivery.
+
+## Google Calendar owner
+
+### Setup
+
+1. Enable Google Calendar API and create a Desktop OAuth client for the owner.
+   On a trusted machine with a browser, export absolute paths to the downloaded
+   client JSON in `GOOGLE_CALENDAR_CREDENTIALS` and a separate new JSON file in
+   `GOOGLE_CALENDAR_TOKEN`. Keep both outside Git in a private directory (0700).
+   Leave `LOGBOOK_GOOGLE_CREDENTIALS` unchanged.
+2. Run `python3 native/scripts/authorize_calendar.py`. Approve offline access as
+   `rafidharsyahh@gmail.com` for `calendar.events`, `calendar.app.created` and
+   `userinfo.email`. The callback listens on loopback for five minutes. Keep the
+   resulting token file private (0600). Reuse it when renewing consent so the
+   dedicated calendar ID survives. Losing it requires explicit selection of
+   the old ID to avoid creating another calendar.
+3. With `GOOGLE_CALENDAR_ID` unset, authorization creates the dedicated calendar
+   once using `GOOGLE_CALENDAR_NAME` (default `John Mustard`). Set the ID before
+   authorization and at runtime to select `primary` or another owner calendar.
+   Loss of access stops the run. Explicit calendars import new entries from
+   the first real sync onward. Set `GOOGLE_CALENDAR_IMPORT_HISTORY=true` only
+   to include earlier events. Review the dry run first. Historical all-day
+   entries become tasks and can trigger overdue alerts.
+4. Configure the owner Hermes environment with both private paths, the same
+   calendar selection, `GOOGLE_CALENDAR_ENABLED=true`, and optionally
+   `GOOGLE_CALENDAR_SYNC_REMINDERS=true`. Both flags default to false.
+   `GOOGLE_CALENDAR_TIMEZONE` defaults to `Asia/Jakarta`. Native recurrence
+   and all-day deadlines stay in WIB. Use the existing owner DB, owner IDs,
+   Hermes Python environment and `JOHN_HERMES_SOURCE`.
+5. Run `python3 native/scripts/sync_calendar.py --dry-run`. It reads Google
+   and simulates the batch on a SQLite memory copy without writing events or
+   scheduling reminders. OAuth refresh can rotate the token. For normal
+   operation run `python3 native/scripts/install_calendar_sync.py` once.
+   The installer validates access and reuses the local no-agent job
+   `john.calendar.sync` (`*/5 * * * *`). Run the sync script without flags
+   for an immediate first batch. Disable with `GOOGLE_CALENDAR_ENABLED=false`
+   to retain both copies and the mappings.
+
+### Mapping and recovery
+
+- Only configured owner DM aliases participate. Group rows, other users and
+  scheduled actions stay out. SQLite triggers track local changes. Backfill
+  picks up active dated tasks and eligible agendas. Removing a deadline
+  removes the Google copy while keeping the undated task in John.
+- `john_calendar_links` binds account/calendar, kind and local ID to an event
+  ID, generation, ETag and normalized base snapshot. Private `john_*` fields
+  record version, kind, ID, generation, done and content hash. Copied markers
+  cannot authorize an update. Existing links retain their kind.
+- All-day and `[TODO]` entries map to `todos`. All-day deadlines use 23:59:59
+  WIB with exclusive Google end dates. Timed entries map to `reminders`
+  (`acara`). Timed `[REMINDER]` entries require the optional flag. Put links
+  in the description. Agenda messages use the first line as title and the
+  remaining lines as description. Default durations are 15 minutes for Todo
+  and 60 for agenda. Rescheduling retains Google duration and custom lead time.
+- Add or remove leading `[DONE]` before any type prefix to complete or reopen.
+  Cancellations soft-delete local records. Restore creates a new generation
+  when needed. TaskCron and AgendaCron retry pending reconciliation separately.
+- `john_calendar_state` stores the incremental cursor. HTTP 410 triggers a
+  full read and missing events require confirmation. A batch applies up to
+  100 incoming mutations, replaying the cursor until complete. Outbound
+  writes use stable IDs, If-Match and delayed retries. Disjoint edits merge.
+- Inspect `python3 native/scripts/sync_calendar.py --conflicts` for IDs and
+  reasons. Review the corresponding entries privately. For `overlap` use
+  `python3 native/scripts/sync_calendar.py --resolve EVENT_ID john` or replace
+  `john` with `google`. The next run checks both revisions before applying
+  the choice, including delete versus edit. Other conflicts need source
+  correction or manual review of `john_calendar_conflicts`. Daily, weekly,
+  monthly and yearly single-frequency WIB rules are supported. Exceptions
+  block the series for manual review.
+- Offline regression uses disposable legacy SQLite fixtures, mock Google
+  responses and a fake scheduler. Run
+  `python3 -m unittest discover -s native/tests -p 'test_calendar*.py'`
+  plus the Sheets, jobs, secretary, agenda and store suites.

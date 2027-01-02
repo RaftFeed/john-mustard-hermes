@@ -1,5 +1,6 @@
 """Existing-schema SQLite access. This module never drops or renames user data."""
 
+from contextlib import nullcontext
 from pathlib import Path
 import re
 import sqlite3
@@ -93,9 +94,13 @@ class Store:
         return self._rows(f'SELECT * FROM todos WHERE {where} '
                           'ORDER BY done, deadline IS NULL, deadline, created_at, id', params)
 
+    def _mutation(self):
+        # Calendar imports commit the business mutation and its mapping together.
+        return nullcontext() if self.db.in_transaction else self.db
+
     def restore_task(self, caller, ident):
         clause, aliases = self._scope(caller, include_shared=False)
-        with self.db:
+        with self._mutation():
             changed = self.db.execute(f'UPDATE todos SET deleted_at=NULL WHERE id=? AND {clause} '
                                       'AND deleted_at IS NOT NULL', (record_id(ident), *aliases))
             if changed.rowcount != 1:
@@ -111,7 +116,7 @@ class Store:
         category = text(category, 'Kategori', maximum=100)
         if tag is not None:
             tag = text(tag, 'Tag', maximum=200, empty=True)
-        with self.db:
+        with self._mutation():
             cursor = self.db.execute('INSERT INTO todos(chat_id, task, deadline, tag, category, assignee, '
                                      'description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                                      (caller.chat_id, task, deadline, tag, category, assignee, description, now_ms()))
@@ -138,7 +143,7 @@ class Store:
         if 'deadline' in values:
             values['reminded'] = 0
         clause, aliases = self._scope(caller, include_shared=False)
-        with self.db:
+        with self._mutation():
             row = self.db.execute(f'SELECT id FROM todos WHERE id=? AND {clause} AND deleted_at IS NULL',
                                   (ident, *aliases)).fetchone()
             if row is None:
@@ -222,7 +227,7 @@ class Store:
             raise ValueError('Jenis pengingat tidak valid.')
         if recurrence not in {None, 'daily', 'weekly', 'monthly', 'yearly'}:
             raise ValueError('Pengulangan tidak valid.')
-        with self.db:
+        with self._mutation():
             ident = self.db.execute('INSERT INTO reminders(chat_id,message,remind_at,recurrence,task_type,event_at) '
                                     'VALUES (?,?,?,?,?,?)',
                                     (caller.chat_id, message, remind_at, recurrence, task_type, event_at)).lastrowid
@@ -243,7 +248,7 @@ class Store:
             elif key == 'status' and value not in {'pending', 'completed'}:
                 raise ValueError('Status agenda tidak valid.')
         clause, aliases = self._scope(caller, include_shared=False)
-        with self.db:
+        with self._mutation():
             row = self.db.execute(f'SELECT * FROM reminders WHERE id=? AND {clause}',
                                   (record_id(ident), *aliases)).fetchone()
             if row is None:

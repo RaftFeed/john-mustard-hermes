@@ -1,5 +1,14 @@
 # Peta Fitur & Kontrak Sistem (John Mustard)
 
+## Google Calendar pribadi owner
+
+Sinkronisasi dua arah Todo berdeadline dan Acara memakai satu kalender **John Mustard**.
+Fitur ini nonaktif secara default. Reminder mandiri perlu diaktifkan terpisah.
+Cron native menjalankan `john.calendar.sync` setiap lima menit. Perubahan dari
+Google memakai rekonsiliasi pengingat yang sama dengan tool John. Konflik pada
+field yang sama menahan item sampai owner memilih versi. Kredensial Sheets tetap terpisah.
+Lihat [setup, klasifikasi dan pemulihan](native/SECRETARY_FLOW.md#google-calendar-owner).
+
 ## Kirim WhatsApp lintas chat
 
 `john_send_wa` menerima satu nomor, nama kontak persis (abaikan kapital dan
